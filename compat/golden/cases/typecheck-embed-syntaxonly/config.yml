@@ -1,0 +1,20 @@
+# Golden case: a `//go:embed` that matches nothing, with linters that need no
+# export data (`fast` ones and revive). `go list` then leaves the patterns outside
+# test files unresolved, so there is no typecheck issue and every finding stays.
+# `typecheck-embed` is the same shape with a linter that needs export data.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godox
+    - revive
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

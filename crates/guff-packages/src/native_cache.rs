@@ -153,7 +153,10 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v21: a package in a directory named `x.test` gets its `[P.test]` variant like
 // any other; a v20 graph leaves it, and what it imports, on the plain `P`.
 // One in a directory `P_test` no longer counts as the external test of `P`.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v21";
+//
+// v22: a load without export data leaves the `//go:embed` patterns outside
+// test files unresolved; a v21 graph of one has their files.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v22";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

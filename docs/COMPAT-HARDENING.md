@@ -41917,4 +41917,18 @@ go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・
 
 テスト: golden `gomodguard_v2-match`・`-allowed`・`-local-replace`・`-version`、`gomodguard-allowed`・`gomodguard-both`、reject `gomodguard_v2-version`、`cli_run_gomodguard_sees_go_mod_change_and_warns`。
 
-残り: (0) 型検査をしない構成での `//go:embed` の typecheck（上の 5 repo）。(1) blocked の module が入れ子（`x/a` と `x/a/b`）だと、上流は map の順で片方を選ぶので実行ごとに変わる。guff はその package が属する方。(2) v1 で出る `Suggested new configuration` は出さない（以前から）。(3) 置換先の go.mod に `module` 行が無いと上流は panic する。guff は別の module として報告する。
+残り: (0) ~~型検査をしない構成での `//go:embed` の typecheck（上の 5 repo）~~（次の項で対応）。(1) blocked の module が入れ子（`x/a` と `x/a/b`）だと、上流は map の順で片方を選ぶので実行ごとに変わる。guff はその package が属する方。(2) v1 で出る `Suggested new configuration` は出さない（以前から）。(3) 置換先の go.mod に `module` 行が無いと上流は panic する。guff は別の module として報告する。
+
+### 2026-12-30 — 構文だけの構成で、`//go:embed` の対象が無くても typecheck を出さない
+
+`fast` の linter と revive だけの構成では、対象の無い `//go:embed dist/*` が 1 つあるだけで、guff は `no matching files found (typecheck)` だけを出し、ほかの指摘を全部消していた。フロントエンドをビルドする前に lint する repo で普通に起きる形。
+
+- **上流の規則**: `go list` がテスト以外のファイルの embed を解決するのは、`-export` を付けたときと、`-json=` で `EmbedFiles` などを求めたときだけ（cmd/go の `SuppressEmbedFiles`）。golangci-lint は export data の要る linter があるときだけ `-export` を付ける。`_test.go`（外部テストも）の embed はいつも解決され、エラーも出る。`//go:debug` の検査もいつも走り、embed がエラーでなくなった package ではそちらが出る。
+- **native lister**: export data の要らない load では、テスト以外の embed のファイル一覧とエラーを落とす。一覧のキャッシュは v22。
+- **`go list` 経路**: 同じ load では `-json=` から `EmbedFiles` を外す。
+
+**測定**: 2.16.0 と、14 形 × 構成 6 種 × `tests` の有無（168 通り）で比べ、一致は 85 → 165。残る 3 通りは型の要る構成で、直す前から違う（下の「残り」）。2 回目の実行も同じ結果。corpus の 5 repo を godox + revive で上流と比べ、alertmanager 382・argo-workflows 1,957・gotify 139・woodpecker 978 件が全部一致（直す前はどれも 1 件）。ollama は 2,744 件が一致し、guff に 3 件多い。
+
+テスト: golden `typecheck-embed-syntaxonly`・`-testfile`・`-xtest`・`-godebug`、`guff-golist/tests/embed_load.rs`、`json_flag_leaves_embed_files_out_of_a_load_without_export_data`。
+
+残り: (1) revive の `var-naming` は、`//export name` の付いた cgo の関数を報告しない。guff は報告する（ollama の 3 件）。(2) 型の要る構成で、本体と外部テストの embed が両方とも対象なしのとき、上流は本体の 1 件だけ、guff は 2 件。(3) `//go:embed "dist`（閉じない引用符）は、型の要る構成で上流がコンパイルエラーを出す。guff は出さない。

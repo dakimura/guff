@@ -28,6 +28,11 @@
 //! errors are [`ErrorKind::Parse`] errors, one issue each at go/parser's
 //! position, as golangci-lint's `loadFromSource` reports them.
 //!
+//! A run whose linters need no export data (`fast` ones, revive) has no such
+//! error, nor the one of a `//go:embed` outside a test file that matches
+//! nothing: `go list` resolves those only with `-export`. It resolves the test
+//! files' always, and checks `//go:debug` always.
+//!
 //! What still differs is listed in
 //! `crates/guff-packages/tests/testdata/compile_errors/README.md`; each of
 //! those still fails the run, with a differently worded issue or one fewer.

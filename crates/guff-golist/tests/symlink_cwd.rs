@@ -81,6 +81,8 @@ fn list(dir: PathBuf, patterns: &[&str], need_deps: bool) -> ListResponse {
     let cfg = ListConfig {
         dir,
         need_deps,
+        // Resolves the `//go:embed` patterns too.
+        upstream_export_data: true,
         ..ListConfig::default()
     };
     let pats: Vec<String> = patterns.iter().map(|s| s.to_string()).collect();

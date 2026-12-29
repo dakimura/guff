@@ -1,0 +1,16 @@
+# Golden case: `typecheck-embed-syntaxonly-testfile` for an external test package.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godox
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

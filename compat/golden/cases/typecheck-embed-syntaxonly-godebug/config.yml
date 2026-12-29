@@ -1,0 +1,18 @@
+# Golden case: an invalid `//go:debug` next to a `//go:embed` that matches nothing.
+# With linters that need no export data the pattern is no error, so the package gets
+# as far as the check of its directives, and that is the issue.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godox
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -2505,7 +2505,21 @@ fn json_flag(cfg: &Config, go_version: u32) -> String {
     // bare `-json` that mismatch is invisible because every field is present;
     // under `-json=<fields>` an omission turns into a silently empty vector and
     // a findings change nobody can trace back to here.
-    add(DESERIALIZED_FIELDS);
+    //
+    // `EmbedFiles` is the exception, because asking for it is not free of
+    // effect: it is what makes `go list` resolve the `//go:embed` patterns
+    // outside test files, and so report one that matches nothing
+    // (`SuppressEmbedFiles` in cmd/go's `list.go`). golangci-lint never asks
+    // for it. It gets that error from `-export`, which guff does not pass, so
+    // ask only when golangci-lint would have passed it.
+    let resolves_embeds =
+        cfg.upstream_export_data || mode.contains(LoadMode::NEED_EMBED_FILES);
+    let decoded: Vec<&str> = DESERIALIZED_FIELDS
+        .iter()
+        .copied()
+        .filter(|f| *f != "EmbedFiles" || resolves_embeds)
+        .collect();
+    add(&decoded);
     if cfg.dep_source {
         // Needed to classify stdlib (resolved via export data) vs third-party
         // (type-checked from source) in the hybrid source mode.
@@ -3310,6 +3324,29 @@ mod tests {
         for f in DESERIALIZED_FIELDS {
             assert!(flag.contains(f), "{flag} is missing {f}");
         }
+    }
+
+    /// Naming `EmbedFiles` makes `go list` report a production `//go:embed`
+    /// that matches nothing, which golangci-lint only sees with `-export`.
+    #[test]
+    fn json_flag_leaves_embed_files_out_of_a_load_without_export_data() {
+        let asks = |cfg: &Config| {
+            json_flag(cfg, 26)
+                .trim_start_matches("-json=")
+                .split(',')
+                .any(|f| f == "EmbedFiles")
+        };
+        let mut cfg = Config {
+            mode: LoadMode::NEED_FILES,
+            upstream_export_data: false,
+            ..Config::default()
+        };
+        assert!(!asks(&cfg));
+        cfg.upstream_export_data = true;
+        assert!(asks(&cfg));
+        cfg.upstream_export_data = false;
+        cfg.mode = LoadMode::NEED_FILES | LoadMode::NEED_EMBED_FILES;
+        assert!(asks(&cfg));
     }
 
     #[test]

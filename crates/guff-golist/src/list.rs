@@ -31,7 +31,8 @@ pub struct ListConfig {
     pub mod_flag: Option<String>,
     /// golangci-lint's load asks for export data, so `go list -export`
     /// compiles each root and its compile errors become package errors
-    /// (`missing function body`, see `funcbody`).
+    /// (`missing function body`, see `funcbody`), and resolves the
+    /// `//go:embed` patterns of the files that are not tests.
     pub upstream_export_data: bool,
 }
 
@@ -667,8 +668,17 @@ fn process_listed_package(
         // golangci-lint reports as `typecheck`. The three variants each resolve
         // their own pattern set, and `ptest` inherits the production error when
         // there is one (`if ptest.Error == nil { ptest.Error = ptestErr }`).
-        let (prod_patterns, prod_files, prod_embed_error) =
+        //
+        // Without `-export`, and with no embed field in `-json=`, `go list`
+        // sets `PackageOpts.SuppressEmbedFiles`: the production patterns are
+        // not resolved, so they have no files and no error. The test variants'
+        // are resolved below whatever the options (`TestPackagesAndErrors`).
+        let (prod_patterns, mut prod_files, mut prod_embed_error) =
             resolve_embeds(&build_pkg.dir, &build_pkg.embed_patterns, src_dir);
+        if !cfg.upstream_export_data {
+            prod_files.clear();
+            prod_embed_error = None;
+        }
         // An invalid `//go:debug` fails the *build* action, which `go list`
         // only reaches for a package that loaded cleanly (`if p.Error != nil
         // { return nil, p.Error }` comes first). Each test variant is built
