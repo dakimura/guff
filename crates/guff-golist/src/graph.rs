@@ -347,7 +347,7 @@ fn parse(text: &str, main: bool) -> Result<ModText, &str> {
 
 /// `module.CheckPathMajor` of the major version in the path itself, `None` for
 /// a path that `module.SplitPathVersion` refuses.
-fn is_of_path_major(version: &str, path: &str) -> Option<bool> {
+pub(crate) fn is_of_path_major(version: &str, path: &str) -> Option<bool> {
     let major = version.split('.').next()?;
     let digits = |s: &str| s.len() - s.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     if path.starts_with("gopkg.in/") {
@@ -380,7 +380,7 @@ fn unquote(word: &str) -> Option<&str> {
 
 /// `module.CanonicalVersion`: `v1` is `v1.0.0`, and of what follows a `+` only
 /// `incompatible` stays.
-fn canonical(word: &str) -> Option<String> {
+pub(crate) fn canonical(word: &str) -> Option<String> {
     let version = unquote(word)?;
     let (version, build) = version.split_once('+').unwrap_or((version, ""));
     let (core, pre) = version.find('-').map_or((version, ""), |i| version.split_at(i));

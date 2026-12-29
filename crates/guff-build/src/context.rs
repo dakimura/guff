@@ -155,6 +155,11 @@ fn host_goos() -> &'static str {
     }
 }
 
+/// The GOOS and GOARCH this process runs on, whatever the environment says.
+pub fn host_platform() -> (&'static str, &'static str) {
+    (host_goos(), host_goarch())
+}
+
 /// Returns `GOROOT` from the environment, PATH layout, well-known install
 /// locations, or `go env` as last resort.
 ///

@@ -16,7 +16,7 @@ use crate::typecheck::{typecheck_packages, TypecheckEnv};
 pub enum LoadError {
     Driver(String),
     /// A `go list` failure go/packages would also have returned as an error
-    /// (see `GoListError::go_packages_error`); the text is go/packages'.
+    /// (see `golist::answer_to_failure`); the text is go/packages'.
     /// golangci-lint ends the run on it, so the CLI does too.
     GoPackages(String),
     MissingRoot(String),

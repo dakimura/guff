@@ -1802,6 +1802,115 @@ go.mod:5: usage: godebug key=value\\n\"\n"),
     assert!(stdout.contains("(govet)"), "{stdout}");
 }
 
+/// `go.mod` and `go.work` files, and settings, that `go list` refuses before it
+/// looks at a package. golangci-lint 2.16.0 (go1.27.5) ends the run with exit 3
+/// and nothing on stdout, whichever linters are on; each `want` is what it
+/// prints after the prefix. guff's own listing used to read past them and lint
+/// as if nothing were wrong.
+///
+/// Two shapes depend on the linters: go/packages turns `no such file or
+/// directory` into a package error, exit 7, in a load that wants no types.
+#[test]
+fn cli_run_fails_when_go_does_not_load_the_module() {
+    const PREFIX: &str = "level=error msg=\"Running error: context loading failed: failed to load \
+packages: failed to load packages: failed to load with go/packages: err: exit status ";
+    const HEAD: &str = "module example.com/m\n\ngo 1.24\n";
+    const WORK: &str = "go 1.24\n\nuse .\n";
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a [(&'a str, &'a str)], &'a str);
+    let with = |more: &str| format!("{HEAD}\n{more}\n");
+    let (unknown, unclosed, block) = (with("frobnicate x"), with("retract [v1.0.0"), with("frobnicate (\n\tx\n)"));
+    let (twice, no_version, major) =
+        (with("go 1.23"), with("require example.com/gone"), with("require example.com/gone v2.0.0"));
+    let (replace, retract, tool) =
+        (with("replace example.com/gone => nodir"), with("retract v2.0.0"), with("tool"));
+    let duplicate = with("require example.com/gone v1.0.0\nrequire example.com/gone v1.1.0");
+    let (work_unknown, work_missing) = (format!("{WORK}\nfrob x\n"), format!("{WORK}use ./nodir\n"));
+    let cases: &[Case] = &[
+        ("unknown directive", &[("go.mod", &unknown)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: unknown directive: frobnicate\\n"),
+        ("unknown block", &[("go.mod", &block)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: unknown block type: frobnicate\\n"),
+        ("no module", &[("go.mod", "go 1.24\n")], &[],
+         "1: stderr: go: error reading go.mod: missing module declaration. To specify the module path:\\n\\t\
+go mod edit -module=example.com/mod\\n"),
+        ("go twice", &[("go.mod", &twice)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: repeated go statement\\n"),
+        ("go version", &[("go.mod", "module example.com/m\n\ngo 1.24.x\n")], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:3: invalid go version '1.24.x': must match format 1.23.0\\n"),
+        ("module path", &[("go.mod", "module example.com/m@v1\n\ngo 1.24\n")], &[],
+         "1: stderr: go: malformed module path \\\"example.com/m@v1\\\": invalid char '@'\\n"),
+        ("require", &[("go.mod", &no_version)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: usage: require module/path v1.2.3\\n"),
+        ("require major", &[("go.mod", &major)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: require example.com/gone: version \\\"v2.0.0\\\" \
+invalid: should be v0 or v1, not v2\\n"),
+        ("require twice", &[("go.mod", &duplicate)], &[],
+         "1: stderr: go: updates to go.mod needed; to update it:\\n\\tgo mod tidy\\n"),
+        ("replace", &[("go.mod", &replace)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: replacement module without version must be directory \
+path (rooted or starting with . or ..)\\n"),
+        ("retract", &[("go.mod", &unclosed)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: expected ',' after version\\n"),
+        ("retract major", &[("go.mod", &retract)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: retract example.com/m: version \\\"v2.0.0\\\" invalid: \
+should be v0 or v1, not v2\\n"),
+        ("tool", &[("go.mod", &tool)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: tool directive expects exactly one argument\\n"),
+        ("go.work directive", &[("go.mod", HEAD), ("go.work", &work_unknown)], &[],
+         "1: stderr: go: errors parsing go.work:\\ngo.work:5: unknown directive: frob\\n"),
+        ("go.work's go.mod", &[("go.mod", &unknown), ("go.work", WORK)], &[],
+         "1: stderr: go: cannot load module . listed in go.work file: errors parsing go.mod:\\n\
+go.mod:5: unknown directive: frobnicate\\n"),
+        ("go.work too old", &[("go.mod", HEAD), ("go.work", "go 1.21\n\nuse .\n")], &[],
+         "1: stderr: go: module . listed in go.work file requires go >= 1.24, but go.work lists go 1.21; \
+to download and use go 1.24:\\n\\tgo work use\\n"),
+        ("GOFLAGS", &[("go.mod", HEAD)], &[("GOFLAGS", "bogus")],
+         "1: stderr: go: parsing $GOFLAGS: non-flag \\\"bogus\\\"\\n"),
+        ("GOFLAGS -mod", &[("go.mod", HEAD)], &[("GOFLAGS", "-mod=bogus")],
+         "1: stderr: -mod=bogus not supported (can be '', 'mod', 'readonly', or 'vendor')\\n"),
+        ("GOTOOLCHAIN", &[("go.mod", HEAD)], &[("GOTOOLCHAIN", "bogus")],
+         "1: stderr: go: invalid GOTOOLCHAIN \\\"bogus\\\"\\n"),
+        ("GO111MODULE", &[("go.mod", HEAD)], &[("GO111MODULE", "bogus")],
+         "1: stderr: go: unknown environment setting GO111MODULE=bogus\\n"),
+        // The rest is what `misspell` alone makes of it, below.
+        ("go.work's directory", &[("go.mod", HEAD), ("go.work", &work_missing)], &[],
+         "1: stderr: go: cannot load module nodir listed in go.work file: open nodir/go.mod: no such file or directory\\n"),
+    ];
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_dir = tmp.path().join("guff-cache");
+    let run = |dir: &std::path::Path, linter: &str, env: &[(&str, &str)]| {
+        let mut cmd = Command::new(bin());
+        cmd.args(["run", "--no-config", "--default=none", "-E", linter, "./..."]).current_dir(dir);
+        for var in ["GOFLAGS", "GOWORK", "GO111MODULE", "GOEXPERIMENT"] {
+            cmd.env_remove(var);
+        }
+        cmd.env("GUFF_CACHE", &cache_dir).env("GOTOOLCHAIN", "local").env("GOPROXY", "off");
+        let out = cmd.envs(env.iter().copied()).output().expect("spawn guff run");
+        let text = |b: &[u8]| slash(&String::from_utf8_lossy(b));
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    };
+    for (i, (name, files, env, want)) in cases.iter().enumerate() {
+        let dir = tmp.path().join(format!("m{i}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.go"), "package main\n\n// recieve\nfunc main() {}\n").unwrap();
+        // First a module that loads: its listing must not answer for the next.
+        std::fs::write(dir.join("go.mod"), HEAD).unwrap();
+        assert_eq!(run(&dir, "misspell", &[]).0, Some(1), "{name}: before");
+        for (file, text) in *files {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let failure = (Some(guff_lint::EXIT_RUN_FAILURE), String::new(), format!("{PREFIX}{want}\"\n"));
+        assert_eq!(run(&dir, "govet", env), failure, "{name}: govet");
+        if *name == "go.work's directory" {
+            let (code, _, stderr) = run(&dir, "misspell", env);
+            assert_eq!(code, Some(7), "{name}: misspell\n{stderr}");
+            assert!(stderr.starts_with("level=error msg=\"[linters_context] typechecking error: go: cannot load"), "{stderr}");
+        } else {
+            assert_eq!(run(&dir, "misspell", env), failure, "{name}: misspell");
+        }
+    }
+}
+
 /// A package that fails to list fails the roots that import it: golangci-lint
 /// type-checks each root with an importer returning the dependency's first
 /// error, and go/types prints `could not import P (…)` at the path literal,

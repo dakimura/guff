@@ -415,7 +415,7 @@ impl<'a> Resolver<'a> {
 }
 
 /// The version of the Go in GOROOT, off its `VERSION` file.
-fn toolchain_version(goroot: &Path) -> Option<String> {
+pub(crate) fn toolchain_version(goroot: &Path) -> Option<String> {
     let text = std::fs::read_to_string(goroot.join("VERSION")).ok()?;
     let version = text.lines().next()?.trim().strip_prefix("go")?;
     guff_gover::is_valid(version).then(|| version.to_string())

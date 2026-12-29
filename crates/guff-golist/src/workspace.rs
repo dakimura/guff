@@ -136,6 +136,9 @@ fn parse_gowork(data: &str) -> Result<ParsedGoWork, Bail> {
             block = None;
             continue;
         }
+        if guff_build::is_empty_block(line) {
+            continue;
+        }
         if line.starts_with("go ") {
             out.go_version = Some(line["go ".len()..].trim().to_string());
             continue;

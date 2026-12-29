@@ -19,11 +19,11 @@ mod package;
 mod wd;
 pub mod source_stash;
 
-pub use context::{default_context, default_tool_tags, goroot_release, release_tags_for_version, Context, DEFAULT};
+pub use context::{default_context, default_tool_tags, goroot_release, host_platform, release_tags_for_version, Context, DEFAULT};
 pub use import_path::is_local_import;
 pub use match_file::MatchError;
 pub use module::{
-    find_module_root, godebug_directive, module_import_dir, parse_mod_contents, parse_mod_file,
+    find_module_root, godebug_directive, is_empty_block, module_import_dir, parse_mod_contents, parse_mod_file,
     IgnorePatterns, ModFile, Replace, Require,
 };
 pub use wd::{abs_path, clean_path, getwd, go_binary_name, join_clean};

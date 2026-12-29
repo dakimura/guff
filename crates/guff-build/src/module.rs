@@ -135,6 +135,9 @@ pub fn parse_mod_contents(data: &str) -> Result<ModFile, BuildError> {
             block = None;
             continue;
         }
+        if is_empty_block(line) {
+            continue;
+        }
         // Every line of an `ignore (` block is an entry: `require` is a directory
         // there, not a directive.
         if matches!(block, Some(BlockKind::IgnoreDirs)) {
@@ -265,6 +268,11 @@ enum BlockKind {
     Godebug,
     IgnoreDirs,
     Ignore,
+}
+
+/// `require ()`: a block that is closed where it is opened, with nothing in it.
+pub fn is_empty_block(line: &str) -> bool {
+    line.strip_suffix(')').is_some_and(|open| open.trim_end().ends_with('('))
 }
 
 /// The text after a `godebug` verb, which `x/mod`'s lexer separates from it
