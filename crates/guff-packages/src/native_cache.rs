@@ -149,7 +149,11 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v20: a graph is only made of `go.mod` / `go.work` files that `go` reads
 // without an error; a v19 one may stand for files `go list` refuses.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v20";
+//
+// v21: a package in a directory named `x.test` gets its `[P.test]` variant like
+// any other; a v20 graph leaves it, and what it imports, on the plain `P`.
+// One in a directory `P_test` no longer counts as the external test of `P`.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v21";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

@@ -409,10 +409,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     // prometheus `./...` — the largest single-threaded stretch left in it.
     let deps_start = bfs_debug.then(std::time::Instant::now);
     let ids: Vec<String> = packages.keys().cloned().collect();
-    let computed: Vec<(Vec<String>, bool)> = ids
-        .par_iter()
-        .map(|id| transitive_deps(id, &direct_imports))
-        .collect();
+    let computed = transitive_deps(&ids, &direct_imports);
     // An import cycle is an error only `cmd/go` can phrase: which package
     // carries it and the `ImportStack` it prints depend on the order its
     // loader walked the graph (`reusePackage` in load/pkg.go, and
@@ -1001,128 +998,204 @@ fn process_listed_package(
 /// cmd/go recompiles any non-stdlib package in the test binary's link set that
 /// imports `P` (or another for-test variant) so it sees `P [P.test]`. Those
 /// packages are DepOnly and carry `ForTest=P`.
+///
+/// Most packages under test are imported by nothing their test binary links,
+/// so each `P` starts from its importers: the packages that reach `P` through
+/// their imports are walked first, and the walk down from the tests stays
+/// inside that set. It misses nothing, because every package on a path from
+/// the tests to an importer of `P` reaches `P` as well. (Standard packages are
+/// left out of the graph: they are never recompiled, and import only each
+/// other.) One `P` never reads what another one adds, so they run in parallel.
 fn emit_fortest_dep_variants(
     packages: &mut FxHashMap<String, ListPackage>,
     direct_imports: &mut FxHashMap<String, Vec<String>>,
 ) {
     // Primary test packages: ForTest set, not DepOnly (P [P.test] / P_test [P.test]).
-    let mut by_fortest: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    let mut by_fortest: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
     for pkg in packages.values() {
         if !pkg.for_test.is_empty() && !pkg.dep_only {
-            by_fortest
-                .entry(pkg.for_test.clone())
-                .or_default()
-                .push(pkg.id.clone());
+            by_fortest.entry(&pkg.for_test).or_default().push(&pkg.id);
+        }
+    }
+    // Only when an internal test variant exists does cmd/go recompile
+    // dependents against `P [P.test]`. Xtest-only links plain `P`.
+    by_fortest.retain(|p, _| packages.contains_key(&format!("{p} [{p}.test]")));
+    if by_fortest.is_empty() {
+        return;
+    }
+
+    let graph = RecompileGraph::new(packages, direct_imports, by_fortest.keys().copied());
+    let by_fortest: Vec<(&str, Vec<&str>)> = by_fortest.into_iter().collect();
+    let rebuilt: Vec<Vec<(ListPackage, Vec<String>)>> = by_fortest
+        .par_iter()
+        .map_init(
+            || vec![Mark::Unseen; graph.names.len()],
+            |marks, (p, primary_ids)| {
+                fortest_packages(p, primary_ids, &graph, marks, packages, direct_imports)
+            },
+        )
+        .collect();
+    for (pkg, directs) in rebuilt.into_iter().flatten() {
+        direct_imports.insert(pkg.id.clone(), directs);
+        packages.insert(pkg.id.clone(), pkg);
+    }
+}
+
+/// The packages `cmd/go` may recompile for a test binary (non-stdlib, not
+/// themselves a test variant) and the packages under test, with the imports
+/// between them. The testmains are in it too, and harmless: nothing links one.
+/// They are not left out by name, because a directory may be called `x.test`.
+struct RecompileGraph<'a> {
+    names: Vec<&'a str>,
+    index: FxHashMap<&'a str, u32>,
+    /// Who imports a node, by import path or by resolved id.
+    importers: Vec<Vec<u32>>,
+    /// What a node links directly.
+    directs: Vec<Vec<u32>>,
+}
+
+/// How far the walks for one package under test got with a node.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    Unseen,
+    /// Reaches the package under test.
+    Importer,
+    /// ... and is linked into its test binary.
+    Linked,
+}
+
+impl<'a> RecompileGraph<'a> {
+    fn new(
+        packages: &'a FxHashMap<String, ListPackage>,
+        direct_imports: &'a FxHashMap<String, Vec<String>>,
+        under_test: impl Iterator<Item = &'a str>,
+    ) -> Self {
+        let mut names: Vec<&str> = packages
+            .iter()
+            .filter(|(id, pkg)| !pkg.standard && !id.contains(' '))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        let recompilable = names.len();
+        let mut index: FxHashMap<&str, u32> =
+            names.iter().enumerate().map(|(i, id)| (*id, i as u32)).collect();
+        for p in under_test {
+            index.entry(p).or_insert_with(|| {
+                names.push(p);
+                names.len() as u32 - 1
+            });
+        }
+
+        let mut importers: Vec<Vec<u32>> = vec![Vec::new(); names.len()];
+        let mut directs: Vec<Vec<u32>> = vec![Vec::new(); names.len()];
+        for (q, id) in names[..recompilable].iter().enumerate() {
+            for (src, dep) in &packages[*id].imports {
+                let by_path = index.get(src.as_str());
+                let by_id = index.get(plain_package_id(dep));
+                for target in by_path.into_iter().chain(by_id.filter(|t| Some(*t) != by_path)) {
+                    importers[*target as usize].push(q as u32);
+                }
+            }
+            directs[q] = direct_imports
+                .get(*id)
+                .into_iter()
+                .flatten()
+                .filter_map(|dep| index.get(plain_package_id(dep)).copied())
+                .collect();
+        }
+        Self { names, index, importers, directs }
+    }
+}
+
+/// The packages of `P`'s test binary whose imports change: the test packages
+/// themselves and a new `Q [P.test]` for every importer of `P` it links, each
+/// with its rebuilt direct imports. `marks` is all `Unseen` on entry and exit.
+fn fortest_packages(
+    p: &str,
+    primary_ids: &[&str],
+    graph: &RecompileGraph,
+    marks: &mut [Mark],
+    packages: &FxHashMap<String, ListPackage>,
+    direct_imports: &FxHashMap<String, Vec<String>>,
+) -> Vec<(ListPackage, Vec<String>)> {
+    let test_bin = format!("{p}.test");
+    let under_test = graph.index[p];
+
+    // Everything that reaches `P`, `P` included.
+    let mut reaching: Vec<u32> = vec![under_test];
+    marks[under_test as usize] = Mark::Importer;
+    let mut next = 0;
+    while let Some(&node) = reaching.get(next) {
+        next += 1;
+        for &q in &graph.importers[node as usize] {
+            if marks[q as usize] == Mark::Unseen {
+                marks[q as usize] = Mark::Importer;
+                reaching.push(q);
+            }
         }
     }
 
-    for (p, primary_ids) in by_fortest {
-        let test_bin = format!("{p}.test");
-        let p_variant = format!("{p} [{test_bin}]");
-        // Only when an internal test variant exists does cmd/go recompile
-        // dependents against `P [P.test]`. Xtest-only links plain `P`.
-        if !packages.contains_key(&p_variant) {
+    // The part of it the test packages and the testmain link.
+    let mut linked: Vec<u32> = Vec::new();
+    if reaching.len() > 1 {
+        let link = |node: u32, marks: &mut [Mark], linked: &mut Vec<u32>| {
+            if marks[node as usize] == Mark::Importer {
+                marks[node as usize] = Mark::Linked;
+                linked.push(node);
+            }
+        };
+        for id in primary_ids.iter().copied().chain([test_bin.as_str()]) {
+            for dep in direct_imports.get(id).into_iter().flatten() {
+                // A dep with a variant's id is another of `primary_ids`, and
+                // is not in the graph: `P_test [P.test]` is not a package
+                // that lives in a directory `P_test`.
+                if let Some(&node) = graph.index.get(dep.as_str()) {
+                    link(node, marks, &mut linked);
+                }
+            }
+        }
+        let mut next = 0;
+        while let Some(&node) = linked.get(next) {
+            next += 1;
+            for &dep in &graph.directs[node as usize] {
+                link(dep, marks, &mut linked);
+            }
+        }
+    }
+    for node in reaching {
+        marks[node as usize] = Mark::Unseen;
+    }
+
+    // plain import path → variant id for this test binary
+    let mut var_map: FxHashMap<&str, String> = FxHashMap::default();
+    var_map.insert(p, format!("{p} [{test_bin}]"));
+    for &node in linked.iter().filter(|n| **n != under_test) {
+        let q = graph.names[node as usize];
+        var_map.insert(q, format!("{q} [{test_bin}]"));
+    }
+
+    let rebuild = |id: &str, mut pkg: ListPackage| {
+        let implicit = implicit_directs(direct_imports.get(id), &pkg.imports);
+        remap_imports_with_var_map(&mut pkg.imports, &var_map);
+        let mut directs: Vec<String> = pkg.imports.iter().map(|(_, id)| id.clone()).collect();
+        directs.extend(implicit);
+        (pkg, directs)
+    };
+    let mut out: Vec<(ListPackage, Vec<String>)> =
+        primary_ids.iter().map(|id| rebuild(id, packages[*id].clone())).collect();
+    for (q, q_var) in &var_map {
+        // `P`'s own variant is a primary, and so is the `P_test [P.test]` that
+        // a dependency named `P_test` would be given.
+        if packages.contains_key(q_var) {
             continue;
         }
-
-        // plain import path → variant id for this test binary
-        let mut var_map: FxHashMap<String, String> = FxHashMap::default();
-        var_map.insert(p.clone(), p_variant.clone());
-
-        // Reachable plain package ids from the test packages (+ testmain).
-        let mut reachable: FxHashSet<String> = FxHashSet::default();
-        let mut stack: Vec<String> = primary_ids.clone();
-        let testmain = format!("{p}.test");
-        if packages.contains_key(&testmain) {
-            stack.push(testmain);
-        }
-        while let Some(id) = stack.pop() {
-            let Some(deps) = direct_imports.get(&id) else {
-                continue;
-            };
-            for dep in deps {
-                let plain = plain_package_id(dep);
-                if plain == "unsafe" || plain == "C" {
-                    continue;
-                }
-                if reachable.insert(plain.clone()) {
-                    // Continue walking via the plain package's imports.
-                    stack.push(plain);
-                }
-            }
-        }
-
-        // Fixed-point: any reachable non-stdlib package that imports a shadowed
-        // path gets a `Q [P.test]` variant.
-        let mut changed = true;
-        while changed {
-            changed = false;
-            let candidates: Vec<String> = reachable.iter().cloned().collect();
-            for q in candidates {
-                if var_map.contains_key(&q) {
-                    continue;
-                }
-                let Some(qpkg) = packages.get(&q) else {
-                    continue;
-                };
-                if qpkg.standard {
-                    continue;
-                }
-                // Skip other packages' test variants / testmains.
-                if q.contains(' ') || q.ends_with(".test") {
-                    continue;
-                }
-                let imports_shadowed = qpkg.imports.iter().any(|(src, id)| {
-                    var_map.contains_key(src)
-                        || var_map.contains_key(&plain_package_id(id))
-                        || var_map.values().any(|v| v == id)
-                });
-                if !imports_shadowed {
-                    continue;
-                }
-
-                let q_var = format!("{q} [{test_bin}]");
-                if packages.contains_key(&q_var) {
-                    var_map.insert(q.clone(), q_var);
-                    continue;
-                }
-
-                let mut new_pkg = qpkg.clone();
-                new_pkg.id = q_var.clone();
-                new_pkg.pkg_path = q.clone();
-                new_pkg.for_test = p.clone();
-                new_pkg.dep_only = true;
-                // Remap imports onto variants we already know; a second pass
-                // below finishes remapping once the fixed point settles.
-                let implicit = implicit_directs(direct_imports.get(&q), &qpkg.imports);
-                remap_imports_with_var_map(&mut new_pkg.imports, &var_map);
-                let mut directs: Vec<String> = new_pkg.imports.iter().map(|(_, id)| id.clone()).collect();
-                directs.extend(implicit);
-                direct_imports.insert(q_var.clone(), directs);
-                packages.insert(q_var.clone(), new_pkg);
-                var_map.insert(q, q_var);
-                changed = true;
-            }
-        }
-
-        // Final remap: every package whose id ends with ` [P.test]` (including
-        // primaries) should import via var_map.
-        let suffix = format!(" [{test_bin}]");
-        let ids: Vec<String> = packages.keys().cloned().collect();
-        for id in ids {
-            if !id.ends_with(&suffix) {
-                continue;
-            }
-            let Some(pkg) = packages.get_mut(&id) else {
-                continue;
-            };
-            let implicit = implicit_directs(direct_imports.get(&id), &pkg.imports);
-            remap_imports_with_var_map(&mut pkg.imports, &var_map);
-            let mut directs: Vec<String> = pkg.imports.iter().map(|(_, tid)| tid.clone()).collect();
-            directs.extend(implicit);
-            direct_imports.insert(id, directs);
-        }
+        let mut pkg = packages[*q].clone();
+        pkg.id = q_var.clone();
+        pkg.pkg_path = q.to_string();
+        pkg.for_test = p.to_string();
+        pkg.dep_only = true;
+        out.push(rebuild(q, pkg));
     }
+    out
 }
 
 /// The direct deps of a package that no import names: cgo's `runtime/cgo` /
@@ -1142,24 +1215,20 @@ fn implicit_directs(directs: Option<&Vec<String>>, imports: &[(String, String)])
         .collect()
 }
 
-fn plain_package_id(id: &str) -> String {
-    match id.find(' ') {
-        Some(i) => id[..i].to_string(),
-        None => id.to_string(),
-    }
+fn plain_package_id(id: &str) -> &str {
+    id.split_once(' ').map_or(id, |(plain, _)| plain)
 }
 
 fn remap_imports_with_var_map(
     imports: &mut Vec<(String, String)>,
-    var_map: &FxHashMap<String, String>,
+    var_map: &FxHashMap<&str, String>,
 ) {
     for (src, id) in imports.iter_mut() {
-        if let Some(v) = var_map.get(src) {
+        if let Some(v) = var_map.get(src.as_str()) {
             *id = v.clone();
             continue;
         }
-        let plain = plain_package_id(id);
-        if let Some(v) = var_map.get(&plain) {
+        if let Some(v) = var_map.get(plain_package_id(id)) {
             *id = v.clone();
         }
     }
@@ -1630,31 +1699,68 @@ fn abs_dir(dir: &Path) -> Result<PathBuf, Bail> {
     guff_build::abs_path(dir).map_err(|e| Bail::new(BailReason::Io, e.to_string()))
 }
 
-/// The transitive imports of `id`, sorted, and whether `id` is among them
-/// (an import cycle through `id`, a self-import included).
-fn transitive_deps(id: &str, direct: &FxHashMap<String, Vec<String>>) -> (Vec<String>, bool) {
-    let mut out = Vec::new();
-    let mut seen = FxHashSet::default();
-    let mut cyclic = false;
-    let mut stack: Vec<String> = direct.get(id).cloned().unwrap_or_default();
-    while let Some(dep) = stack.pop() {
-        if dep == id {
-            cyclic = true;
-            continue;
-        }
-        if dep == "C" {
-            continue;
-        }
-        if !seen.insert(dep.clone()) {
-            continue;
-        }
-        out.push(dep.clone());
-        if let Some(next) = direct.get(&dep) {
-            stack.extend(next.iter().cloned());
-        }
-    }
-    out.sort();
-    (out, cyclic)
+/// For each of `ids`, its transitive imports, sorted, and whether it is among
+/// them itself (an import cycle through it, a self-import included).
+///
+/// The walks run over numbers handed out in name order, so the set of visited
+/// ones is a bitmap that reads back sorted.
+fn transitive_deps(
+    ids: &[String],
+    direct: &FxHashMap<String, Vec<String>>,
+) -> Vec<(Vec<String>, bool)> {
+    let mut names: Vec<&str> = direct
+        .iter()
+        .flat_map(|(id, deps)| std::iter::once(id).chain(deps))
+        .map(String::as_str)
+        .filter(|name| *name != "C")
+        .collect::<FxHashSet<&str>>()
+        .into_iter()
+        .collect();
+    names.par_sort_unstable();
+    let index: FxHashMap<&str, u32> =
+        names.iter().enumerate().map(|(i, name)| (*name, i as u32)).collect();
+    let edges: Vec<Vec<u32>> = names
+        .par_iter()
+        .map(|name| {
+            let deps = direct.get(*name).into_iter().flatten();
+            deps.filter_map(|dep| index.get(dep.as_str()).copied()).collect()
+        })
+        .collect();
+
+    ids.par_iter()
+        .map_init(
+            || (vec![0u64; names.len().div_ceil(64)], Vec::<u32>::new()),
+            |(seen, stack), id| {
+                let Some(&start) = index.get(id.as_str()) else {
+                    return (Vec::new(), false);
+                };
+                let mut cyclic = false;
+                let mut count = 0;
+                stack.extend(&edges[start as usize]);
+                while let Some(dep) = stack.pop() {
+                    if dep == start {
+                        cyclic = true;
+                        continue;
+                    }
+                    let (word, bit) = (dep as usize / 64, 1u64 << (dep % 64));
+                    if seen[word] & bit != 0 {
+                        continue;
+                    }
+                    seen[word] |= bit;
+                    count += 1;
+                    stack.extend(&edges[dep as usize]);
+                }
+                let mut out = Vec::with_capacity(count);
+                for (word, bits) in seen.iter_mut().enumerate() {
+                    while *bits != 0 {
+                        out.push(names[word * 64 + bits.trailing_zeros() as usize].to_string());
+                        *bits &= *bits - 1;
+                    }
+                }
+                (out, cyclic)
+            },
+        )
+        .collect()
 }
 
 /// The `//go:debug` check of `cmd/go`'s build action, with its table read

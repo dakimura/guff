@@ -285,6 +285,112 @@ fn lists_fortest_dep_variants() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+/// The packages recompiled for a test binary, with what each imports, measured
+/// with `go list -test -deps -json=ImportPath,Imports,DepOnly ./...` (1.27.5):
+///
+/// * `mid` and `top` reach `base` in two steps, so `top` is recompiled only
+///   because `mid` is;
+/// * `aside` imports `base` too, but no test of `base` links it;
+/// * `shared` is recompiled once for each of the two packages under test it
+///   imports, and `base.test` once more, although it is named like a testmain;
+/// * the directory `other_test` is not the external test of `other`, so what it
+///   imports (`fixture`) is not in `other.test`;
+/// * `lone` has external tests only, so its importer `overlone` is left alone;
+/// * `ext` is spelled by its import path, and `vendor/` holds it.
+#[test]
+fn recompiles_what_a_test_binary_links_above_the_package_under_test() {
+    let tmp = std::env::temp_dir().join(format!(
+        "guff-golist-recompile-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    let go = |file: &str, package: &str, imports: &[&str]| {
+        let imports: String = imports
+            .iter()
+            .map(|i| match i.strip_prefix("m/") {
+                Some(rest) => format!("import _ \"example.com/m/{rest}\"\n"),
+                None => format!("import _ \"{i}\"\n"),
+            })
+            .collect();
+        write(&tmp.join(file), &format!("package {package}\n\n{imports}"));
+    };
+    write(
+        &tmp.join("go.mod"),
+        "module example.com/m\n\ngo 1.22\n\nrequire example.org/ext v1.0.0\n",
+    );
+    write(
+        &tmp.join("vendor/modules.txt"),
+        "# example.org/ext v1.0.0\n## explicit; go 1.22\nexample.org/ext\n",
+    );
+    go("vendor/example.org/ext/ext.go", "ext", &["strings"]);
+    go("base/a.go", "base", &["example.org/ext"]);
+    go("base/a_test.go", "base", &["testing"]);
+    go("base/x_test.go", "base_test", &["testing", "m/top", "m/shared", "m/base.test"]);
+    go("mid/a.go", "mid", &["m/base", "example.org/ext"]);
+    go("top/a.go", "top", &["m/mid", "strings"]);
+    go("aside/a.go", "aside", &["m/base"]);
+    go("base.test/a.go", "helpers", &["m/base"]);
+    go("other/a.go", "other", &["strings"]);
+    go("other/a_test.go", "other", &["testing"]);
+    go("other/x_test.go", "other_test", &["testing", "m/shared"]);
+    go("other_test/a.go", "helpers", &["m/fixture"]);
+    go("fixture/a.go", "fixture", &["m/other"]);
+    go("shared/a.go", "shared", &["m/base", "m/other"]);
+    go("lone/a.go", "lone", &["strings"]);
+    go("lone/x_test.go", "lone_test", &["testing", "m/lone", "m/overlone"]);
+    go("overlone/a.go", "overlone", &["m/lone"]);
+
+    let mut cfg = ListConfig {
+        dir: tmp.clone(),
+        tests: true,
+        need_deps: true,
+        gomodcache: Some(tmp.join("empty-cache")),
+        ..ListConfig::default()
+    };
+    let resp = list_packages(&cfg, &["./...".to_string()]).expect("list");
+    let short = |id: &str| id.replace("example.com/m/", "");
+    let got: Vec<String> = resp
+        .packages
+        .iter()
+        .filter(|p| p.id.contains(' '))
+        .map(|p| {
+            let mut imports: Vec<String> = p.imports.iter().map(|(_, id)| short(id)).collect();
+            imports.sort();
+            let only = if p.dep_only { " (dep)" } else { "" };
+            format!("{}{only}: {}", short(&p.id), imports.join(", "))
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "base [base.test]: example.org/ext, testing",
+            "base.test [base.test] (dep): base [base.test]",
+            "base_test [base.test]: base.test [base.test], shared [base.test], testing, top [base.test]",
+            "lone_test [lone.test]: lone, overlone, testing",
+            "mid [base.test] (dep): base [base.test], example.org/ext",
+            "other [other.test]: strings, testing",
+            "other_test [other.test]: shared [other.test], testing",
+            "shared [base.test] (dep): base [base.test], other",
+            "shared [other.test] (dep): base, other [other.test]",
+            "top [base.test] (dep): mid [base.test], strings",
+        ]
+    );
+
+    // The deps follow the recompiled packages, not the plain ones.
+    let deps = |id: &str| -> Vec<String> {
+        let pkg = resp.packages.iter().find(|p| short(&p.id) == id).unwrap();
+        pkg.deps.iter().map(|d| short(d)).filter(|d| d.contains("base") || d.contains("mid")).collect()
+    };
+    assert_eq!(deps("top"), ["base", "mid"]);
+    assert_eq!(deps("top [base.test]"), ["base [base.test]", "mid [base.test]"]);
+
+    cfg.tests = false;
+    let resp = list_packages(&cfg, &["./...".to_string()]).expect("list without tests");
+    assert!(resp.packages.iter().all(|p| !p.id.contains(' ')));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn lists_from_vendor_modules_txt() {
     let tmp = std::env::temp_dir().join(format!(
