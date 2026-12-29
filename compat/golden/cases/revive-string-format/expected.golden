@@ -1,0 +1,37 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-string-format
+# Produced by running golangci-lint on compat/golden/cases/revive-string-format/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes/shapes.go:45:8:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:47:10:revive:warning:string-format: string literal matches user defined regex /^bad$/
+shapes/shapes.go:48:9:revive:warning:string-format: custom message
+shapes/shapes.go:49:7:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:50:8:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:53:7:revive:warning:string-format: string literal doesn't match user defined regex /!ok/
+shapes/shapes.go:57:10:revive:warning:string-format: string literal doesn't match user defined regex /a/
+shapes/shapes.go:60:14:revive:warning:string-format: one of several scopes
+shapes/shapes.go:61:13:revive:warning:string-format: one of several scopes
+shapes/shapes.go:62:17:revive:warning:string-format: one of several scopes
+shapes/shapes.go:63:6:revive:warning:string-format: one of several scopes
+shapes/shapes.go:64:8:revive:warning:string-format: the last name before the method
+shapes/shapes.go:65:16:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:67:17:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:69:30:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:70:8:revive:warning:string-format: another rule for the same call
+shapes/shapes.go:70:8:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:70:15:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:91:33:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:93:43:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:97:30:revive:warning:string-format: one of several scopes
+shapes/shapes.go:97:54:revive:warning:string-format: string literal doesn't match user defined regex /^ok$/
+shapes/shapes.go:100:8:revive:warning:string-format: string literal matches user defined regex /\\\\n/
+shapes/shapes.go:101:8:revive:warning:string-format: line break
+shapes/shapes.go:103:8:revive:warning:string-format: string literal matches user defined regex /\\\\n/
+shapes/shapes.go:108:7:revive:warning:string-format: string literal doesn't match user defined regex /^\\w+$/
+shapes/shapes.go:109:7:revive:warning:string-format: string literal doesn't match user defined regex /^\\w+$/
+shapes/shapes.go:111:11:revive:warning:string-format: string literal doesn't match user defined regex /\\ba/
+shapes/shapes.go:117:9:revive:warning:string-format: string literal doesn't match user defined regex /^\\Qa.b\\E$/

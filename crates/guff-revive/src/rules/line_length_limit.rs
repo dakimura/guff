@@ -3,19 +3,18 @@
 use std::fs;
 
 use guff_analysis::Pass;
-use regex::Regex;
 
 use crate::config;
 use crate::failure::Failure;
 use crate::settings::RuleArgument;
-use crate::util::scanned_lines;
+use crate::util::{go_regex, scanned_lines, GoRegex};
 
 const DEFAULT_MAX_LINE_LENGTH: i64 = 80;
 
 /// `Configure`: `arguments[0]` is either the limit itself or (revive v1.17.0)
 /// a map with `max` and `excludes`, the latter regexps matched against the raw
 /// line. Without arguments the limit is 80 and nothing is excluded.
-fn configure(pass: &Pass<'_>) -> (i64, Vec<Regex>) {
+fn configure(pass: &Pass<'_>) -> (i64, Vec<GoRegex>) {
     let args = config::rule_arguments(pass, "line-length-limit");
     let mut max = DEFAULT_MAX_LINE_LENGTH;
     let mut excludes = Vec::new();
@@ -34,7 +33,7 @@ fn configure(pass: &Pass<'_>) -> (i64, Vec<Regex>) {
                         excludes = items
                             .iter()
                             .filter_map(|i| match i {
-                                RuleArgument::String(s) if !s.is_empty() => Regex::new(s).ok(),
+                                RuleArgument::String(s) if !s.is_empty() => go_regex(s),
                                 _ => None,
                             })
                             .collect();

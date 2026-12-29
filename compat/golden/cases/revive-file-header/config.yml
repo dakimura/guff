@@ -1,0 +1,17 @@
+# `file-header` reads the first comment of the file, whether or not it is the
+# package's doc and wherever it is. `filename-format` names the runes that are
+# not ASCII, and repeats the pattern as it is written.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - {name: file-header, arguments: ["Copyright\\b"]}
+        - {name: filename-format, arguments: ["^\\w+\\.go$"]}
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

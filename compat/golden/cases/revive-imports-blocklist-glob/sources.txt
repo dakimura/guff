@@ -1,0 +1,2 @@
+# <dest>  <repo-relative-source-path>
+imports/imports.go   crates/guff-revive/tests/testdata/revive/imports-blocklist/imports.go

@@ -23,13 +23,13 @@
 //! | contains `*` | a glob, expanded below |
 //! | anything else | a whole-file mask: `\` → `/`, dots escaped, anchored |
 
-use regex::Regex;
+use crate::util::{go_regex, GoRegex};
 
 /// One parsed entry of a rule's `exclude` list.
 #[derive(Debug, Clone)]
 pub struct FileFilter {
     raw: String,
-    rx: Option<Regex>,
+    rx: Option<GoRegex>,
     matches_all: bool,
     matches_nothing: bool,
 }
@@ -88,11 +88,11 @@ pub fn invalid_glob(src: &str) -> bool {
     false
 }
 
-fn prepare_regexp(raw: &str) -> Option<Regex> {
+fn prepare_regexp(raw: &str) -> Option<GoRegex> {
     let src = if raw == "TEST" { r"~_test\.go" } else { raw };
 
     if let Some(rest) = src.strip_prefix('~') {
-        return Regex::new(rest).ok();
+        return go_regex(rest);
     }
 
     // revive v1.17.1 normalizes separators before either form, and quotes
@@ -134,11 +134,11 @@ fn prepare_regexp(raw: &str) -> Option<Regex> {
             out.push_str("[^/]*");
         }
         out.push('$');
-        return Regex::new(&out).ok();
+        return go_regex(&out);
     }
 
     // Whole-file mask: matched literally.
-    Regex::new(&format!("^{}$", regex::escape(src))).ok()
+    go_regex(&format!("^{}$", regex::escape(src)))
 }
 
 /// `RuleConfig.MustExclude`.

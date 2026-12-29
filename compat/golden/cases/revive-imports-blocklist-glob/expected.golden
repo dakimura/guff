@@ -1,0 +1,19 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-imports-blocklist-glob
+# Produced by running golangci-lint on compat/golden/cases/revive-imports-blocklist-glob/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+imports/imports.go:5:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "crypto"
+imports/imports.go:6:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "crypto/md5"
+imports/imports.go:7:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "crypto/rand"
+imports/imports.go:8:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "crypto/sha256"
+imports/imports.go:10:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "encoding/json"
+imports/imports.go:12:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "go/build/constraint"
+imports/imports.go:14:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "hash/fnv"
+imports/imports.go:16:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "math/bits"
+imports/imports.go:18:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "net/http/httptrace"
+imports/imports.go:19:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "os"
+imports/imports.go:22:2:revive:warning:imports-blocklist: should not use the following blocklisted import: "text/template/parse"

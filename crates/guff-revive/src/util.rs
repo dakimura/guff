@@ -269,6 +269,40 @@ pub fn is_integer_type(pass: &Pass<'_>, typ: TypeId) -> bool {
     )
 }
 
+/// `regexp.Compile` of a pattern out of the settings, matching as Go does.
+///
+/// `None` is a pattern Go refuses, which the settings check has reported, or one
+/// that is too large or too deeply nested (some 60 groups) for `to_rust` or the
+/// `regex` crate, which nothing reports.
+pub fn go_regex(pattern: &str) -> Option<GoRegex> {
+    let rust = guff_gostd::regexp::to_rust(pattern)?;
+    let regex = guff_analysis::regex_cache::cached_regex(&rust).ok()?;
+    Some(GoRegex { regex, source: pattern.to_string() })
+}
+
+/// A compiled [`go_regex`], which prints as it was written.
+#[derive(Clone, Debug)]
+pub struct GoRegex {
+    regex: regex::Regex,
+    source: String,
+}
+
+impl GoRegex {
+    pub fn is_match(&self, text: &str) -> bool {
+        self.regex.is_match(text)
+    }
+
+    /// `Regexp.FindString`, with `None` for no match.
+    pub fn find<'t>(&self, text: &'t str) -> Option<regex::Match<'t>> {
+        self.regex.find(text)
+    }
+
+    /// `Regexp.String`.
+    pub fn as_str(&self) -> &str {
+        &self.source
+    }
+}
+
 pub fn basic_lit_string_value(lit: &BasicLit) -> Option<&str> {
     if lit.kind != Some(Token::STRING) {
         return None;

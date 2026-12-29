@@ -5,7 +5,7 @@
 //!
 //! Regenerate with `compat/oracles/regen.sh goregexp`.
 
-use guff_staticcheck::gostd::regexp::{compile_bytes, CompileResult};
+use guff_staticcheck::gostd::regexp::{compile_bytes, to_rust, CompileResult};
 
 const GROUND_TRUTH: &str = include_str!("testdata/gostd/regexp_compile.tsv");
 
@@ -170,4 +170,40 @@ fn deep_nesting_stops_instead_of_overflowing_the_stack() {
         matches!(on_a_small_stack(wide), CompileResult::Invalid(m) if show(&m).contains("too large")),
         "the rune budget bites before factor recurses, so this one is decided"
     );
+}
+
+/// `to_rust` against what Go's `regexp` matches.
+///
+/// Regenerate with `compat/oracles/regen.sh goregexp-match`.
+#[test]
+fn to_rust_matches_what_go_matches() {
+    let table = include_str!("testdata/gostd/regexp_match.tsv");
+    let text = |field: &str| {
+        String::from_utf8(unhex(field.trim_end_matches(['.', '\r']))).expect("UTF-8")
+    };
+    let mut lines = table.lines();
+    let texts: Vec<String> = lines.next().expect("texts").split('\t').map(text).collect();
+    let mut rows = 0;
+    let mut wrong = Vec::new();
+    for line in lines {
+        let (pattern, want) = line.trim_end().split_once('\t').expect("two fields");
+        let pattern = text(pattern);
+        let rust = to_rust(&pattern).unwrap_or_else(|| panic!("{pattern:?} compiles in Go"));
+        let re = regex::Regex::new(&rust).unwrap_or_else(|e| panic!("{pattern:?} as {rust}: {e}"));
+        rows += 1;
+        for (text, want) in texts.iter().zip(want.bytes()) {
+            if re.is_match(text) != (want == b'1') {
+                wrong.push(format!("{pattern:?} as {rust} on {text:?}"));
+            }
+        }
+    }
+    assert!(rows > 1000, "{rows} rows");
+    assert!(wrong.is_empty(), "{} wrong: {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+#[test]
+fn to_rust_refuses_what_go_refuses() {
+    for pattern in ["(", "a**", r"\y", "(?=a)", "a{1001}", r"\p{Foo}"] {
+        assert_eq!(to_rust(pattern), None, "{pattern}");
+    }
 }

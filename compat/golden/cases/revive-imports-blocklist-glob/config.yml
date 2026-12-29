@@ -1,0 +1,25 @@
+# `**`, with or without a slash on either side, stands for anything; the rest of
+# an entry is a regular expression.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - name: imports-blocklist
+          arguments:
+            - "crypto/**"
+            - "**/json"
+            - "go/**/constraint"
+            - "hash/**"
+            - "io/*"
+            - "math.bits"
+            - "net/**/httptr**"
+            - "os"
+            - "(text|html)/**"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
