@@ -4994,6 +4994,40 @@ peak RSS の差は揺れの範囲です。prometheus・telegraf・gitea・traefi
 
 **次の候補**: modernize の `stringsbuilder`（`crates/guff-style/src/modernize.rs`）も、候補の変数ごとにファイル全体を歩きます。候補は「`+=` されるローカルの文字列変数」だけなので小さいはずですが、未測定です。ほかに govet `inline` の `DepDecls::get`（V9-139）。
 
+### V9-142 — パッケージや文字列ごとに繰り返していた準備をやめる（`inline`・`gochecknoglobals`・`gomodguard`・`unqueryvet`）（**完了 / 2026-12-30。repo config で k6・trivy・dapr の instructions −3%、avalanchego の CPU −9%。4 つの linter だけの設定では CPU −32〜−45%**）
+
+これまで profile を取っていなかった 16 repo を repo config で記録し、小さな linter のわりに目立つものを拾いました。4 つとも、答えがほぼ必ず「無い」と分かる準備を毎回やっていました。
+
+| linter | 無駄 | 直し方 |
+|---|---|---|
+| govet `inline` | x/exp の `maps`／`slices` を import する package ごとに `go list` を起動して、依存の場所を聞いていた（子プロセスなので guff の profile に出ない） | load が解決した `imports` の `dir` を読む。分からないときだけ `go list` |
+| govet `inline` | `//go:fix` を探す依存を、import グラフの深さ優先走査で見つけていた | `pkg.X` の宣言元は直接 import なので、先に `imports` を引く。走査は残す |
+| govet `inline` | 依存の generic 関数を探すとき、ディレクトリの全 `.go` を読んでいた | seed の `source_hints` が「`go:fix` は無い」と言うファイルは開かない |
+| `gochecknoglobals` | `//go:embed` の有無だけのために、全ファイルをコメント付きで再パースしていた | 保持しているバイト列に `//go:embed ` があるファイル（と CR のあるファイル）だけ再パースする |
+| `gomodguard`・`gomodguard_v2` | 同じ go.mod を package ごとにパースしていた（#508 で読み方を移植してから） | 前回の本文と同じなら、前回の結果を返す |
+| `unqueryvet` | 文字列リテラルごとに許可パターンの `Regex` を複製していた（複製は DFA を空から作り直す） | 先に `SELECT` を含みうるかを見て、該当したものだけ許可パターンに当てる |
+
+**実測**（release 2 本を main・new・new・main の順に走らせた平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | CPU | wall |
+|---|---|---|---|
+| k6（repo） | 56.6G → 54.9G（−3.0%） | 5.96s → 5.72s | 1.23s → 1.18s（7 回ずつの中央値） |
+| trivy（repo） | 74.5G → 72.4G（−2.7%） | 7.04s → 6.90s | 差は揺れの範囲 |
+| dapr（repo） | 137.2G → 133.5G（−2.7%） | 11.86s → 11.72s | 差は揺れの範囲 |
+| pipeline（repo） | 59.4G → 58.9G（−0.9%） | 6.50s → 6.41s | 差は揺れの範囲 |
+| avalanchego（repo） | 87.6G → 87.4G（−0.2%） | 10.54s → 9.57s（−9%） | 2.69s → 2.58s |
+| vitess（4 linter だけ） | 93.6G → 65.8G（−30%） | 8.86s → 4.88s（−45%） | 2.21s → 1.70s |
+| avalanchego（4 linter だけ） | 51.8G → 45.1G（−13%） | 5.16s → 3.51s（−32%） | 1.74s → 1.52s |
+| k6（4 linter だけ） | 23.1G → 18.8G（−19%） | 1.79s → 1.19s（−34%） | 0.67s → 0.59s |
+
+avalanchego の instructions がほとんど動かないのは、減ったのが `go list` の子プロセスだからです（`time -l` の instructions は子を数えず、CPU は数えます）。peak RSS の差は揺れの範囲です。
+
+**同一性**: 4 つの linter（gomodguard は v1・v2 とも `blocked` を設定）・`max-*: 0`・`uniq-by-line: false` の設定で corpus 127 repo を main と比べ、約 12 万件が全部一致（docker-cli と pulumi は両側とも 0 件）。repo config でも上の 5 repo と woodpecker が一致。 `inline` は一時的なビルドで新旧の引き方を両方呼び、8 repo の 3,921 件の直接引きが全部、走査と同じファイルを持つ package でした。走査に落ちたのは 2 件（`runtime/cgo`）です。`go list` の答えも 18 件すべて一致しました。golden には `gochecknoglobals-embed`（CRLF・`var` ブロック・離れたコメント）と `unqueryvet-literals`（大文字小文字・`ſelect`・許可パターン）を足しました。
+
+**見つけたが直していないもの**: `unqueryvet` は main でも上流 2.16.0 と違う形があります。`SELECT t.*` の文言、`"select\t*\tfrom t"`（上流はエスケープを解いてから見る）、`"select * from " + table`（上流は連結も見る）。
+
+**次の候補**: gosec の SSA 解析（`check_ssa_analyzers`、milvus で 12%・photoprism で 15%）。大半は `buildir` とは別に組み立てる SSA そのものです。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

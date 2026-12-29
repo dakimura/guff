@@ -442,6 +442,10 @@ fn dir_gofix_inline_funcs(dir: &std::path::Path) -> std::sync::Arc<HashSet<Strin
             let Some(file_name) = path.file_name().and_then(|s| s.to_str()) else {
                 continue;
             };
+            // The seed's hint is the screen below, for files it already read.
+            if guff_analysis::source_hints::lookup(&path).is_some_and(|h| !h.may_contain_go_fix()) {
+                continue;
+            }
             let Ok(src) = fs::read(&path) else {
                 continue;
             };
@@ -581,7 +585,12 @@ fn check_exp_gofix_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending)
 /// guff alone. consul and vault do not vendor either, but are on 2025-05 and
 /// 2025-08 x/exp, and keep the nine findings they match upstream on.
 fn vendored_has_gofix_inline(pass: &Pass<'_>, pkg_path: &str, name: &str) -> Option<bool> {
-    let dir = dependency_dir(&pass.pkg().dir, pkg_path)?;
+    // The load has resolved the import already. Asking `go list` again took a
+    // subprocess per importing package.
+    let dir = match pass.pkg().imports.get(pkg_path) {
+        Some(dep) if dep.pkg_path == pkg_path && dep.dir.is_dir() => dep.dir.clone(),
+        _ => dependency_dir(&pass.pkg().dir, pkg_path)?,
+    };
     Some(dir_declares_gofix_inline(&dir, name))
 }
 
@@ -922,6 +931,7 @@ impl<'p> DepDecls<'p> {
 /// not depend on P — so remembering the first package visited per path, and
 /// continuing from where the last lookup stopped, returns the same package.
 struct ImportWalk<'p> {
+    root: &'p guff_analysis::Package,
     queue: Vec<&'p guff_analysis::Package>,
     seen: HashSet<&'p str>,
     first: HashMap<&'p str, &'p guff_analysis::Package>,
@@ -930,6 +940,7 @@ struct ImportWalk<'p> {
 impl<'p> ImportWalk<'p> {
     fn new(root: &'p guff_analysis::Package) -> Self {
         ImportWalk {
+            root,
             queue: vec![root],
             seen: HashSet::default(),
             first: HashMap::default(),
@@ -937,6 +948,10 @@ impl<'p> ImportWalk<'p> {
     }
 
     fn find(&mut self, path: &str) -> Option<&'p guff_analysis::Package> {
+        // `pkg.X` names a direct import, which needs no walk.
+        if let Some(pkg) = self.root.imports.get(path).filter(|p| p.pkg_path == path) {
+            return Some(pkg);
+        }
         if let Some(&pkg) = self.first.get(path) {
             return Some(pkg);
         }

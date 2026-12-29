@@ -228,3 +228,10 @@ pub fn with_go_version(mut pkg: Arc<Package>, version: &str) -> Arc<Package> {
     });
     pkg
 }
+
+/// Drop where `import_path`'s source is, as when a load could not tell.
+#[allow(dead_code)]
+pub fn forget_dep_dir(pkg: &mut Arc<Package>, import_path: &str) {
+    let dep = Arc::make_mut(pkg).imports.get_mut(import_path).expect("a direct import");
+    Arc::make_mut(dep).dir = Default::default();
+}
