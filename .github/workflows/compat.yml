@@ -72,7 +72,12 @@ jobs:
   # Fast signal: harness unit tests + tiny fixture smoke.
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Was 20. The same steps take 775-1185s depending on the runner, and on
+    # 2026-12-29 a slow one was cut off mid Fix gate at 1215s (f2c4fad3), which
+    # reads as `cancelled` and leaves the Fmt and Reject gates unrun. A Cargo
+    # cache would not buy the time back: the jobs that have one spend as long
+    # in `Build guff` as this job does.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
