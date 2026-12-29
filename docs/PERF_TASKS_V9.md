@@ -4975,6 +4975,25 @@ peak RSS の差は揺れの範囲です。一覧キャッシュに当たる run 
 
 **次の候補**: teleport の govet `inline` にある `DepDecls::get`（V9-139 の「次の候補」）。
 
+### V9-141 — perfsprint の `concat-loop` が、ループごとにファイル全体を歩き直さない（**完了 / 2026-12-30。vitess の repo config で instructions −18%・CPU（user）−16%、perfsprint だけの設定で −42%・−40%。大きなファイルにループが多い repo だけに効く**）
+
+vitess の repo config を `sample` すると、上位が `walk::inspect` と `check_concat_loops` でした。`concat-loop`（既定で有効）は、1 回目の走査でループの位置だけを集め、そのあとループごとに `NodeRef::File` から同じノードを位置で探し直していました。費用は「ループ数 × ファイルの大きさ」です。
+
+**直し方**（`crates/guff-style/src/perfsprint.rs`）: 走査がループに着いた時点で、その場で判定して報告します。上流の `inspect.Preorder` と同じ形で、報告順（外側のループが先）も変わりません。
+
+**実測**（release 2 本を main・new・new・main の順に走らせた平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | CPU（user） | wall |
+|---|---|---|---|
+| vitess（repo） | 238.0G → 194.9G（−18%） | 38.0s → 31.8s | 9.1s → 8.0s |
+| vitess（perfsprint だけ） | 105.2G → 61.2G（−42%） | 5.9s → 3.6s | 3.2s → 1.8s |
+
+peak RSS の差は揺れの範囲です。prometheus・telegraf・gitea・traefik の repo config（main・new・main の 1 回ずつ）では、instructions の差が ±0.5% 以内で、効果は読み取れません。
+
+**同一性**: perfsprint だけ・`loop-other-ops: true`・`max-*: 0`・`uniq-by-line: false` の設定で corpus 127 repo を main と比べ、26,499 件（うち `concat-loop` 533 件）が修正の編集内容と順序まで全部一致（`Offset` は実行ごとに変わるので除外）。上の 5 repo は repo config の出力も一致。golden には、3 重の入れ子・内側だけ・兄弟・関数リテラルの中・`switch` とラベルの下のループを足しました（上流 2.16.0 と `--fix` の結果まで一致）。
+
+**次の候補**: modernize の `stringsbuilder`（`crates/guff-style/src/modernize.rs`）も、候補の変数ごとにファイル全体を歩きます。候補は「`+=` されるローカルの文字列変数」だけなので小さいはずですが、未測定です。ほかに govet `inline` の `DepDecls::get`（V9-139）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

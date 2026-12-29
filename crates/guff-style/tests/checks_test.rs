@@ -4663,6 +4663,25 @@ fn perfsprint_flags_concat_loop() {
     );
 }
 
+/// Every loop is found once wherever it stands, and an outer loop is reported
+/// before the ones nested in it (upstream's `inspect.Preorder`). The order is
+/// asserted here because the golden tier compares sorted keys.
+#[test]
+fn perfsprint_concat_loop_visits_every_loop_in_preorder() {
+    let pkg = support::typecheck_fixture(
+        "perfsprint",
+        "example.com/perfsprint/concat_nested",
+        "concat_loop_nested.go",
+    );
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let lines: Vec<i64> = support::run_analyzer_diagnostics(perfsprint(), &pkg)
+        .iter()
+        .filter(|d| d.message.starts_with("concat-loop"))
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line as i64)
+        .collect();
+    assert_eq!(lines, [9, 18, 20, 22, 35, 38, 50, 64, 83]);
+}
+
 #[test]
 fn perfsprint_concat_loop_allows_local_and_other_ops() {
     let pkg = support::typecheck_fixture(
