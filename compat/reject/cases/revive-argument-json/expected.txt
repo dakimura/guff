@@ -1,0 +1,1 @@
+setup revive: cannot configure rule: "argument-limit": invalid value passed as argument number to the "argument-limit" rule

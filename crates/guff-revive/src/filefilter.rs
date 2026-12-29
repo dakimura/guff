@@ -74,7 +74,7 @@ impl FileFilter {
 }
 
 /// `[^/]\*\*[^/]` — a `**` that is not its own path segment is rejected.
-fn invalid_glob(src: &str) -> bool {
+pub fn invalid_glob(src: &str) -> bool {
     let b = src.as_bytes();
     for i in 0..b.len() {
         if b[i] == b'*' && i + 1 < b.len() && b[i + 1] == b'*' {

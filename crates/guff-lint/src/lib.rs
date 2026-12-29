@@ -21,6 +21,7 @@ mod nolint;
 pub mod nolintlint;
 mod pathutil;
 mod registry;
+mod revive_config;
 mod settings;
 mod sort_results;
 mod typecheck;
@@ -1564,20 +1565,36 @@ fn fmt_thread_count(concurrency: Option<usize>, sequential: bool) -> usize {
 /// carry on past: depguard's `create analyzer: …` when its settings do not
 /// compile. The metalinter's pre-run calls the setters before any analyzer
 /// runs, so the line comes first; depguard's `Run` then fails on the same
-/// error, which fails the run.
-fn log_context_setter_errors(opts: &LintOptions) {
-    if !opts.analyzers.iter().any(|a| a.name == "depguard") {
-        return;
+/// error, which fails the run. revive's `setup revive: …` leaves its analyzer
+/// doing nothing, and the run goes on without revive.
+///
+/// The setters are called in name order. One that comes after a linter whose
+/// pre-run failed is not reached, and both of those ([`pre_run_failure`]) sort
+/// between depguard and revive.
+///
+/// Returns whether anything was logged.
+fn log_context_setter_errors(opts: &LintOptions, pre_run_failed: bool) -> bool {
+    let enabled = |name: &str| opts.analyzers.iter().any(|a| a.name == name);
+    let mut errors = Vec::new();
+    if enabled("depguard") {
+        let dg = opts.settings.get::<guff_import::DepguardOptions>("depguard");
+        if let Some(err) = dg.and_then(guff_import::depguard_compile_error) {
+            errors.push(format!("create analyzer: {err}"));
+        }
     }
-    let Some(dg) = opts.settings.get::<guff_import::DepguardOptions>("depguard") else {
-        return;
-    };
-    if let Some(err) = guff_import::depguard_compile_error(dg) {
+    if enabled("revive") && !pre_run_failed {
+        let revive = opts.settings.get::<guff_revive::Settings>("revive");
+        if let Some(err) = revive.and_then(|r| r.config_error.as_ref()) {
+            errors.push(format!("setup revive: {err}"));
+        }
+    }
+    for err in &errors {
         eprintln!(
             "level=error msg={}",
-            guff_gostd::strconv::quote(&format!("[linters_context] create analyzer: {err}"))
+            guff_gostd::strconv::quote(&format!("[linters_context] {err}"))
         );
     }
+    !errors.is_empty()
 }
 
 /// The error golangci-lint's `goanalysis.Linter.preRun` returns for the
@@ -1657,14 +1674,14 @@ fn run_and_write_inner(
         });
 
     let result = run_linters(opts)?;
-    log_context_setter_errors(opts);
+    // A pre-run failure returns from `MetaLinter.Run` before `runAnalyzers`,
+    // which is where typechecking errors are logged: none is printed then.
+    let pre_run = pre_run_failure(opts);
+    let setter_failed = log_context_setter_errors(opts, pre_run.is_some());
     // `BuildIssuesFromIllTypedError` logs these while it collects the
     // runner's errors — before an analyzer failure is returned, and before
     // any issue is printed. logrus quotes the whole message (`%q`).
-    // A pre-run failure returns from `MetaLinter.Run` before `runAnalyzers`,
-    // which is where those are logged: none of them is printed then.
-    let pre_run = pre_run_failure(opts);
-    let logged = pre_run.is_none() && result.log_errors();
+    let logged = (pre_run.is_none() && result.log_errors()) || setter_failed;
     // An analyzer error fails golangci's `goanalysis_metalinter`, and with it
     // the run: `Runner.Run` logs the warning, `run` returns the joined error,
     // no issue is printed and the exit code is `exitcodes.Failure`.

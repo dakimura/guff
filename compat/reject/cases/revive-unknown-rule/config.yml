@@ -1,0 +1,9 @@
+# A name revive does not know is refused, disabled or not.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - {name: no-such-rule, disabled: true}

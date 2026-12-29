@@ -1,0 +1,9 @@
+# `RuleConfig.Initialize`: `**` has to be a path segment.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - {name: exported, exclude: ["a**b"]}

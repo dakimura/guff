@@ -1,0 +1,9 @@
+# A rule that does not take its argument keeps revive from running.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - {name: argument-limit, arguments: ["3"]}

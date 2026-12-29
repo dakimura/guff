@@ -111,6 +111,9 @@ the rules themselves are asserted at the unit level in
 | `run-go-malformed`, `run-go-blank` | `goutil.CheckGoVersion`: `run.go` has to be a version (`go1.22` is not, `go1.22.3` is) |
 | `run-go-too-new`, `run-go-too-new-prerelease` | same; it may not be newer than the Go golangci-lint was built with |
 | `run-go-before-base-path`, `run-go-before-unknown-linter`, `run-go-after-typecheck` | where `Loader.Load` makes that check |
+| `revive-unknown-rule`, `revive-argument-{type,option,regex,json}` | `reviveConfig.GetLintingRules`: the rule has to exist and take its arguments (a JSON number is a `float64`) |
+| `revive-argument-null` | `getConfig` writes the settings as TOML, which has no null |
+| `revive-exclude-glob` | `RuleConfig.Initialize` |
 | `run-go-patch-of-build`, `run-go-v-prefix` | accepted (control cases) |
 
 guff matches with Rust's `regex`, but the check is a port of Go's
@@ -119,5 +122,6 @@ refuses (`\Q…\E`, `a{,2}`, `[[]`) is not a config error: guff warns and goes o
 without it, which is a known difference.
 
 Both tools exit **3** on all of these (`exitcodes.Failure`; guff matched it in
-#124). The tier itself asserts "both refuse", not the number — the exit code is
+#124), except the `revive-*` ones: revive alone is left out of the run, which
+exits 7 when nothing else is reported (`exitcodes.ErrorWasLogged`). The tier itself asserts "both refuse", not the number — the exit code is
 asserted in `crates/guff-lint/tests/cli_test.rs`.

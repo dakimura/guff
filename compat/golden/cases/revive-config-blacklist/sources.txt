@@ -1,0 +1,3 @@
+# <dest>  <repo-relative-source-path>
+entries/entries.go   crates/guff-revive/tests/testdata/revive/config-entries/entries.go
+entries/ok_name.go   crates/guff-revive/tests/testdata/revive/config-entries/ok_name.go

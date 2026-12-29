@@ -1,0 +1,9 @@
+# A pattern has to compile as a Go regexp.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - {name: unhandled-error, arguments: ["fmt.(Print"]}
