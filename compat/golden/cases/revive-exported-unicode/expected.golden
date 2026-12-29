@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-exported-unicode
+# Produced by running golangci-lint on compat/golden/cases/revive-exported-unicode/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+accent/accent.go:5:6:revive:warning:exported: type name will be used as été.ÉtéX by other packages, and that stutters; consider calling this X
+accent/accent.go:19:1:revive:warning:exported: comment on exported function Élan should be of the form "Élan ..." to match its exported status, not "élan ..."
+accent/accent.go:22:1:revive:warning:exported: comment on exported function Élan2 should be of the form "Élan2 ..."
+accent/accent.go:25:1:revive:warning:exported: comment on exported function Élan3 should be of the form "Élan3 ..." by using its correct casing, not "ÉLAN3 ..."
+accent/accent.go:28:1:revive:warning:exported: comment on exported type Ça should be of the form "Ça ..." (with optional leading article) to match its exported status, not "ça ..."
+accent/accent.go:31:1:revive:warning:exported: comment on exported type Çb should be of the form "Çb ..." (with optional leading article)
+accent/accent.go:34:1:revive:warning:exported: exported function Ñandu should have comment or be unexported
+accent/accent.go:36:5:revive:warning:exported: exported var Second should have its own declaration
+accent/accent.go:39:2:revive:warning:exported: exported const Three should have its own declaration
+accent/accent.go:40:2:revive:warning:exported: exported const Été should have its own declaration
+accent/accent.go:44:5:revive:warning:exported: exported var Together should have its own declaration
+short/short.go:11:6:revive:warning:exported: func name will be used as k.KX by other packages, and that stutters; consider calling this X
+short/short.go:14:6:revive:warning:exported: func name will be used as k.K_日 by other packages, and that stutters; consider calling this _日
+short/short.go:17:6:revive:warning:exported: type name will be used as k.KÉ by other packages, and that stutters; consider calling this É
+short/short.go:23:6:revive:warning:exported: type name will be used as k.KX by other packages, and that stutters; consider calling this X

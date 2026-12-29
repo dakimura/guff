@@ -645,7 +645,8 @@ fn lint_value_spec(
             if name.is_exported() {
                 failures.push(Failure {
                     rule: "exported",
-                    pos: name.name_pos.0 as u32,
+                    // The whole spec is to blame, so its first name.
+                    pos: vs.names[0].name_pos.0 as u32,
                     message: format!("exported {kind} {} should have its own declaration", name.name),
                     ..Failure::default()
                 });
@@ -762,10 +763,13 @@ fn check_repetitive(
     if !guff::ast::ast_is_exported(name) || name.len() <= pkg.len() {
         return;
     }
-    if !name[..pkg.len()].eq_ignore_ascii_case(pkg) {
+    // Upstream cuts the name at a byte: inside a character, nothing matches.
+    let Some((head, rem)) = name.split_at_checked(pkg.len()) else {
+        return;
+    };
+    if !crate::names::equal_fold(head, pkg) {
         return;
     }
-    let rem = &name[pkg.len()..];
     let Some(next) = rem.chars().next() else {
         return;
     };
