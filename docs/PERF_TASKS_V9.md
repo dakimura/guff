@@ -4933,6 +4933,48 @@ wall の差は揺れの範囲です。peak RSS は、forbidigo だけの telepor
 
 **次の候補**（同じ profile）: govet の `inline` が 2.4%（0.71s）。4 分の 1 は、依存を探す import グラフの走査をパッケージごとにやり直す `DepDecls::get`（0.19s）です。
 
+### V9-140 — native lister の後処理で、テスト対象ごとに依存グラフ全体を歩かない（**完了 / 2026-12-29。grafana の一覧作成が 2.4s → 0.75s。repo config・cold で traefik・consul・grafana の instructions −7〜−9%・wall −6〜−10%**）
+
+一覧キャッシュに当たらない run は、型検査の前に package の一覧ができるのを待ちます。`GUFF_DEBUG_CACHE=2` で見ると、待ち時間の半分以上は、ファイルを読み終えた後の 2 つの後処理でした。
+
+- **`emit_fortest_dep_variants`（1 スレッド）**: テスト対象 `P` ごとに、テストから届く package を全部歩いてから「`P` を import するもの」を探し、最後に全 package の ID を写して接尾辞で絞っていました。大半の `P` は、自分のテストが link する package のどれからも import されていません。
+- **`transitive_deps`（並列）**: package ごとの走査で、訪れるたびに ID の `String` を複製していました。
+
+**直し方**（`crates/guff-golist/src/list.rs`）:
+
+- 逆向きの import グラフを 1 回だけ作り、`P` に届く package を先に集めます。テストからの走査はその中だけで行います。`P` に届く package への道の途中にある package も、必ず `P` に届くので、取りこぼしません。`P` どうしは独立なので並列にしました。
+- 推移的な依存は、名前順に振った番号の上で歩きます。訪問済みの集合がビット列なので、読み出すとそのまま整列済みです。
+
+**実測（一覧だけ、`./...`・テストあり、2 回とも同じ傾向）**:
+
+| repo | fortest | transitive deps | 一覧全体の wall | instructions |
+|---|---|---|---|---|
+| grafana | 1.1〜1.3s → 0.01s | 0.48〜0.62s → 0.10s | 2.4〜2.7s → 0.75s | 73G → 15G |
+| teleport | 0.50s → 0.01s | 0.21s → 0.02s | 1.1s → 0.40s | 38G → 9.6G |
+| consul | 0.27s → 0.00s | 0.09s → 0.01s | 0.55〜0.79s → 0.20s | 17〜18G → 4.4G |
+| traefik | 0.10s → 0.00s | 0.06s → 0.01s | 0.29s → 0.13s | 10G → 2.9G |
+
+**実測（`guff run`、repo config、`--no-cache`・`GUFF_SEED_PERSIST=0`）**。release 2 本を main・new・new・main・main・new の順に走らせ、最初の main を捨てた平均:
+
+| 条件 | instructions | CPU（user） | wall |
+|---|---|---|---|
+| traefik `./...` | 61.8G → 57.7G（−6.8%） | 4.68s → 4.39s | 1.54s → 1.40s（new の 1 回目 1.90s を除く） |
+| consul `./...` | 98.7G → 91.3G（−7.5%） | 7.01s → 6.50s | 2.69s → 2.42s |
+| grafana `./pkg/services/...` | 191.7G → 174.4G（−9.0%） | 12.19s → 10.87s | 7.77s → 7.25s |
+
+peak RSS の差は揺れの範囲です。一覧キャッシュに当たる run と、`go list` に回る repo（vendor のある workspace など）には効きません。
+
+**同一性**: `list_packages` の応答を `Debug` で全部書き出し、corpus 127 repo × テスト有無（延べ 32.8 万 package、bail の文言も含む）で main と一致。上の 3 repo は指摘も一致しています。
+
+**答えが変わる 2 つの形**: 乱数で作った 1,000 モジュール（テスト・vendor・cgo・紛らわしいディレクトリ名）でも比べると、名前が紛らわしい次の形だけ `go list` の答えに寄りました。
+
+- **ディレクトリ名が `x.test` の実在する package**。main は「合成された testmain」とみなし、`[P.test]` の作り直しから外していました。`go list` は普通に作り直します。
+- **`p` に外部テストがあり、`p_test` というディレクトリもある形**。main は外部テストの ID `p_test [p.test]` から実在の `p_test` までたどり、テストが link しない package まで作り直していました。
+
+`go list -test -deps` と食い違う package は 2,309 → 2,230 個で、増えたモジュールはありません。残りの大半は import の重複や `C` の数え方と、`main` package を import する壊れた形で、main も同じ答えです。`p` の外部テストが実在の `p_test` を link すると 2 つの ID が本当に衝突し、循環と判定して `go list` に任せます（main は走査の順によって、任せるかどうかが変わる形）。古い一覧を使わないよう `NATIVE_LIST_CACHE_VERSION` を上げました。
+
+**次の候補**: teleport の govet `inline` にある `DepDecls::get`（V9-139 の「次の候補」）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
