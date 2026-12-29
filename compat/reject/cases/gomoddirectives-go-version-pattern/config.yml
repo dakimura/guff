@@ -1,0 +1,8 @@
+# The linter is not enabled: every linter is constructed all the same.
+version: "2"
+linters:
+  default: none
+  enable: [misspell]
+  settings:
+    gomoddirectives:
+      go-version-pattern: "["

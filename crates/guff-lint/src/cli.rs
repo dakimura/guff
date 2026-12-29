@@ -1648,6 +1648,10 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
 
     let formatters = file.formatters();
 
+    // `NewManager` constructs its own linters before the plugins.
+    let gomod = &linter_settings.gomoddirectives;
+    crate::config::validate_gomoddirectives_patterns(&gomod.toolchain_pattern, &gomod.go_version_pattern)?;
+
     // `build linters` constructs every module plugin declared under
     // `linters.settings.custom` before any linter name is validated, and a
     // plugin this binary was not built with ends the process:

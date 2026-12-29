@@ -2778,9 +2778,6 @@ pub struct DepguardDenySetting {
 }
 
 /// `linters.settings.gomoddirectives` / `linters-settings.gomoddirectives`.
-///
-/// `ignore-forbidden` / `toolchain-pattern` / `go-version-pattern` /
-/// `check-module-path` remain DEFERRED.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct GomoddirectivesSettings {
     #[serde(default, rename = "replace-allow-all")]
@@ -2801,6 +2798,12 @@ pub struct GomoddirectivesSettings {
     pub go_debug_forbidden: bool,
     #[serde(default, rename = "ignore-forbidden")]
     pub ignore_forbidden: bool,
+    #[serde(default, rename = "toolchain-pattern")]
+    pub toolchain_pattern: String,
+    #[serde(default, rename = "go-version-pattern")]
+    pub go_version_pattern: String,
+    #[serde(default, rename = "check-module-path")]
+    pub check_module_path: bool,
 }
 
 /// Combined `gomodguard` + `gomodguard_v2` settings (same Pass bag key).
@@ -4749,6 +4752,9 @@ impl GomoddirectivesSettings {
             tool_forbidden: self.tool_forbidden,
             go_debug_forbidden: self.go_debug_forbidden,
             ignore_forbidden: self.ignore_forbidden,
+            toolchain_pattern: self.toolchain_pattern.clone(),
+            go_version_pattern: self.go_version_pattern.clone(),
+            check_module_path: self.check_module_path,
         }
     }
 }

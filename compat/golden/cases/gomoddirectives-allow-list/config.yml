@@ -1,0 +1,23 @@
+# Golden case: gomoddirectives `replace-allow-list` is asked about replacements by
+# another module only; a local one needs `replace-local`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gomoddirectives
+  settings:
+    gomoddirectives:
+      replace-allow-list:
+        - example.com/local
+        - example.com/other
+        - example.com/quoted
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -1601,6 +1601,18 @@ pub fn validate_gocritic_options(
     Ok(())
 }
 
+/// What `gomoddirectives.New` ends the process over. Every linter is
+/// constructed whether it is enabled or not, so unlike
+/// [`validate_gocritic_options`] this is for every config.
+pub(crate) fn validate_gomoddirectives_patterns(toolchain: &str, go_version: &str) -> Result<(), ConfigError> {
+    for (what, pattern) in [("toolchain", toolchain), ("Go version", go_version)] {
+        if let Some(err) = go_regexp_error(pattern) {
+            return Err(ConfigError::LinterSettings(format!("gomoddirectives: invalid {what} pattern: {err}")));
+        }
+    }
+    Ok(())
+}
+
 impl ConfigFile {
     /// Fail on configs golangci-lint's `Config.Validate` rejects.
     ///

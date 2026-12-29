@@ -1,0 +1,23 @@
+# Golden case: gomoddirectives `toolchain-forbidden` goes before
+# `toolchain-pattern`; the `go` line matches and the module path is valid.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gomoddirectives
+  settings:
+    gomoddirectives:
+      check-module-path: true
+      go-version-pattern: ^1\.25
+      toolchain-forbidden: true
+      toolchain-pattern: ^go1\.24
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

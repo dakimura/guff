@@ -1,0 +1,18 @@
+# Golden case: gomoddirectives with its defaults — which comment is the reason
+# of a `retract` (`modfile.parseDirectiveComment`), and quoted or tab-separated
+# `replace` lines.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gomoddirectives
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

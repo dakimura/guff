@@ -84,7 +84,7 @@ keeps the two in step. An interactive `guff run` mentions them once.
 | godot | ✅ |  |
 | godox | ✅ |  |
 | goheader | ✅ |  |
-| gomoddirectives | 🟡 | `toolchain-pattern`, `go-version-pattern` and `check-module-path` are not supported. |
+| gomoddirectives | 🟡 | In a `go.work` run every module's go.mod is checked; golangci-lint checks one, whichever package comes first. |
 | gomodguard | 🟡 | Deprecated (v1). Only `blocked.modules` and `local_replace_directives` work; `allowed.modules` / `allowed.domains` and `blocked.versions` are ignored. |
 | gomodguard_v2 | 🟡 | Only `blocked[].module` and `local-replace-directives` work; `allowed`, per-entry `version` and `match-type` are ignored. |
 | goprintffuncname | ✅ |  |
