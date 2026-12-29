@@ -1,5 +1,5 @@
 //! Port of Go's `regexp/syntax` parser, for `SA1000` and for the patterns in
-//! the settings ([`to_rust`]).
+//! the settings ([`to_rust`], [`Template`], [`Regexp`]).
 //!
 //! Upstream staticcheck's SA1000 is `regexp.Compile(s)` plus `err.Error()`, so
 //! the check *is* this parser. Two things have to match, not one: the
@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use super::regexp_table::{CATEGORIES, CATEGORY_ALIASES, FOLD_CATEGORY, FOLD_SCRIPT, SCRIPTS};
-use super::unicode::simple_fold;
+use super::unicode::{folding_runes, simple_fold};
 
 const MAX_RUNE: i32 = 0x10_FFFF;
 const RUNE_ERROR: i32 = 0xFFFD;
@@ -199,6 +199,365 @@ pub fn to_rust(pattern: &str) -> Option<String> {
     Some(out)
 }
 
+/// A replacement of Go's `Regexp.ReplaceAllString`, for a pattern converted by
+/// [`to_rust`].
+///
+/// The `regex` crate's own replacements differ in what a `$` takes: in `$1pkg`
+/// both read the name `1pkg`, but Go's names have every Unicode letter and
+/// digit, and a `${` that does not close is text. And `to_rust` drops the names,
+/// because Go allows `(?P<1a>…)`, and one name on two groups.
+pub struct Template(Vec<TemplatePart>);
+
+enum TemplatePart {
+    Text(String),
+    /// The first of these groups that took part in the match.
+    Group(Vec<usize>),
+}
+
+impl Template {
+    /// `None` when there is a `$` and [`to_rust`] refuses the pattern.
+    pub fn new(pattern: &str, template: &str) -> Option<Self> {
+        if !template.contains('$') {
+            return Some(Template(vec![TemplatePart::Text(template.to_string())]));
+        }
+        let re = Regexp::parse(pattern)?;
+        let mut names = vec![""; re.parser.num_cap as usize + 1];
+        for node in re.parser.nodes.iter().filter(|n| n.op == Op::Capture) {
+            names[node.cap as usize] = std::str::from_utf8(&node.name).unwrap_or_default();
+        }
+        let mut parts = Vec::new();
+        let mut text = String::new();
+        let mut rest = template;
+        while let Some((before, after)) = rest.split_once('$') {
+            text.push_str(before);
+            rest = after;
+            if let Some(after) = after.strip_prefix('$') {
+                text.push('$');
+                rest = after;
+            } else if let Some((name, after)) = template_name(after) {
+                rest = after;
+                let is_number = name.len() <= 9
+                    && name.bytes().all(|b| b.is_ascii_digit())
+                    && (name.len() == 1 || !name.starts_with('0'));
+                let groups = if is_number {
+                    name.parse().into_iter().collect()
+                } else {
+                    (0..names.len()).filter(|&i| names[i] == name).collect()
+                };
+                parts.push(TemplatePart::Text(std::mem::take(&mut text)));
+                parts.push(TemplatePart::Group(groups));
+            } else {
+                text.push('$');
+            }
+        }
+        text.push_str(rest);
+        parts.push(TemplatePart::Text(text));
+        Some(Template(parts))
+    }
+
+    /// `Regexp.expand`, where `group` answers for a match what group `i` of the
+    /// converted pattern holds.
+    pub fn expand<'t>(&self, group: impl Fn(usize) -> Option<&'t str>) -> String {
+        self.0
+            .iter()
+            .map(|part| match part {
+                TemplatePart::Text(text) => text.as_str(),
+                TemplatePart::Group(groups) => {
+                    groups.iter().find_map(|&i| group(i)).unwrap_or_default()
+                }
+            })
+            .collect()
+    }
+}
+
+/// `regexp.extract`: the `name` or `{name}` that `s` starts with, and the rest.
+fn template_name(s: &str) -> Option<(&str, &str)> {
+    let braced = s.strip_prefix('{');
+    let s = braced.unwrap_or(s);
+    let end = s
+        .find(|c: char| c != '_' && !in_category(c, "L") && !in_category(c, "Nd"))
+        .unwrap_or(s.len());
+    if end == 0 {
+        return None;
+    }
+    let (name, rest) = s.split_at(end);
+    match braced {
+        Some(_) => Some((name, rest.strip_prefix('}')?)),
+        None => Some((name, rest)),
+    }
+}
+
+fn in_category(c: char, category: &str) -> bool {
+    if c.is_ascii() {
+        return if category == "L" { c.is_ascii_alphabetic() } else { c.is_ascii_digit() };
+    }
+    let c = c as u32;
+    lookup(CATEGORIES, category.as_bytes())
+        .is_some_and(|t| t.iter().any(|&(lo, hi, step)| (lo..=hi).contains(&c) && (c - lo) % step == 0))
+}
+
+/// `syntax.Regexp`: the tree of a pattern that Go compiles.
+pub struct Regexp<'a> {
+    parser: Parser<'a>,
+    root: NodeId,
+}
+
+impl<'a> Regexp<'a> {
+    /// `syntax.Parse(pattern, syntax.Perl)`; `None` as for [`to_rust`].
+    pub fn parse(pattern: &'a str) -> Option<Self> {
+        let mut parser = Parser::new(pattern.as_bytes());
+        let root = parser.parse().ok()?;
+        Some(Regexp { parser, root })
+    }
+
+    pub fn root(&self) -> NodeId {
+        self.root
+    }
+
+    /// `re.Sub`.
+    pub fn sub(&self, re: NodeId) -> &[NodeId] {
+        &self.parser.nodes[re].sub
+    }
+
+    /// `re.String()`.
+    pub fn string(&self, re: NodeId) -> String {
+        let mut flags = HashMap::new();
+        let (mut must, cant) = self.calc_flags(re, &mut flags);
+        must |= (cant & !PRINT_I) << PRINT_NEG_SHIFT;
+        if must != 0 {
+            must |= PRINT_OFF;
+        }
+        let mut out = String::new();
+        self.write_regexp(&mut out, re, must, &flags);
+        out
+    }
+
+    /// `calcFlags`: the flags that must be, and that cannot be, on around `re`.
+    /// Where two subexpressions disagree, `flags` gets the spans to print.
+    fn calc_flags(&self, re: NodeId, flags: &mut HashMap<NodeId, u8>) -> (u8, u8) {
+        let node = &self.parser.nodes[re];
+        match node.op {
+            Op::Literal => {
+                let folds = |&r: &i32| (MIN_FOLD..=MAX_FOLD).contains(&r) && simple_fold(r) != r;
+                match node.rune.iter().any(folds) {
+                    true if node.flags & FOLD_CASE != 0 => (PRINT_I, 0),
+                    true => (0, PRINT_I),
+                    false => (0, 0),
+                }
+            }
+            Op::CharClass => {
+                let in_class = |f: i32| node.rune.chunks_exact(2).any(|r| r[0] <= f && f <= r[1]);
+                for range in node.rune.chunks_exact(2) {
+                    for r in folding_runes(range[0].max(MIN_FOLD), range[1].min(MAX_FOLD)) {
+                        let mut f = simple_fold(r);
+                        while f != r {
+                            if !in_class(f) {
+                                return (0, PRINT_I);
+                            }
+                            f = simple_fold(f);
+                        }
+                    }
+                }
+                (0, 0)
+            }
+            Op::AnyCharNotNl => (0, PRINT_S),
+            Op::AnyChar => (PRINT_S, 0),
+            Op::BeginLine | Op::EndLine => (PRINT_M, 0),
+            Op::EndText if node.flags & WAS_DOLLAR != 0 => (0, PRINT_M),
+            Op::Capture | Op::Star | Op::Plus | Op::Quest | Op::Repeat => {
+                self.calc_flags(node.sub[0], flags)
+            }
+            Op::Concat | Op::Alternate => {
+                let mut add_span = |start: usize, last: usize, f: u8| {
+                    flags.insert(node.sub[start], f);
+                    *flags.entry(node.sub[last]).or_default() |= PRINT_OFF;
+                };
+                let (mut must, mut cant, mut all_cant) = (0, 0, 0);
+                let (mut start, mut last, mut did) = (0, 0, false);
+                let mut inner = HashMap::new();
+                for (i, &sub) in node.sub.iter().enumerate() {
+                    let (sub_must, sub_cant) = self.calc_flags(sub, &mut inner);
+                    if must & sub_cant != 0 || sub_must & cant != 0 {
+                        if must != 0 {
+                            add_span(start, last, must);
+                        }
+                        (must, cant, start, did) = (0, 0, i, true);
+                    }
+                    must |= sub_must;
+                    cant |= sub_cant;
+                    all_cant |= sub_cant;
+                    if sub_must != 0 {
+                        last = i;
+                    }
+                    if must == 0 && start == i {
+                        start += 1;
+                    }
+                }
+                if did && must != 0 {
+                    add_span(start, last, must);
+                }
+                // The nodes below are not the ones the spans are about.
+                flags.extend(inner);
+                if did {
+                    (0, all_cant)
+                } else {
+                    (must, cant)
+                }
+            }
+            _ => (0, 0),
+        }
+    }
+
+    /// `writeRegexp`.
+    fn write_regexp(&self, out: &mut String, re: NodeId, f: u8, flags: &HashMap<NodeId, u8>) {
+        let node = &self.parser.nodes[re];
+        let own = |re: NodeId| flags.get(&re).copied().unwrap_or(0);
+        let mut f = f | own(re);
+        let on = f & !(PRINT_OFF | PRINT_PREC);
+        if on != 0 && f & PRINT_OFF != 0 {
+            f &= !PRINT_PREC;
+        }
+        if on != 0 {
+            out.push_str("(?");
+            for (flag, c) in [(PRINT_I, 'i'), (PRINT_M, 'm'), (PRINT_S, 's')] {
+                if f & flag != 0 {
+                    out.push(c);
+                }
+            }
+            if f & ((PRINT_M | PRINT_S) << PRINT_NEG_SHIFT) != 0 {
+                out.push('-');
+                for (flag, c) in [(PRINT_M, 'm'), (PRINT_S, 's')] {
+                    if f & (flag << PRINT_NEG_SHIFT) != 0 {
+                        out.push(c);
+                    }
+                }
+            }
+            out.push(':');
+        }
+        if f & PRINT_PREC != 0 {
+            out.push_str("(?:");
+        }
+        match node.op {
+            Op::NoMatch => out.push_str(r"[^\x00-\x{10FFFF}]"),
+            Op::EmptyMatch => out.push_str("(?:)"),
+            Op::Literal => node.rune.iter().for_each(|&r| write_escaped(out, r, false)),
+            Op::CharClass => {
+                out.push('[');
+                match node.rune.as_slice() {
+                    [] => out.push_str(r"^\x00-\x{10FFFF}"),
+                    // Probably a negated class: print the gaps.
+                    [0, gaps @ .., MAX_RUNE] if !gaps.is_empty() => {
+                        out.push('^');
+                        for gap in gaps.chunks_exact(2) {
+                            write_range(out, gap[0] + 1, gap[1] - 1);
+                        }
+                    }
+                    ranges => ranges.chunks_exact(2).for_each(|r| write_range(out, r[0], r[1])),
+                }
+                out.push(']');
+            }
+            Op::AnyCharNotNl | Op::AnyChar => out.push('.'),
+            Op::BeginLine => out.push('^'),
+            Op::EndLine => out.push('$'),
+            Op::BeginText => out.push_str(r"\A"),
+            Op::EndText if node.flags & WAS_DOLLAR != 0 => out.push('$'),
+            Op::EndText => out.push_str(r"\z"),
+            Op::WordBoundary => out.push_str(r"\b"),
+            Op::NoWordBoundary => out.push_str(r"\B"),
+            Op::Capture => {
+                out.push('(');
+                if !node.name.is_empty() {
+                    let _ = write!(out, "?P<{}>", String::from_utf8_lossy(&node.name));
+                }
+                let sub = node.sub[0];
+                if self.parser.nodes[sub].op != Op::EmptyMatch {
+                    self.write_regexp(out, sub, own(sub), flags);
+                }
+                out.push(')');
+            }
+            Op::Star | Op::Plus | Op::Quest | Op::Repeat => {
+                let sub = &self.parser.nodes[node.sub[0]];
+                let grouped = sub.op > Op::Capture || sub.op == Op::Literal && sub.rune.len() > 1;
+                self.write_regexp(out, node.sub[0], if grouped { PRINT_PREC } else { 0 }, flags);
+                let _ = match node.op {
+                    Op::Star => write!(out, "*"),
+                    Op::Plus => write!(out, "+"),
+                    Op::Quest => write!(out, "?"),
+                    _ if node.max == node.min => write!(out, "{{{}}}", node.min),
+                    _ if node.max < 0 => write!(out, "{{{},}}", node.min),
+                    _ => write!(out, "{{{},{}}}", node.min, node.max),
+                };
+                if node.flags & NON_GREEDY != 0 {
+                    out.push('?');
+                }
+            }
+            Op::Concat => {
+                for &sub in &node.sub {
+                    let grouped = self.parser.nodes[sub].op == Op::Alternate;
+                    self.write_regexp(out, sub, if grouped { PRINT_PREC } else { 0 }, flags);
+                }
+            }
+            Op::Alternate => {
+                for (i, &sub) in node.sub.iter().enumerate() {
+                    if i > 0 {
+                        out.push('|');
+                    }
+                    self.write_regexp(out, sub, 0, flags);
+                }
+            }
+            // The parser's own markers, gone from a finished tree.
+            Op::Zero | Op::LeftParen | Op::VerticalBar => {}
+        }
+        if f & PRINT_PREC != 0 {
+            out.push(')');
+        }
+        if f & PRINT_OFF != 0 {
+            out.push(')');
+        }
+    }
+}
+
+/// `printFlags`.
+const PRINT_I: u8 = 1 << 0;
+const PRINT_M: u8 = 1 << 1;
+const PRINT_S: u8 = 1 << 2;
+const PRINT_OFF: u8 = 1 << 3;
+const PRINT_PREC: u8 = 1 << 4;
+const PRINT_NEG_SHIFT: u8 = 5;
+
+/// A range of a class, as `writeRegexp` prints it.
+fn write_range(out: &mut String, lo: i32, hi: i32) {
+    write_escaped(out, lo, lo == '-' as i32);
+    if lo != hi {
+        if hi != lo + 1 {
+            out.push('-');
+        }
+        write_escaped(out, hi, hi == '-' as i32);
+    }
+}
+
+/// `escape`.
+fn write_escaped(out: &mut String, r: i32, force: bool) {
+    let c = char::from_u32(r as u32);
+    if let Some(c) = c.filter(|&c| super::strconv::is_print(c)) {
+        if force || r"\.+*?()|[]{}^$".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+        return;
+    }
+    let _ = match r {
+        0x07 => write!(out, r"\a"),
+        0x0C => write!(out, r"\f"),
+        0x0A => write!(out, r"\n"),
+        0x0D => write!(out, r"\r"),
+        0x09 => write!(out, r"\t"),
+        0x0B => write!(out, r"\v"),
+        _ if r < 0x100 => write!(out, r"\x{r:02x}"),
+        _ => write!(out, r"\x{{{r:x}}}"),
+    };
+}
+
 /// `[…]` for the inclusive ranges `lo, hi, lo, hi, …`. Surrogates are left out:
 /// no text has them, and the `regex` crate has no way to write them.
 fn write_rust_class(ranges: impl Iterator<Item = (i32, i32)>, out: &mut String) {
@@ -220,7 +579,7 @@ fn write_rust_class(ranges: impl Iterator<Item = (i32, i32)>, out: &mut String) 
 
 // ---------------------------------------------------------------------- tree
 
-type NodeId = usize;
+pub type NodeId = usize;
 
 /// `syntax.Op`, in Go's declaration order — the parser compares ops by
 /// magnitude (`sub.Op >= opPseudo`, `re1.Op > re3.Op`), so the order is load

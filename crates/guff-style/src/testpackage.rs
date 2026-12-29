@@ -23,7 +23,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .cloned()
         .unwrap_or_default();
 
-    let skip_re = guff_analysis::regex_cache::cached_regex(&opts.skip_regexp).map_err(|e| {
+    let skip_re = guff_analysis::regex_cache::cached_go_regex(&opts.skip_regexp).map_err(|e| {
         format!(
             "testpackage: invalid skip-regexp {:?}: {e}",
             opts.skip_regexp

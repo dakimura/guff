@@ -19,6 +19,8 @@ use guff_runner::{default_go_cache_dir, is_under_go_cache, unadjusted_position};
 use guff_runner::package_keyword_offset;
 use regex::Regex;
 
+use guff_analysis::regex_cache::cached_go_regex;
+
 use crate::config::{go_regexp_error, ExcludeRule, IssuesConfig, LinterExclusions, SeverityConfig};
 use crate::diff::{build_diff_state, DiffFilterSpec};
 use crate::nolint::NolintIndex;
@@ -276,12 +278,12 @@ impl IssueFilter {
             push_re(&mut filter.exclude_dir_res, p, "exclude-dirs");
         }
         for p in &issues.exclude_files {
-            push_re(&mut filter.exclude_file_res, &normalize_path_regex(p), "exclude-files");
+            push_re(&mut filter.exclude_file_res, p, "exclude-files");
         }
         for p in &issues.paths_except {
             push_re(
                 &mut filter.paths_except_res,
-                &normalize_path_regex(p),
+                p,
                 "paths-except",
             );
         }
@@ -1009,7 +1011,7 @@ pub(crate) fn formatter_path_exclusion(
 ) -> Option<guff_fmt::PathExclusion> {
     let mut res = Vec::new();
     for p in patterns {
-        push_re(&mut res, &normalize_path_regex(p), "formatters.exclusions.paths");
+        push_re(&mut res, p, "formatters.exclusions.paths");
     }
     if res.is_empty() {
         return None;
@@ -1025,31 +1027,16 @@ pub(crate) fn formatter_path_exclusion(
 /// `paths-except` that Go does not compile (`processors.NewExclusionPaths`).
 pub(crate) fn exclusion_paths_error(exclusions: &LinterExclusions) -> Option<String> {
     exclusions.paths.iter().chain(&exclusions.paths_except).find_map(|p| {
-        let p = normalize_path_regex(p);
-        let err = go_regexp_error(&p)?;
-        Some(format!("can't compile regexp {}: {err}", guff_gostd::strconv::quote(&p)))
+        let err = go_regexp_error(p)?;
+        Some(format!("can't compile regexp {}: {err}", guff_gostd::strconv::quote(p)))
     })
 }
 
 fn compile_rule(rule: &ExcludeRule, case_prefix: &str) -> Result<CompiledRule, String> {
-    let path = match rule.path.as_deref() {
-        Some(p) if !p.is_empty() => {
-            let normalized = normalize_path_regex(p);
-            optional_re(Some(&normalized), "")?
-        }
-        _ => None,
-    };
-    let path_except = match rule.path_except.as_deref() {
-        Some(p) if !p.is_empty() => {
-            let normalized = normalize_path_regex(p);
-            optional_re(Some(&normalized), "")?
-        }
-        _ => None,
-    };
     Ok(CompiledRule {
         linters: rule.linters.clone(),
-        path,
-        path_except,
+        path: optional_re(rule.path.as_deref(), "")?,
+        path_except: optional_re(rule.path_except.as_deref(), "")?,
         text: optional_re(rule.text.as_deref(), case_prefix)?,
         source: optional_re(rule.source.as_deref(), case_prefix)?,
     })
@@ -1060,7 +1047,7 @@ fn optional_re(pat: Option<&str>, prefix: &str) -> Result<Option<Regex>, String>
         None | Some("") => Ok(None),
         Some(p) => {
             let full = format!("{prefix}{p}");
-            Regex::new(&full)
+            cached_go_regex(&full)
                 .map(Some)
                 .map_err(|e| format!("invalid regex `{full}`: {e}"))
         }
@@ -1068,61 +1055,10 @@ fn optional_re(pat: Option<&str>, prefix: &str) -> Result<Option<Regex>, String>
 }
 
 fn push_re(out: &mut Vec<Regex>, pat: &str, what: &str) {
-    match Regex::new(pat) {
+    match cached_go_regex(pat) {
         Ok(re) => out.push(re),
         Err(e) => eprintln!("guff: invalid {what} regex `{pat}`: {e}"),
     }
-}
-
-/// golangci `NormalizePathInRegex`, which has two implementations.
-///
-/// `path_unix.go` is the identity function. `path_windows.go` first removes the
-/// redundant escape in `\/` — an odd run of backslashes before a slash loses
-/// one, `golangci-lint#3277` — and only then swaps the separator.
-///
-/// guff used to run a windows-shaped rewrite everywhere, turning every `/` into
-/// `[/\\]` including the one in `\/`. A config that writes its paths as
-/// `js\/modules\/k6\/browser\/.*\.go` — k6's does, and that spelling is the
-/// reason upstream added the cleanup — came out as `js\[/\\]modules…`, which
-/// matches nothing. The rules were silently inert: k6 measured 703 guff-only
-/// findings, 596 of them from four such rules.
-#[cfg(not(windows))]
-fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
-    Cow::Borrowed(pat)
-}
-
-#[cfg(windows)]
-fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
-    let mut out: Vec<u8> = Vec::with_capacity(pat.len() + 8);
-    let bytes = pat.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            // Count the backslash run; an odd one escapes what follows.
-            let start = i;
-            while i < bytes.len() && bytes[i] == b'\\' {
-                i += 1;
-            }
-            let run = i - start;
-            if i < bytes.len() && bytes[i] == b'/' && run % 2 == 1 {
-                // Drop the escape, then normalize the slash itself.
-                out.extend("\\".repeat(run - 1).bytes());
-                out.extend(br"[/\\]");
-                i += 1;
-                continue;
-            }
-            out.extend("\\".repeat(run).bytes());
-            continue;
-        }
-        if bytes[i] == b'/' {
-            out.extend(br"[/\\]");
-        } else {
-            out.push(bytes[i]);
-        }
-        i += 1;
-    }
-    // Only ASCII was replaced, and by ASCII.
-    Cow::Owned(String::from_utf8(out).expect("UTF-8 in, UTF-8 out"))
 }
 
 /// Relativize `filename` against `base` for path-pattern matching.
@@ -1147,6 +1083,10 @@ fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
 /// matches has become `../../../corpus/cache/external-dns/internal/…` and the
 /// `^internal/` anchor no longer holds. A shared `-c ../shared/.golangci.yml`
 /// gets the same treatment.
+///
+/// The answer has `/` on Windows too, which is why the patterns need none of
+/// golangci's `NormalizePathInRegex`: it makes `/` in a pattern a backslash to
+/// meet its native paths.
 pub(crate) fn path_for_match<'a>(filename: &'a str, base: Option<&Path>) -> Cow<'a, str> {
     let norm = normalize_slashes(filename);
     let Some(base) = base else {
@@ -2015,17 +1955,19 @@ mod tests {
         assert!(kept.iter().any(|i| i.from_linter == "govet"));
     }
 
-    #[cfg(not(windows))]
     #[test]
-    fn normalize_path_regex_is_the_identity_off_windows() {
-        // `path_unix.go` is `return path`. Anything else changes what a
-        // user-written regex means.
-        for pat in [
-            r"js\/modules\/k6\/browser\/.*\.go",
-            "third_party$",
-            r"^(internal/.*/init\.go)$",
+    fn a_slash_in_a_path_pattern_is_the_separator_on_every_platform() {
+        for (pat, path) in [
+            (r"^js\/modules\/k6\/browser\/.*\.go$", "js/modules/k6/browser/a.go"),
+            (r"^(internal/.*/init\.go)$", "internal/a/b/init.go"),
+            (r"^internal/[^/]+/gen\.go$", "internal/a/gen.go"),
         ] {
-            assert_eq!(normalize_path_regex(pat).as_ref(), pat);
+            let mut res = Vec::new();
+            push_re(&mut res, pat, "paths");
+            assert!(res[0].is_match(&path_for_match(path, None)), "{pat}");
+            let windows = path.replace('/', r"\");
+            assert!(res[0].is_match(&path_for_match(&windows, None)), "{pat}");
+            assert!(!res[0].is_match("internal/a/b/gen.go"), "{pat}");
         }
     }
 
@@ -2579,7 +2521,7 @@ linters:
         let base = Path::new("/Users/me/src/github.com/nats-io/nats-server");
         let rel = path_for_match(abs, Some(base));
         assert_eq!(rel.as_ref(), "server/test_test.go");
-        let re = Regex::new(&normalize_path_regex(".github")).unwrap();
+        let re = Regex::new(".github").unwrap();
         assert!(
             !re.is_match(rel.as_ref()),
             ".github must not match relativized path {rel}"
@@ -2598,7 +2540,7 @@ linters:
         let file = "/Users/me/src/checkout/internal/testutils/init.go";
         let rel = path_for_match(file, Some(Path::new("/Users/me/src/results/run-1")));
         assert_eq!(rel.as_ref(), "../../checkout/internal/testutils/init.go");
-        let anchored = Regex::new(&normalize_path_regex("^(internal/.*/init\\.go)$")).unwrap();
+        let anchored = Regex::new("^(internal/.*/init\\.go)$").unwrap();
         assert!(
             !anchored.is_match(rel.as_ref()),
             "an anchored rule must miss a path the base cannot reach: {rel}"

@@ -38,6 +38,36 @@ pub fn cached_regex(pattern: &str) -> Result<Regex, regex::Error> {
     slot.get_or_init(|| Regex::new(pattern)).clone()
 }
 
+/// `regexp.Compile(pattern)` for a pattern out of the settings: what compiles,
+/// what it matches and the error are Go's (see `guff_gostd::regexp::to_rust`).
+/// Remembered as in [`cached_regex`].
+///
+/// [`Regex::as_str`] of the result is the converted pattern, so a message has to
+/// print the one it was given.
+pub fn cached_go_regex(pattern: &str) -> Result<Regex, String> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Result<Regex, String>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    if let Some(hit) = cache.lock().unwrap_or_else(PoisonError::into_inner).get(pattern) {
+        return hit.clone();
+    }
+    let compiled = compile_go(pattern);
+    let mut map = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    map.entry(pattern.to_string()).or_insert(compiled).clone()
+}
+
+fn compile_go(pattern: &str) -> Result<Regex, String> {
+    use guff_gostd::regexp::{compile_bytes, to_rust, CompileResult};
+    if let CompileResult::Invalid(message) = compile_bytes(pattern.as_bytes()) {
+        return Err(String::from_utf8_lossy(&message).into_owned());
+    }
+    if let Some(regex) = to_rust(pattern).and_then(|p| cached_regex(&p).ok()) {
+        return Ok(regex);
+    }
+    // Nested too deeply for the port, or for the `regex` crate once converted
+    // (some 60 groups). The `regex` crate's reading is better than no pattern.
+    cached_regex(pattern).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,5 +82,22 @@ mod tests {
                 Regex::new("(").unwrap_err().to_string()
             );
         }
+    }
+
+    #[test]
+    fn go_patterns_match_as_in_go() {
+        for _ in 0..2 {
+            assert!(!cached_go_regex(r"^\w$").unwrap().is_match("é"));
+            assert!(cached_go_regex(r"^\Qa{,2}\E$").unwrap().is_match("a{,2}"));
+            assert_eq!(
+                cached_go_regex("(").unwrap_err(),
+                "error parsing regexp: missing closing ): `(`"
+            );
+            // Compiles in Rust only.
+            assert!(cached_go_regex(r"(?x)a").is_err());
+        }
+        // Past what the converted pattern can nest.
+        let deep = format!("{}a{}", "(".repeat(120), ")".repeat(120));
+        assert!(cached_go_regex(&deep).unwrap().is_match("a"));
     }
 }

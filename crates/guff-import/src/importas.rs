@@ -14,7 +14,8 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 use guff_types::arena::ObjectData;
-use regex::Regex;
+use guff_gostd::regexp::Template;
+use regex::{Captures, Regex};
 
 use crate::options::{ImportasAlias, ImportasOptions};
 
@@ -28,52 +29,24 @@ fn unquote_import(path: &str) -> String {
 
 struct CompiledRule {
     re: Regex,
-    alias: String,
-}
-
-/// Convert Go `regexp.ReplaceAllString` `$1foo` style to Rust regex `${1}foo`.
-///
-/// Rust's `regex` treats `$1pkg` as a named group `1pkg` (empty); Go treats it
-/// as capture 1 + literal `pkg`.
-fn go_style_replacement(alias: &str) -> String {
-    let bytes = alias.as_bytes();
-    let mut out = String::with_capacity(alias.len() + 4);
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'$' && i + 1 < bytes.len() {
-            let next = bytes[i + 1];
-            if next.is_ascii_digit() {
-                out.push('$');
-                out.push('{');
-                i += 1;
-                while i < bytes.len() && bytes[i].is_ascii_digit() {
-                    out.push(bytes[i] as char);
-                    i += 1;
-                }
-                out.push('}');
-                continue;
-            }
-        }
-        out.push(bytes[i] as char);
-        i += 1;
-    }
-    out
+    alias: Template,
 }
 
 impl CompiledRule {
     fn compile(a: &ImportasAlias) -> Option<Self> {
-        let re = guff_analysis::regex_cache::cached_regex(&format!("^{}$", a.pkg)).ok()?;
+        let pattern = format!("^{}$", a.pkg);
         Some(Self {
-            re,
-            alias: go_style_replacement(&a.alias),
+            re: guff_analysis::regex_cache::cached_go_regex(&pattern).ok()?,
+            alias: Template::new(&pattern, &a.alias)?,
         })
     }
 
+    /// `Rule.aliasFor`. The match need not be the whole path (`^fmt|os$`), and
+    /// an empty one is no alias.
     fn alias_for(&self, path: &str) -> Option<String> {
-        if !self.re.is_match(path) {
-            return None;
-        }
-        Some(self.re.replace(path, self.alias.as_str()).into_owned())
+        let matched = self.re.find(path).filter(|m| !m.is_empty())?;
+        let expand = |c: &Captures<'_>| self.alias.expand(|i| c.get(i).map(|m| m.as_str()));
+        Some(self.re.replace_all(matched.as_str(), expand).into_owned())
     }
 }
 
@@ -82,12 +55,8 @@ fn compile_rules(opts: &ImportasOptions) -> Vec<CompiledRule> {
 }
 
 fn find_required(rules: &[CompiledRule], path: &str) -> Option<String> {
-    for rule in rules {
-        if let Some(alias) = rule.alias_for(path) {
-            return Some(alias);
-        }
-    }
-    None
+    // `Config.AliasFor` asks the first rule that matches, and no other.
+    rules.iter().find(|rule| rule.re.is_match(path))?.alias_for(path)
 }
 
 fn import_pos(imp: &ImportSpec) -> u32 {
@@ -306,18 +275,11 @@ mod tests {
     use crate::options::ImportasAlias;
 
     #[test]
-    fn go_style_replacement_inserts_braces() {
-        assert_eq!(go_style_replacement("$1pkg"), "${1}pkg");
-        assert_eq!(go_style_replacement("${1}pkg"), "${1}pkg");
-        assert_eq!(go_style_replacement("plain"), "plain");
-    }
-
-    #[test]
     fn regex_capture_alias() {
         let rules = compile_rules(&ImportasOptions {
             alias: vec![ImportasAlias {
                 pkg: r"github\.com/foo/(\w+)".into(),
-                alias: "$1pkg".into(),
+                alias: "${1}pkg".into(),
             }],
             ..ImportasOptions::default()
         });

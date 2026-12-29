@@ -20,6 +20,7 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::alias::unalias_readonly;
 use guff_types::arena::{ObjectData, TypeData};
+use guff_gostd::regexp::{NodeId, Regexp};
 use guff_types::{PackageId, TypeId};
 use regex::{Regex, RegexSet, RegexSetBuilder};
 
@@ -28,15 +29,22 @@ use crate::options::{ForbidigoOptions, ForbidigoPattern};
 /// Upstream default when `forbid` is empty.
 const DEFAULT_PATTERN: &str = r"^(fmt\.Print(|f|ln)|print|println)$";
 
-/// Optional trailing `(# message)?` group used by forbidigo for custom msgs.
-fn extract_msg_from_pattern(pat: &str) -> Option<String> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(r"\(#\s*([^)]+?)\)\s*\??\s*$").expect("forbidigo msg extract")
-    });
-    re.captures(pat)
-        .map(|c| c.get(1).unwrap().as_str().trim().to_string())
-        .filter(|s| !s.is_empty())
+/// `extractComment`: the message written into the pattern, `(# use log)?`.
+///
+/// Upstream prints each subexpression of the parsed pattern, and takes the first
+/// that starts with `#`. So the message ends where the text stops being literal:
+/// `(# use log.Print)?` says `use log`.
+fn extract_comment(re: &Regexp<'_>, node: NodeId) -> String {
+    for &sub in re.sub(node) {
+        if let Some(comment) = re.string(sub).strip_prefix('#') {
+            return comment.trim().to_string();
+        }
+        let comment = extract_comment(re, sub);
+        if !comment.is_empty() {
+            return comment;
+        }
+    }
+    String::new()
 }
 
 struct CompiledPattern {
@@ -48,18 +56,17 @@ struct CompiledPattern {
 
 impl CompiledPattern {
     fn compile(p: &ForbidigoPattern) -> Option<Self> {
-        let re = guff_analysis::regex_cache::cached_regex(&p.pattern).ok()?;
+        let re = guff_analysis::regex_cache::cached_go_regex(&p.pattern).ok()?;
         let pkg_re = if p.pkg.is_empty() {
             None
         } else {
-            Some(guff_analysis::regex_cache::cached_regex(&p.pkg).ok()?)
+            Some(guff_analysis::regex_cache::cached_go_regex(&p.pkg).ok()?)
         };
-        let mut msg = p.msg.clone();
-        if msg.is_empty() {
-            if let Some(extracted) = extract_msg_from_pattern(&p.pattern) {
-                msg = extracted;
-            }
-        }
+        // A comment in the pattern wins over `msg`.
+        let msg = Regexp::parse(&p.pattern)
+            .map(|re| extract_comment(&re, re.root()))
+            .filter(|comment| !comment.is_empty())
+            .unwrap_or_else(|| p.msg.clone());
         Some(Self {
             re,
             pkg_re,
@@ -465,10 +472,7 @@ fn check_ident_or_selector(st: &mut ForbidState<'_>, expr: &Expr) {
             // backticks: `fmt.Sprintf(" because %q", a.customMsg)` in
             // forbidigo's `UsedIssue.Details`. Only the pattern half uses
             // backticks. Reported from the field on 2026-08-17 (issue F).
-            // Rust's `Debug` for `str` agrees with Go's `%q` on the escapes a
-            // config message can realistically contain (quote, backslash, tab,
-            // newline) and leaves printable non-ASCII alone, as `%q` does.
-            format!(" because {:?}", p.msg)
+            format!(" because {}", guff_gostd::strconv::quote(&p.msg))
         };
         let mut src = String::new();
         write_src(&mut src);
@@ -781,6 +785,8 @@ fn visit_file(
     if exclude_examples && is_whole_file_example(file, is_test_file) {
         return;
     }
+    // `ast.Walk` starts with the name in the package clause.
+    check_ident_or_selector(st, &Expr::Ident(file.name.clone()));
     for decl in &file.decls {
         match decl {
             Decl::GenDecl(g) => visit_gen_decl(g, st),
@@ -933,11 +939,35 @@ mod tests {
     }
 
     #[test]
-    fn extracts_msg_from_hash_group() {
-        let msg = extract_msg_from_pattern(r"\bioutil\b(# Use io and os packages instead of ioutil)?");
-        assert_eq!(
-            msg.as_deref(),
-            Some("Use io and os packages instead of ioutil")
-        );
+    fn the_message_is_the_first_literal_after_a_hash() {
+        // Measured with golangci-lint 2.16.0.
+        for (pattern, msg) in [
+            (r"^fmt\.Println(# use log)?$", "use log"),
+            (r"^fmt\.Println(# use log.Print instead)?$", "use log"),
+            (r"^fmt\.Println(# use log\.Print, (not) fmt!)?$", r"use log\.Print, (not) fmt!"),
+            (r"Println(#)?", ""),
+            (r"Println#?", "?"),
+            (r"Println(?:# x y)?", "x y"),
+            (r"Println(# x|# y)?", "[xy]"),
+            (r"(?i)Println(# x)?", ""),
+            (r"Println(  # x)?", ""),
+            (r"Println(# dont [use])?", "dont [esu]"),
+            (r"Println(# 日本 é)?", "日本 é"),
+            (r"Println(|# z)", "z"),
+            (r"(# front)?Println", "front"),
+            (r"Println(# a+b*)?", "a+b*"),
+            (r"Println(?P<m># named)?", "named"),
+            (r"Println[#]?", "?"),
+            (r"^fmt\.Print.*$", ""),
+        ] {
+            let re = Regexp::parse(pattern).unwrap();
+            assert_eq!(extract_comment(&re, re.root()), msg, "{pattern}");
+        }
+        let own = CompiledPattern::compile(&ForbidigoPattern {
+            pattern: "Println(# a)?".into(),
+            msg: "own".into(),
+            ..Default::default()
+        });
+        assert_eq!(own.unwrap().msg, "a");
     }
 }

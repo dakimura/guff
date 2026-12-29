@@ -615,9 +615,14 @@ impl PatternList {
                     "compile {flag} patterns: empty regular expression is not allowed"
                 ));
             }
-            let re = guff_analysis::regex_cache::cached_regex(&format!(r"\A(?:{p})\z")).map_err(|err| {
-                format!("compile {flag} patterns: compile regular expression (pattern={p}): {err}")
-            })?;
+            let re = guff_analysis::regex_cache::cached_go_regex(p)
+                .and_then(|re| {
+                    let whole = format!(r"\A(?:{})\z", re.as_str());
+                    guff_analysis::regex_cache::cached_regex(&whole).map_err(|err| err.to_string())
+                })
+                .map_err(|err| {
+                    format!("compile {flag} patterns: compile regular expression (pattern={p}): {err}")
+                })?;
             out.push(re);
         }
         Ok(PatternList(out))

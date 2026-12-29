@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh mnd-ignored
+# Produced by running golangci-lint on compat/golden/cases/mnd-ignored/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+lines.go:3:23:mnd::Magic number: 34, in <argument> detected
+magic1.go:3:23:mnd::Magic number: 33, in <argument> detected
+mnd.go:26:16:mnd::Magic number: 14, in <argument> detected
+mnd.go:26:20:mnd::Magic number: 15, in <argument> detected
+mnd.go:30:8:mnd::Magic number: 19, in <argument> detected
+mnd.go:32:8:mnd::Magic number: 21, in <argument> detected
+mnd.go:33:15:mnd::Magic number: 22, in <argument> detected
+mnd.go:38:9:mnd::Magic number: 24, in <condition> detected
+mnd.go:39:10:mnd::Magic number: 25, in <return> detected
+shown.go:20:0:mnd::Magic number: 36, in <argument> detected

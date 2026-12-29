@@ -1,0 +1,35 @@
+# Golden case: the message a forbidigo pattern carries, `(# use log)?`. Upstream
+# takes the first subexpression that prints with a leading `#`, so the message
+# ends where the text stops being literal, and wins over `msg`.
+version: "2"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      forbid:
+        - {pattern: '^f01(# use log)?$'}
+        - {pattern: '^f02(# use log.Print instead)?$'}
+        - {pattern: '^f03(# use log\.Print, (not) fmt!)?$'}
+        - {pattern: 'f04(# from the pattern)?', msg: from msg}
+        - {pattern: 'f05(#)?', msg: from msg}
+        - {pattern: 'f06#?'}
+        - {pattern: 'f07(?:# x y)?'}
+        - {pattern: 'f08(# x|# y)?'}
+        - {pattern: '(?i)F09(# folded)?'}
+        - {pattern: 'f10(# dont [use])?'}
+        - {pattern: 'f11(# 日本　é "q" \\)?'}
+        - {pattern: '(# in front)?f12'}
+        - {pattern: 'f13(?P<why># named)?'}
+        - {pattern: 'f14', msg: "日本　é\u00a0"}
+        - {pattern: '^forbid$'}

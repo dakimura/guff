@@ -3,6 +3,8 @@
 //!
 //! Defaults match golangci-lint / upstream: all checks enabled; ignore `0`/`1`/
 //! `0.0`/`1.0`; ignore `_test.go`; ignore common `strconv`/`time.Date` callers.
+//! `ignored-files` and `ignored-functions` are Go regular expressions, matched
+//! anywhere in the file's absolute path and in `pkg.Func`.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -11,10 +13,13 @@ use guff::ast::{
     AssignStmt, BasicLit, BinaryExpr, CallExpr, CaseClause, Expr, IfStmt, KeyValueExpr, ReturnStmt,
     Spec, UnaryExpr,
 };
+use guff::commentmap::node_pos;
+use guff::position::Pos;
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use regex::Regex;
 
 use crate::options::MndOptions;
 
@@ -77,30 +82,23 @@ fn call_name(expr: &CallExpr) -> Option<String> {
     }
 }
 
-fn is_ignored_function(name: &str, extra: &[String]) -> bool {
-    if matches!(
-        name,
-        "time.Date"
-            | "strconv.FormatInt"
-            | "strconv.FormatUint"
-            | "strconv.FormatFloat"
-            | "strconv.ParseInt"
-            | "strconv.ParseUint"
-            | "strconv.ParseFloat"
-    ) {
-        return true;
-    }
-    extra.iter().any(|pat| name == pat || name.ends_with(pat.trim_start_matches('^')))
+/// `config.DefaultConfig`: neither the dots nor the names are pinned down, so
+/// `mytime.DateOf(3)` is ignored too.
+const IGNORED_FUNCTIONS: &str = "time.Date|strconv.FormatInt|strconv.FormatUint|strconv.FormatFloat\
+    |strconv.ParseInt|strconv.ParseUint|strconv.ParseFloat";
+const IGNORED_FILES: &str = "_test.go";
+
+/// `WithIgnoredFunctions` / `WithIgnoredFiles`, on top of the default. Upstream
+/// does not get past one that does not compile (`MustCompile`); here it is dropped.
+fn compile_patterns(default: &str, patterns: &[String]) -> Vec<Regex> {
+    std::iter::once(default)
+        .chain(patterns.iter().map(String::as_str))
+        .filter_map(|p| guff_analysis::regex_cache::cached_go_regex(p).ok())
+        .collect()
 }
 
-fn filename_ignored(filename: &str, patterns: &[String]) -> bool {
-    patterns.iter().any(|pat| {
-        if pat.contains('*') || pat.contains('?') {
-            filename.contains(pat.trim_matches('*'))
-        } else {
-            filename.ends_with(pat) || filename.contains(pat)
-        }
-    })
+fn matches_any(patterns: &[Regex], text: &str) -> bool {
+    patterns.iter().any(|re| re.is_match(text))
 }
 
 fn check_argument(
@@ -109,14 +107,14 @@ fn check_argument(
     fset: &guff::position::FileSet,
     expr: &CallExpr,
     ignored_numbers: &[String],
-    ignored_functions: &[String],
+    ignored_functions: &[Regex],
 ) {
     let line = fset.position(expr.pos()).line;
     if const_lines.contains(&line) {
         return;
     }
     if let Some(name) = call_name(expr) {
-        if is_ignored_function(&name, ignored_functions) {
+        if matches_any(ignored_functions, &name) {
             return;
         }
     }
@@ -251,17 +249,25 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let mut pending = Vec::new();
     let fset = pass.fset().clone();
-    let pkg = pass.pkg();
 
-    for (i, file) in pass.files().iter().enumerate() {
-        let fallback = fset.position(file.pos()).filename;
-        let filename = pkg
-            .compiled_go_files
-            .get(i)
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-            .unwrap_or(fallback.as_str());
-        if filename.ends_with("_test.go") || filename_ignored(filename, &options.ignored_files) {
+    let ignored_functions = compile_patterns(IGNORED_FUNCTIONS, &options.ignored_functions);
+    let ignored_files = compile_patterns(IGNORED_FILES, &options.ignored_files);
+
+    for file in pass.files() {
+        // The whole path, as positions print it, and asked per node: a `//line`
+        // directive changes the answer half way through a file.
+        let mut last = (String::new(), false);
+        let mut in_ignored_file = |pos: Pos| {
+            fset.with_position(pos, true, |filename, _, _, _| {
+                if last.0 != filename {
+                    last = (filename.to_string(), matches_any(&ignored_files, filename));
+                }
+                last.1
+            })
+        };
+        if in_ignored_file(file.pos())
+            && fset.file(file.pos()).is_some_and(|f| !f.has_line_directives())
+        {
             continue;
         }
 
@@ -287,6 +293,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             let Some(n) = n else {
                 return true;
             };
+            let before = pending.len();
             match n {
                 NodeRef::CallExpr(c) if options.check_enabled("argument") => check_argument(
                     &mut pending,
@@ -294,7 +301,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     &fset,
                     c,
                     &options.ignored_numbers,
-                    &options.ignored_functions,
+                    &ignored_functions,
                 ),
                 NodeRef::AssignStmt(a) => {
                     if options.check_enabled("assign") {
@@ -322,6 +329,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     check_return(&mut pending, r, &options.ignored_numbers)
                 }
                 _ => {}
+            }
+            if pending.len() > before && in_ignored_file(node_pos(n)) {
+                pending.truncate(before);
             }
             true
         });

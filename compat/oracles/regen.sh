@@ -12,7 +12,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 
-ALL="gotime goquote goquote-table gourl gotemplate gotemplate-table goregexp goregexp-match goregexp-table gofold gofold-table"
+ALL="gotime goquote goquote-table gourl gotemplate gotemplate-table goregexp goregexp-match goregexp-string goregexp-table gofold gofold-table"
 
 dest_for() {
   case "$1" in
@@ -24,6 +24,7 @@ dest_for() {
     gotemplate-table) echo "crates/guff-staticcheck/src/gostd/unicode_table.rs" ;;
     goregexp)      echo "crates/guff-staticcheck/tests/testdata/gostd/regexp_compile.tsv" ;;
     goregexp-match) echo "crates/guff-staticcheck/tests/testdata/gostd/regexp_match.tsv" ;;
+    goregexp-string) echo "crates/guff-staticcheck/tests/testdata/gostd/regexp_string.tsv" ;;
     goregexp-table) echo "crates/guff-gostd/src/regexp_table.rs" ;;
     gofold)        echo "crates/guff-gostd/tests/testdata/equal_fold.tsv" ;;
     gofold-table)  echo "crates/guff-gostd/src/simplefold_table.rs" ;;
@@ -39,7 +40,7 @@ dir_for() {
   case "$1" in
     goquote-table) echo "goquote" ;;
     gotemplate-table) echo "gotemplate" ;;
-    goregexp-match|goregexp-table) echo "goregexp" ;;
+    goregexp-match|goregexp-string|goregexp-table) echo "goregexp" ;;
     gofold-table) echo "gofold" ;;
     *) echo "$1" ;;
   esac
@@ -49,6 +50,7 @@ args_for() {
   case "$1" in
     goquote-table|gotemplate-table|goregexp-table|gofold-table) echo "-rust" ;;
     goregexp-match) echo "-match" ;;
+    goregexp-string) echo "-string" ;;
     *) echo "" ;;
   esac
 }

@@ -1,0 +1,46 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh config-regex-exclusions
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/config-regex-exclusions/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a.go
++++ b/a.go
+@@ -12,14 +12,14 @@
+ 	"example.com/m/p2"
+ )
+ 
+-var 日本 = 1                    // full　width
+-var éa = 2                    // tail é
++var 日本 = 1                    // full　width.
++var éa = 2                    // tail é.
+ var abc = 3                   // a{,2} b
+ var K1 = 4                    // \<b\>
+-var ſs = 5                    // [&&] x--y
+-var x٣ = 6                    // 日本 語
+-var a_b9 = 7                  // a.b*c+d
+-var password日 = "aeiou12#$%^" // k
++var ſs = 5                    // [&&] x--y.
++var x٣ = 6                    // 日本 語.
++var a_b9 = 7                  // a.b*c+d.
++var password日 = "aeiou12#$%^" // k.
+ var passwd = "aeiou12#$%^"
+ 
+ func calls(f http.File) error {
+@@ -95,10 +95,10 @@
+ 	q3 = "SELECT * FROM t9"
+ )
+ 
+-// first comment ends 日本
++// first comment ends 日本.
+ func c1() {}
+ 
+-// tab é here
++// tab é here.
+ func c2() {}
+ 
+ // plain a{,2} here

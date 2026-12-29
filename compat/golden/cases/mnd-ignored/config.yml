@@ -1,0 +1,24 @@
+# Golden case: mnd's `ignored-files` and `ignored-functions` are regular
+# expressions, on the absolute path (as `//line` has it) and on `pkg.Func`. The
+# first of each is golangci-lint's reference. A list is one comma-separated
+# flag, so `zz{0,s2` is two patterns; the defaults match anywhere too
+# (`mystrconv.FormatInts`, `my_testxgo.go`).
+version: "2"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - mnd
+  settings:
+    mnd:
+      checks: []
+      ignored-files: ['magic1_.+\.go$', '/gen/']
+      ignored-functions: ['^math\.', '^http\.StatusText$', '^use\w$', 'zz{0,s2']

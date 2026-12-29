@@ -98,7 +98,7 @@ fn create_regex(sigs: &[String]) -> Option<Regex> {
     if sigs.is_empty() {
         return None;
     }
-    guff_analysis::regex_cache::cached_regex(&format!("({})", sigs.join("|"))).ok()
+    guff_analysis::regex_cache::cached_go_regex(&format!("({})", sigs.join("|"))).ok()
 }
 
 /// `Config.finalize` after golangci's wrapper has filled the slices.
@@ -134,7 +134,7 @@ fn build_config(options: &SpancheckOptions) -> Config {
             "opencensus" => SpanType::OpenCensus,
             _ => continue,
         };
-        let Ok(re) = guff_analysis::regex_cache::cached_regex(pat) else {
+        let Ok(re) = guff_analysis::regex_cache::cached_go_regex(pat) else {
             continue;
         };
         start_matchers.push(SpanStartMatcher {
@@ -769,6 +769,8 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(cfg.start_matchers.len(), 4);
-        assert_eq!(cfg.custom_starter_sigs.unwrap().as_str(), "(util.TestStartTrace)");
+        let custom = cfg.custom_starter_sigs.unwrap();
+        assert!(custom.is_match("util.TestStartTrace"));
+        assert!(!custom.is_match("bad") && !custom.is_match("x"));
     }
 }

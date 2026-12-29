@@ -506,7 +506,7 @@ fn importas_regex_capture_alias() {
         ImportasOptions {
             alias: vec![ImportasAlias {
                 pkg: r"net/(\w+)".into(),
-                alias: "$1pkg".into(),
+                alias: "${1}pkg".into(),
             }],
             no_unaliased: false,
             no_extra_aliases: false,

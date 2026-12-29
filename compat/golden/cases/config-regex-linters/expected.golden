@@ -1,0 +1,66 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh config-regex-linters
+# Produced by running golangci-lint on compat/golden/cases/config-regex-linters/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:23:5:gosec:high:G101: Potential hardcoded credentials
+a.go:25:1:ireturn::calls returns interface (error)
+a.go:26:2:forbidigo::use of `p2.Abcf` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:27:11:mnd::Magic number: 4, in <argument> detected
+a.go:28:2:forbidigo::use of `p2.Kel` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:29:9:mnd::Magic number: 6, in <argument> detected
+a.go:30:6:forbidigo::use of `p2.F_3` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:31:11:mnd::Magic number: 8, in <argument> detected
+a.go:35:9:mnd::Magic number: 12, in <argument> detected
+a.go:38:2:forbidigo::use of `p2.Abcf` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:41:2:forbidigo::use of `p2.Errabc` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:41:2:reassign::reassigning variable Errabc in other package p2
+a.go:44:2:forbidigo::use of `p2.ErrK` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:44:2:reassign::reassigning variable ErrK in other package p2
+a.go:45:2:forbidigo::use of `p2.Err_9` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:45:2:reassign::reassigning variable Err_9 in other package p2
+a.go:46:9:wrapcheck::error returned from external package is unwrapped: sig: func example.com/m/p2.Été(n ...any) error
+a.go:53:16:goconst::string `日本語` has 3 occurrences, make it a constant
+a.go:53:55:goconst::string `éa1` has 3 occurrences, make it a constant
+a.go:54:16:goconst::string `x　y` has 3 occurrences, make it a constant
+a.go:55:43:goconst::string `\\<b` has 3 occurrences, make it a constant
+a.go:55:67:goconst::string `x٣x` has 3 occurrences, make it a constant
+a.go:60:6:exhaustruct::p2.Étoile is missing field B
+a.go:60:17:forbidigo::use of `A` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:61:6:forbidigo::use of `p2.Abc` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:61:13:forbidigo::use of `A` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:62:6:forbidigo::use of `p2.A9` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:62:12:forbidigo::use of `A` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:63:6:exhaustruct::p2.Aſ is missing field B
+a.go:63:13:forbidigo::use of `A` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:66:14:forbidigo::use of `p2.Color` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:67:2:exhaustive::missing cases in expression switch: p2.Blu青
+a.go:68:7:forbidigo::use of `p2.Red` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:70:2:exhaustive::missing cases in expression switch: p2.V色
+a.go:71:7:forbidigo::use of `p2.U` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:75:13:forbidigo::use of `p2.Iface` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:76:1:ireturn::Ret2 returns interface (example.com/m/p2.Iface色)
+a.go:78:1:ireturn::wraps returns interface (error)
+a.go:78:14:forbidigo::use of `p2.Iface` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:80:10:wrapcheck::error returned from external package is unwrapped: sig: func (example.com/m/p2.Iface).Do() error
+a.go:83:10:wrapcheck::error returned from interface method should be wrapped: sig: func (example.com/m/p2.Iface色).Do() error
+a.go:87:10:wrapcheck::error returned from external package is unwrapped: sig: func os.Open(name string) (*os.File, error)
+a.go:89:9:forbidigo::use of `p2.Abcf` forbidden by pattern `^\\w+\\.\\w+$`
+a.go:89:9:wrapcheck::error returned from external package is unwrapped: sig: func example.com/m/p2.Abcf(n ...any) error
+a.go:93:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:98:1:godot::Comment should end in a period
+a.go:101:1:godot::Comment should end in a period
+ab_test.go:1:1:goheader::Missed header for check
+p2/p2.go:1:4:goheader::Pattern \\Q[&&]\\E doesn't match.
+p2/p2.go:27:6:forbidigo::use of `Color` forbidden by pattern `^\\w+\\.\\w+$`
+p2/p2.go:41:1:ireturn::Abcf returns interface (error)
+p2/p2.go:42:1:ireturn::Été returns interface (error)
+p2/p2.go:43:1:ireturn::Kel returns interface (error)
+p2/p2.go:44:1:ireturn::F٣ returns interface (error)
+p2/p2.go:45:1:ireturn::F_3 returns interface (error)
+p2/p2.go:46:1:ireturn::Logſ returns interface (error)
+x-y_test.go:1:1:goheader::Missed header for check
+x-y_test.go:1:9:testpackage::package should be `m_test` instead of `m`
