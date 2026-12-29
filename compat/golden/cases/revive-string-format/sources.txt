@@ -1,0 +1,2 @@
+# <dest>  <repo-relative-source-path>
+shapes/shapes.go   crates/guff-revive/tests/testdata/revive/string-format/shapes/shapes.go

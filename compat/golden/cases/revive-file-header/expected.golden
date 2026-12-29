@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-file-header
+# Produced by running golangci-lint on compat/golden/cases/revive-file-header/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+header/blank.go:3:1:revive:warning:file-header: the file doesn't have an appropriate header
+header/buildtag.go:5:1:revive:warning:file-header: the file doesn't have an appropriate header
+header/joined.go:4:1:revive:warning:file-header: the file doesn't have an appropriate header
+header/none.go:1:1:revive:warning:file-header: the file doesn't have an appropriate header
+header/second.go:6:1:revive:warning:file-header: the file doesn't have an appropriate header
+header/été.go:1:1:revive:warning:file-header: the file doesn't have an appropriate header
+header/été.go:1:9:revive:warning:filename-format: Filename été.go is not of the format ^\\w+\\.go$. Non ASCII character é (U+00E9) found. Non ASCII character é (U+00E9) found.

@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 
+use guff_gostd::regexp::{compile_bytes, CompileResult};
 use guff_gostd::strconv::quote;
 use guff_revive::{all_rules, is_rule_option, AHEAD_OF_PIN_RULES};
 use serde_yaml::Value;
@@ -886,7 +887,7 @@ fn string_format(arg: &Arg, rule: usize) -> Result<(), String> {
     // (Upstream crashes on `!/`.)
     let start = if pattern.starts_with('!') { 2 } else { 1 };
     let body = pattern.as_bytes().get(start..pattern.len() - 1).unwrap_or_default();
-    if go_regexp_error(&String::from_utf8_lossy(body)).is_some() {
+    if matches!(compile_bytes(body), CompileResult::Invalid(_)) {
         return Err(format!("failed to parse configuration for string-format: unable to compile {pattern} as regexp [argument {rule}, option 1]"));
     }
     Ok(())

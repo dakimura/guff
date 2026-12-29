@@ -364,7 +364,7 @@ pub fn allow_regex_pattern(pass: &Pass<'_>, rule: &str) -> Option<String> {
 /// An unparsable pattern is upstream's second start-up error; here it falls
 /// back to the default, so a bad config cannot turn the rule into a crash.
 pub struct AllowRegex {
-    regex: regex::Regex,
+    regex: crate::util::GoRegex,
     /// The configured pattern, when one was given and compiled — this is what
     /// the "…to match <regex>" message interpolates.
     pub configured: Option<String>,
@@ -372,21 +372,15 @@ pub struct AllowRegex {
 
 impl AllowRegex {
     pub fn new(pass: &Pass<'_>, rule: &str) -> Self {
-        static DEFAULT: OnceLock<regex::Regex> = OnceLock::new();
-        let default = DEFAULT.get_or_init(|| regex::Regex::new("^_$").expect("valid regex"));
-        match allow_regex_pattern(pass, rule) {
-            Some(pattern) => match regex::Regex::new(&pattern) {
-                Ok(regex) => Self {
-                    regex,
-                    configured: Some(pattern),
-                },
-                Err(_) => Self {
-                    regex: default.clone(),
-                    configured: None,
-                },
+        let configured = allow_regex_pattern(pass, rule)
+            .and_then(|pattern| Some((crate::util::go_regex(&pattern)?, pattern)));
+        match configured {
+            Some((regex, pattern)) => Self {
+                regex,
+                configured: Some(pattern),
             },
             None => Self {
-                regex: default.clone(),
+                regex: crate::util::go_regex("^_$").expect("valid regex"),
                 configured: None,
             },
         }
@@ -399,28 +393,24 @@ impl AllowRegex {
     }
 }
 
-pub fn string_format_rules(pass: &Pass<'_>) -> Vec<(String, String, String)> {
-    let args = rule_arguments(pass, "string-format");
-    let mut out = Vec::new();
-    for arg in args {
-        let RuleArgument::List(items) = arg else {
-            continue;
-        };
-        if items.len() < 3 {
-            continue;
-        }
-        let Some(RuleArgument::String(scope)) = items.first() else {
-            continue;
-        };
-        let Some(RuleArgument::String(regex)) = items.get(1) else {
-            continue;
-        };
-        let Some(RuleArgument::String(message)) = items.get(2) else {
-            continue;
-        };
-        out.push((scope.clone(), regex.clone(), message.clone()));
-    }
-    out
+/// The arguments of `string-format`: scopes, pattern and, if there are more, the
+/// message and the rest.
+pub fn string_format_rules(pass: &Pass<'_>) -> Vec<Vec<String>> {
+    rule_arguments(pass, "string-format")
+        .into_iter()
+        .filter_map(|arg| {
+            let RuleArgument::List(items) = arg else {
+                return None;
+            };
+            items
+                .into_iter()
+                .map(|item| match item {
+                    RuleArgument::String(s) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn extended_test_arguments(name: &str) -> Vec<RuleArgument> {

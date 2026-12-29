@@ -1,4 +1,5 @@
-//! Port of Go's `regexp/syntax` parser, for [`SA1000`](../../sa1000/index.html).
+//! Port of Go's `regexp/syntax` parser, for `SA1000` and for the patterns in
+//! the settings ([`to_rust`]).
 //!
 //! Upstream staticcheck's SA1000 is `regexp.Compile(s)` plus `err.Error()`, so
 //! the check *is* this parser. Two things have to match, not one: the
@@ -15,13 +16,14 @@
 //! the node graph's size and height, and `invalid repeat count` against a rewalk
 //! of it, so a parser that only scanned tokens could not reach those three.
 //!
-//! Ground truth is `compat/oracles/goregexp`; `tests/gostd_regexp.rs` replays it.
+//! Ground truth is `compat/oracles/goregexp`; `tests/gostd_regexp.rs` of
+//! `guff-staticcheck` replays it.
 
 use std::collections::HashMap;
-
-use guff_gostd::unicode::simple_fold;
+use std::fmt::Write as _;
 
 use super::regexp_table::{CATEGORIES, CATEGORY_ALIASES, FOLD_CATEGORY, FOLD_SCRIPT, SCRIPTS};
+use super::unicode::simple_fold;
 
 const MAX_RUNE: i32 = 0x10_FFFF;
 const RUNE_ERROR: i32 = 0xFFFD;
@@ -181,6 +183,41 @@ pub fn compile(pattern: &str) -> Result<(), Option<String>> {
     }
 }
 
+/// The pattern for the `regex` crate that matches what `pattern` matches in Go,
+/// or `None` if Go does not compile it, or it is past the depths at which this
+/// port gives up ([`CompileResult::Undecided`]).
+///
+/// The two dialects share most of their syntax, not all of it: `\d`, `\s`, `\w`
+/// and `\b` are ASCII in Go, `\Q…\E`, `\123` and `a{,2}` are Go's only, and `&&`,
+/// `--`, `~~` and `[` inside a class are operators in the `regex` crate only. So
+/// the answer is printed from the tree of Go's parser.
+pub fn to_rust(pattern: &str) -> Option<String> {
+    let mut p = Parser::new(pattern.as_bytes());
+    let root = p.parse().ok()?;
+    let mut out = String::with_capacity(pattern.len() + 16);
+    p.write_rust(root, &mut out);
+    Some(out)
+}
+
+/// `[…]` for the inclusive ranges `lo, hi, lo, hi, …`. Surrogates are left out:
+/// no text has them, and the `regex` crate has no way to write them.
+fn write_rust_class(ranges: impl Iterator<Item = (i32, i32)>, out: &mut String) {
+    let start = out.len();
+    out.push('[');
+    for (lo, hi) in ranges {
+        for (lo, hi) in [(lo, hi.min(0xD7FF)), (lo.max(0xE000), hi)] {
+            if lo <= hi {
+                let _ = write!(out, "\\x{{{lo:X}}}-\\x{{{hi:X}}}");
+            }
+        }
+    }
+    if out.len() == start + 1 {
+        // Nothing matches.
+        out.push_str("^\\x{0}-\\x{10FFFF}");
+    }
+    out.push(']');
+}
+
 // ---------------------------------------------------------------------- tree
 
 type NodeId = usize;
@@ -317,6 +354,66 @@ impl<'a> Parser<'a> {
             h.remove(&re);
         }
         self.free.push(re);
+    }
+
+    // ---------------------------------------------------------------- output
+
+    /// The recursion is bounded: `check_height` has turned away deep trees.
+    fn write_rust(&self, id: NodeId, out: &mut String) {
+        let node = &self.nodes[id];
+        match node.op {
+            Op::NoMatch => write_rust_class(std::iter::empty(), out),
+            Op::Literal => {
+                for &r in &node.rune {
+                    if node.flags & FOLD_CASE != 0 && simple_fold(r) != r {
+                        let next = |&c: &i32| Some(simple_fold(c)).filter(|&c| c != r);
+                        write_rust_class(std::iter::successors(Some(r), next).map(|c| (c, c)), out);
+                    } else if u8::try_from(r).is_ok_and(|b| b.is_ascii_alphanumeric()) {
+                        out.push(r as u8 as char);
+                    } else {
+                        write_rust_class(std::iter::once((r, r)), out);
+                    }
+                }
+            }
+            Op::CharClass => {
+                write_rust_class(node.rune.chunks_exact(2).map(|r| (r[0], r[1])), out)
+            }
+            Op::AnyCharNotNl => out.push_str("[^\\n]"),
+            Op::AnyChar => out.push_str("(?s:.)"),
+            Op::BeginLine => out.push_str("(?m:^)"),
+            Op::EndLine => out.push_str("(?m:$)"),
+            Op::BeginText => out.push_str("\\A"),
+            Op::EndText => out.push_str("\\z"),
+            Op::WordBoundary => out.push_str("(?-u:\\b)"),
+            Op::NoWordBoundary => out.push_str("(?-u:\\B)"),
+            Op::Star | Op::Plus | Op::Quest | Op::Repeat => {
+                out.push_str("(?:");
+                self.write_rust(node.sub[0], out);
+                out.push(')');
+                let _ = match node.op {
+                    Op::Star => write!(out, "*"),
+                    Op::Plus => write!(out, "+"),
+                    Op::Quest => write!(out, "?"),
+                    _ if node.max < 0 => write!(out, "{{{},}}", node.min),
+                    _ => write!(out, "{{{},{}}}", node.min, node.max),
+                };
+                if node.flags & NON_GREEDY != 0 {
+                    out.push('?');
+                }
+            }
+            Op::Capture | Op::Concat | Op::Alternate => {
+                out.push_str(if node.op == Op::Capture { "(" } else { "(?:" });
+                for (i, &sub) in node.sub.iter().enumerate() {
+                    if i > 0 && node.op == Op::Alternate {
+                        out.push('|');
+                    }
+                    self.write_rust(sub, out);
+                }
+                out.push(')');
+            }
+            // The last two are the parser's own markers, gone from a finished tree.
+            Op::EmptyMatch | Op::Zero | Op::LeftParen | Op::VerticalBar => out.push_str("(?:)"),
+        }
     }
 
     // ------------------------------------------------------------- limits

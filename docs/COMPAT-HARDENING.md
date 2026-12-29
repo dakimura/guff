@@ -41854,4 +41854,20 @@ go.mod に知らないディレクティブがある、`go` 行が 2 つある�
 
 テスト: `revive_config.rs` の単体テスト（上流の答え 926 行 `tests/testdata/revive-config-errors.txt` と照合）、cli_test `cli_run_goes_on_without_a_misconfigured_revive`、reject `revive-*` 7 件、golden `revive-config-entries`・`revive-config-blacklist`。
 
-残り: (1) 不正な箇所が 2 つ以上あると、上流は map の順なので実行ごとに文言が変わる。guff は設定に書いた順（map の中はキーの順）の最初を出す。`allowRegex` と知らないキーを一緒に書くと、上流は拒むかどうかも変わる。guff は拒まない。(2) `1_000` や `0644` は `serde_yaml` が文字列として読むので、拒まないが、値も効かず既定値になる。(3) `int64` に収まらない整数の文言に、TOML の行番号が無い。(4) `string-format` は、文言の無い 2 要素の引数と、`,` で並べた scope を扱わない（以前から。引数の検査は通る）。(5) `file-header` の指摘で、text 出力のソース表示が上流はファイル全体、guff は 1 行（以前から）。(6) `string-format` の否定は、上流は `!/re/`、guff は `/!re/` と読む（以前から）。(7) `imports-blocklist` の `**` は、上流では `/?\*\*/?` のどの形でも効くが、guff は `/**/` だけ（`crypto/**` が効かない。以前から）。(8) `filename-format` のパターンは Rust の `regex` で照合するので、`\w` が ASCII 以外にも当たる。Go だけが受け付ける構文なら、何も報告しない。(9) 引用符の無い日付（`arguments: [2024-01-01]`）を、上流は時刻として拒むはずだが、guff は文字列として通す（未測定）。
+残り: (1) 不正な箇所が 2 つ以上あると、上流は map の順なので実行ごとに文言が変わる。guff は設定に書いた順（map の中はキーの順）の最初を出す。`allowRegex` と知らないキーを一緒に書くと、上流は拒むかどうかも変わる。guff は拒まない。(2) `1_000` や `0644` は `serde_yaml` が文字列として読むので、拒まないが、値も効かず既定値になる。(3) `int64` に収まらない整数の文言に、TOML の行番号が無い。(4) `file-header` の指摘で、text 出力のソース表示が上流はファイル全体、guff は 1 行（以前から）。(5) 引用符の無い日付（`arguments: [2024-01-01]`）を、上流は時刻として拒むはずだが、guff は文字列として通す（未測定）。
+
+### 2026-12-29 — revive の引数の読み方: `string-format`、`imports-blocklist`、`file-header`、Go の正規表現
+
+前の項で引数の検査を移したあとに残っていた、検査は通るのに照合が上流と違う形を直した。
+
+- **`string-format`**: 文言の無い 2 要素の引数を捨てていた（既定の文言は `string literal doesn't match user defined regex /RE/`、否定は `… matches …`）。4 要素以上も既定の文言になる。`,` で並べた scope を 1 つの関数名として読んでいたので、何にも当たらなかった（telegraf の設定がこの形）。否定は `!/re/` で、`/!re/` は `!re` という普通の正規表現。先頭と末尾の 1 バイトは `/` でなくても剥がす。
+- **`imports-blocklist`**: `/?\*\*/?` のどの形も「何でもよい」になる。`/**/` しか見ていなかったので、`crypto/**` は何も止めなかった。
+- **`file-header`**: ファイルの最初のコメントを読む。package の doc を先に見ていたので、著作権表示の下に package の doc がある普通のファイルを誤って報告していた。`package` より後にある最初のコメントも見ていなかった。
+- **`filename-format`**: ASCII でない文字の書式は `U+00E9`（`0xe9` と出していた）。
+- **設定の正規表現**: `guff_gostd::regexp::to_rust` が、Go の構文木から `regex` crate の書式を書き出す。`\w`・`\d`・`\s`・`\b` は ASCII だけになり、`\Q…\E`・`[[]`・`a{,2}`・`[a&&b]` も Go の意味で読む。revive の設定の正規表現は、ルールの引数も `exclude` の `~…` も全部これを通す（`util::go_regex`）。パーサは `guff-staticcheck` から `guff-gostd` に移した。文言には書かれたままの正規表現が出る。
+
+**測定**: 2.16.0 と、ルール × 引数の 328 通りで比べ、324 通りが一致。`to_rust` は Go の `regexp` と、コーパス 2,740 パターン × 99 個の文字列（`compat/oracles/regen.sh goregexp-match`、テストに入れた）と、乱数 25 万パターン × 同じ文字列で比べ、差は 0。乱数の半分は一致した位置も比べた。
+
+テスト: golden `revive-string-format`（29 件。直す前は 3 件だけ一致）、`revive-imports-blocklist-glob`（11 件。前は 5 件）、`revive-file-header`（7 件。前は 6 件一致、余分 6 件）、`gostd_regexp.rs` の `to_rust_*`。
+
+残り: (1) 同じ scope を 2 回書くと（`f, f`）、上流は `uniq-by-line: false` で同じ指摘を 2 件出す。guff は 1 件。(2) `string-format` の 2 文字のパターン `!a` で上流は panic して exit 3 になる。guff はその引数を無視する。(3) revive 以外の linter の設定の正規表現は、まだ `regex` crate の読み方のまま。`to_rust` を通せば直る。(4) `regex` crate の上限（大きさ 10 MiB、入れ子 250）を超えるパターンは、何も言わずに無視する。`to_rust` の出力は元より括弧が多いので、入れ子は 60 段あたりで超える。

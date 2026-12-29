@@ -6,11 +6,11 @@ use std::path::Path;
 
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
-use regex::Regex;
 
 use crate::config;
 use crate::failure::Failure;
 use crate::settings::RuleArgument;
+use crate::util::{go_regex, GoRegex};
 
 const BAD_NAMES: &[&str] = &[
     "common", "interface", "interfaces", "misc", "type", "types", "util", "utils",
@@ -51,7 +51,7 @@ const COMMON_STD: &[(&str, &str)] = &[
 #[derive(Default)]
 struct Options {
     skip_convention: bool,
-    convention: Option<Regex>,
+    convention: Option<GoRegex>,
     skip_top_level: bool,
     skip_default_bad: bool,
     check_extra_bad: bool,
@@ -74,7 +74,7 @@ impl Options {
                 o.skip_convention = yes;
             } else if is("conventionNameCheckRegex") {
                 if let RuleArgument::String(s) = value {
-                    o.convention = Regex::new(s).ok();
+                    o.convention = go_regex(s);
                 }
             } else if is("skipTopLevelCheck") {
                 o.skip_top_level = yes;

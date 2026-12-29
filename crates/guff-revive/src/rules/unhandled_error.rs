@@ -6,18 +6,17 @@ use guff_analysis::Pass;
 use guff_types::arena::TypeData;
 use guff_types::operand::OperandMode;
 use guff_types::TypeId;
-use regex::Regex;
 
 use crate::config::rule_arg_strings;
 use crate::astfmt::expr_gofmt;
 use crate::failure::Failure;
-use crate::util::type_of;
+use crate::util::{go_regex, type_of, GoRegex};
 
 pub struct Checker<'a> {
     pass: &'a Pass<'a>,
     /// `ignoreList`: every argument is a regular expression that must match a
     /// function's whole name.
-    ignore: Vec<Regex>,
+    ignore: Vec<GoRegex>,
     /// Span of the last statement whose sub-tree upstream's `Visit` skips.
     skip: (i64, i64),
     failures: Vec<Failure>,
@@ -30,7 +29,7 @@ impl<'a> Checker<'a> {
         }
         let ignore = rule_arg_strings(pass, "unhandled-error")
             .iter()
-            .filter_map(|arg| Regex::new(arg.trim_matches(' ')).ok())
+            .filter_map(|arg| go_regex(arg.trim_matches(' ')))
             .collect();
         Some(Self {
             pass,
