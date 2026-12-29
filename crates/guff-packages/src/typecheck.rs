@@ -580,6 +580,22 @@ pub fn in_local_module(pkg: &Package) -> bool {
         })
 }
 
+/// Module path used to bound fact-package typecheck expansion (kkHAIKE/contextcheck
+/// `getPkgRoot` / same-module facts). Prefer `Package.module.path`.
+pub fn package_module_key(pkg: &Package) -> String {
+    if let Some(m) = pkg.module.as_ref() {
+        if !m.path.is_empty() {
+            return m.path.clone();
+        }
+    }
+    let parts: Vec<&str> = pkg.pkg_path.split('/').collect();
+    if parts.len() < 3 || !parts[0].contains('.') {
+        parts.first().copied().unwrap_or("").to_string()
+    } else {
+        parts[..3].join("/")
+    }
+}
+
 /// What `go list -export` says about a package that does not compile, for a
 /// package type-checked with [`TypecheckEnv::compile_errors`]: the rebuilt
 /// compiler report (`# P⏎<lines>`), or `None` when it compiles.

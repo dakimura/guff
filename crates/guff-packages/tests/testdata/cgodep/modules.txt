@@ -1,0 +1,6 @@
+# example.com/dep v1.0.0
+## explicit; go 1.22
+example.com/dep/api
+example.com/dep/body
+example.com/dep/named
+example.com/dep/split

@@ -212,7 +212,7 @@ pub fn go_list_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
         // the ~0.078s `go` startup, so run them together rather than back to
         // back.
         let want_compiled = if defers_compiled(cfg) {
-            needs_compiled_query(&seen)
+            needs_compiled_query(cfg, &seen, &response.roots, &response.packages)
         } else {
             Vec::new()
         };
@@ -2006,7 +2006,7 @@ pub fn peek_cached_graph(
         // cached means the fingerprint would miss anyway — give up instead of
         // seeding from the `GoFiles` fallback.
         let want_compiled = if defers_compiled(cfg) {
-            needs_compiled_query(&seen)
+            needs_compiled_query(cfg, &seen, &roots, &packages)
         } else {
             Vec::new()
         };
@@ -2081,20 +2081,7 @@ fn peek_native_cached_graph(cfg: &Config, patterns: &[String]) -> Option<PeekedG
     // rather than seed from the `GoFiles` fallback: a guess that cannot match
     // is worse than not guessing, because the seed thread runs either way.
     if defers_compiled(cfg) {
-        let mut want: Vec<String> = cached
-            .packages
-            .iter()
-            .filter(|p| p.has_cgo && p.errors.is_empty() && !p.id.contains(' '))
-            .map(|p| {
-                if p.pkg_path.is_empty() {
-                    p.id.clone()
-                } else {
-                    p.pkg_path.clone()
-                }
-            })
-            .collect();
-        want.sort();
-        want.dedup();
+        let want = crate::native::cgo_query_paths(cfg, &cached.roots, &cached.packages);
         if !want.is_empty() {
             let query = CompiledQuery::new(want, &cached.packages);
             let compiled = peek_compiled_files_cache(cfg, &query)?;
@@ -2273,6 +2260,7 @@ fn json_package_to_package(p: &JsonPackage, cfg: &Config) -> Result<Package, GoL
         dir: dir.clone(),
         target: path_from_maybe_relative(&p.target, &dir),
         go_files: abs_join(&dir, &merge_slices(&p.go_files, &p.cgo_files)),
+        cgo_files: abs_join(&dir, &p.cgo_files),
         compiled_go_files: filter_compiled_go_files(abs_join(
             &dir,
             &p.compiled_go_files,
@@ -2592,18 +2580,27 @@ fn defers_compiled(cfg: &Config) -> bool {
 ///
 /// Test-variant ids (`pkg [pkg.test]`) are excluded: they are not valid
 /// `go list` arguments and would abort the whole batch.
-fn needs_compiled_query(seen: &HashMap<String, JsonPackage>) -> Vec<String> {
-    let mut out: Vec<String> = seen
+///
+/// A cgo dependency whose API does not depend on cgo is left out
+/// ([`crate::cgo_api`]); a SWIG one never is, its Go files being generated.
+fn needs_compiled_query(
+    cfg: &Config,
+    seen: &HashMap<String, JsonPackage>,
+    roots: &[String],
+    packages: &[Arc<Package>],
+) -> Vec<String> {
+    let has_swig = |p: &JsonPackage| !p.swig_files.is_empty() || !p.swig_cxx_files.is_empty();
+    let (mut out, mut cgo): (Vec<String>, Vec<String>) = seen
         .values()
         .filter(|p| {
-            (!p.cgo_files.is_empty()
-                || !p.swig_files.is_empty()
-                || !p.swig_cxx_files.is_empty())
+            (!p.cgo_files.is_empty() || has_swig(p))
                 && p.error.is_none()
                 && !p.import_path.contains(' ')
         })
         .map(|p| p.import_path.clone())
-        .collect();
+        .partition(|path| has_swig(&seen[path]));
+    crate::cgo_api::drop_unneeded(cfg, &mut cgo, roots, packages);
+    out.append(&mut cgo);
     out.sort();
     out
 }
@@ -3333,7 +3330,7 @@ mod tests {
             seen.insert(p.import_path.clone(), p);
         }
         assert_eq!(
-            needs_compiled_query(&seen),
+            needs_compiled_query(&Config::default(), &seen, &[], &[]),
             vec!["withcgo".to_string(), "withswig".to_string()]
         );
     }

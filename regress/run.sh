@@ -10,6 +10,10 @@
 #   full           — ./...      ; baseline.full.json ; ~18 GiB RSS kill
 #                    (warm GOCACHE; historically cold+parallel blew past 40GB)
 #
+# guff runs twice, back to back, each time from an empty tool cache. The first
+# run is discarded: it pages the export data and sources back in after whatever
+# ran before, which is a property of the host, not of the binary. See README.md.
+#
 # Concurrency defaults to auto (available_parallelism). Reuse system GOCACHE
 # unless REGRESS_ISOLATE_GOCACHE=1 (memory-heavy; large hosts only).
 #
@@ -57,7 +61,7 @@ while [[ $i -lt $# ]]; do
       PROFILE="${arg#--profile=}"
       ;;
     -h|--help)
-      sed -n '2,32p' "$0"
+      sed -n '2,33p' "$0"
       exit 0
       ;;
     *)
@@ -243,17 +247,6 @@ GCL_JSON="$RUN_DIR/golangci.json"
 GCL_ERR="$RUN_DIR/golangci.stderr"
 MEASURED="$RUN_DIR/measured.json"
 
-echo "=== guff (cold tool-cache, measured) ==="
-set +e
-guff_env=(
-  env
-  "GUFF_CACHE=$guff_cache"
-  "GOLANGCI_LINT_CACHE=$guff_cache"
-  "GOCACHE=$GOCACHE_VALUE"
-)
-if [[ -n "$RAYON_THREADS" ]]; then
-  guff_env+=("RAYON_NUM_THREADS=$RAYON_THREADS")
-fi
 guff_cmd=(
   "$GUFF" run
   -c "$CONFIG"
@@ -267,31 +260,57 @@ if [[ -n "$JOBS" ]]; then
   guff_cmd+=(-j "$JOBS")
 fi
 guff_cmd+=("${PACKAGES[@]}")
-python3 "$MEASURE" run \
-  --cwd "$PROM" \
-  --stdout "$GUFF_JSON" \
-  --stderr-out "$GUFF_TIME_ERR" \
-  --json-out "$GUFF_MEAS" \
-  --rss-limit-bytes "$RSS_LIMIT" \
-  -- \
-  "${guff_env[@]}" \
-  "${guff_cmd[@]}"
-guff_rc=$?
-set -e
-if [[ "$guff_rc" -ne 0 ]]; then
-  echo "guff failed (exit $guff_rc); see $GUFF_TIME_ERR" >&2
-  if python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get("killed_for_rss") else 1)' "$GUFF_MEAS" 2>/dev/null; then
-    echo "hint: RSS limit hit. Shrink REGRESS_PACKAGES further, set REGRESS_JOBS=1 REGRESS_RAYON_THREADS=2, or raise REGRESS_RSS_LIMIT_BYTES on a larger machine." >&2
+
+# run_guff CACHE_DIR STDOUT_JSON TIME_STDERR MEASURE_JSON
+run_guff() {
+  local cache="$1" json="$2" time_err="$3" meas="$4" rc=0
+  mkdir "$cache"
+  local guff_env=(
+    env
+    "GUFF_CACHE=$cache"
+    "GOLANGCI_LINT_CACHE=$cache"
+    "GOCACHE=$GOCACHE_VALUE"
+  )
+  if [[ -n "$RAYON_THREADS" ]]; then
+    guff_env+=("RAYON_NUM_THREADS=$RAYON_THREADS")
   fi
-  tail -n 40 "$GUFF_TIME_ERR" >&2 || true
-  exit 1
-fi
-python3 - "$GUFF_MEAS" <<'PY'
+  python3 "$MEASURE" run \
+    --cwd "$PROM" \
+    --stdout "$json" \
+    --stderr-out "$time_err" \
+    --json-out "$meas" \
+    --rss-limit-bytes "$RSS_LIMIT" \
+    -- \
+    "${guff_env[@]}" \
+    "${guff_cmd[@]}" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    echo "guff failed (exit $rc); see $time_err" >&2
+    if python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if m.get("killed_for_rss") else 1)' "$meas" 2>/dev/null; then
+      echo "hint: RSS limit hit. Shrink REGRESS_PACKAGES further, set REGRESS_JOBS=1 REGRESS_RAYON_THREADS=2, or raise REGRESS_RSS_LIMIT_BYTES on a larger machine." >&2
+    fi
+    tail -n 40 "$time_err" >&2 || true
+    exit 1
+  fi
+  python3 - "$meas" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1], encoding="utf-8"))
 gb = m["peak_rss_bytes"] / (1024 ** 3)
 print(f"  wall={m['wall_seconds']:.3f}s  peak_rss={m['peak_rss_bytes']:,} bytes ({gb:.2f} GiB)")
 PY
+}
+
+# Each run gets an empty directory of its own. `--no-cache` turns off the issues
+# cache only, so a shared one would hand the measured run a warm golist and seed
+# cache. With an isolated GOCACHE there is no warm-up: it would fill the cache the
+# caller asked to measure empty.
+if [[ "$ISOLATE_GOCACHE" != "1" ]]; then
+  echo "=== guff (cold tool-cache, warm-up, discarded) ==="
+  run_guff "$guff_cache/warmup" "$RUN_DIR/guff.warmup.json" \
+    "$RUN_DIR/guff.warmup.time.stderr" "$RUN_DIR/guff.warmup.measure.json"
+fi
+
+echo "=== guff (cold tool-cache, measured) ==="
+run_guff "$guff_cache/measured" "$GUFF_JSON" "$GUFF_TIME_ERR" "$GUFF_MEAS"
 
 if [[ "$SKIP_GOLANGCI" -eq 0 ]]; then
   echo "=== golangci-lint (finding-set; not RSS-gated) ==="
