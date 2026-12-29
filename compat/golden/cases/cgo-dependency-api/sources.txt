@@ -2,6 +2,8 @@ use/use.go  crates/guff-packages/tests/testdata/cgodep/use.go
 vendor/modules.txt  crates/guff-packages/tests/testdata/cgodep/modules.txt
 vendor/example.com/dep/body/body.go  crates/guff-packages/tests/testdata/cgodep/body.go
 vendor/example.com/dep/api/api.go  crates/guff-packages/tests/testdata/cgodep/api.go
+vendor/example.com/dep/hidden/hidden.go  crates/guff-packages/tests/testdata/cgodep/hidden.go
+vendor/example.com/dep/hidden/hidden_api.go  crates/guff-packages/tests/testdata/cgodep/hidden_api.go
 vendor/example.com/dep/named/named.go  crates/guff-packages/tests/testdata/cgodep/named.go
 vendor/example.com/dep/named/named_api.go  crates/guff-packages/tests/testdata/cgodep/named_api.go
 vendor/example.com/dep/split/split.go  crates/guff-packages/tests/testdata/cgodep/split.go

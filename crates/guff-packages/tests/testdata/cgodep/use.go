@@ -1,12 +1,16 @@
-// Package use imports four cgo dependencies. Each finding needs the type of
+// Package use imports five cgo dependencies. Each finding needs the type of
 // something the dependency declares.
+// On Linux `net` and `os/user` are cgo packages too.
 package use
 
 import (
 	"fmt"
+	"net"
+	"os/user"
 
 	"example.com/dep/api"
 	"example.com/dep/body"
+	"example.com/dep/hidden"
 	"example.com/dep/named"
 	"example.com/dep/split"
 )
@@ -43,4 +47,24 @@ func generatedName() {
 	fmt.Printf("%s %s\n", r.N, named.One())
 }
 
-var _ = []func(){bodyOnly, inAPI, throughAlias, generatedName}
+func unexportedOnly() {
+	hidden.Current()
+	u, _ := hidden.Current()
+	u.Size()
+	fmt.Printf("%d\n", u.Name)
+	var small [hidden.Limit]int
+	fmt.Printf("%s\n", small)
+}
+
+func standardLibrary() {
+	net.Dial("tcp", "")
+	c, _ := net.Dial("tcp", "")
+	c.Close()
+	fmt.Printf("%d\n", net.JoinHostPort("", ""))
+	user.Current()
+	u, _ := user.Current()
+	fmt.Printf("%d\n", u.Uid)
+	u.GroupIds()
+}
+
+var _ = []func(){bodyOnly, inAPI, throughAlias, generatedName, unexportedOnly, standardLibrary}

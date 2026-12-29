@@ -1,9 +1,11 @@
 # Golden case: findings that depend on the types of a cgo dependency.
 #
-# guff asks `go list -compiled` for cmd/cgo's output only when the dependency
-# mentions C outside its function bodies (docs/PERF_TASKS_V9.md V9-137). `body`
-# does not, `api` does, `split` does in an unexported alias that another file
-# exports, and `named` has a file that names a generated type without importing
+# guff asks `go list -compiled` for cmd/cgo's output only when something the
+# dependency exports leads to a declaration that mentions C outside its function
+# bodies (docs/PERF_TASKS_V9.md V9-137, V9-138). In `body` nothing mentions it,
+# and in `hidden` only what no importer can get to, as in `net` and `os/user` on
+# Linux. `api` exports it, `split` does through an unexported alias in another
+# file, and `named` has a file that names a generated type without importing
 # "C". A wrong answer for any of the last three leaves `use` ill-typed
 # or with other types, and every finding there goes.
 version: "2"

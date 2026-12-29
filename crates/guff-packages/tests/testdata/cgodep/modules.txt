@@ -2,5 +2,6 @@
 ## explicit; go 1.22
 example.com/dep/api
 example.com/dep/body
+example.com/dep/hidden
 example.com/dep/named
 example.com/dep/split
