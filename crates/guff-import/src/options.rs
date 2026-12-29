@@ -1,5 +1,7 @@
 //! Pass-time options for import linters (`linters.settings.*`).
 
+use std::path::PathBuf;
+
 /// `linters.settings.depguard` / `linters-settings.depguard`.
 ///
 /// Empty `rules` → golangci default: one `Main` rule allowing only `$gostd`.
@@ -103,31 +105,70 @@ pub struct GomoddirectivesOptions {
     pub check_module_path: bool,
 }
 
-/// `linters.settings.gomodguard` / `gomodguard_v2`.
-///
-/// Defaults (empty blocked, `local_replace_directives=false`) report nothing.
-///
-/// DEFERRED: allowed modules/domains, version constraints, `match-type`
-/// (`prefix` / `regex`).
-#[derive(Clone, Debug, Default)]
+/// `linters.settings.gomodguard`. The defaults report nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GomodguardOptions {
-    /// Blocked module entries (exact / prefix of the import's module).
+    /// With one of these two set, every other module is blocked.
+    pub allowed_modules: Vec<String>,
+    /// Prefixes, in any case.
+    pub allowed_domains: Vec<String>,
     pub blocked_modules: Vec<BlockedModule>,
+    pub blocked_versions: Vec<BlockedVersion>,
     /// When true, imports of modules with a local `replace` are blocked.
     pub local_replace_directives: bool,
+    /// The directory the run was started in: its `go.mod` is the one that
+    /// counts. `None` takes the one of each package.
+    pub work_dir: Option<PathBuf>,
 }
 
-/// One `gomodguard.blocked[]` entry (`blocked.modules[]` in the v1 shape).
+/// `linters.settings.gomodguard_v2`. The defaults report nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GomodguardV2Options {
+    /// With one of these, every module that matches none is blocked.
+    pub allowed: Vec<ModuleRule>,
+    pub blocked: Vec<BlockedRule>,
+    /// Like [`GomodguardOptions::local_replace_directives`], except for a
+    /// module replaced by a directory that is that module.
+    pub local_replace_directives: bool,
+    /// Like [`GomodguardOptions::work_dir`].
+    pub work_dir: Option<PathBuf>,
+}
+
+/// Which modules an entry of `gomodguard_v2` is about.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModuleRule {
+    pub module: String,
+    /// `exact` (also if empty), `prefix` or `regex`.
+    pub match_type: String,
+    /// A constraint, or empty for every version.
+    pub version: String,
+}
+
+/// One entry of `gomodguard_v2.blocked`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlockedRule {
+    pub rule: ModuleRule,
+    pub module: BlockedModule,
+}
+
+/// One entry of `gomodguard.blocked.modules`.
 ///
 /// `recommendations` and `reason` both feed `BlockedModule.BlockReason`, which
 /// spells them as separate sentences; see `gomodguard::block_reason`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlockedModule {
-    /// Module path, matched against the import's module.
     pub module: String,
     /// Modules to use instead.
     pub recommendations: Vec<String>,
     /// Free text appended as its own sentence.
+    pub reason: String,
+}
+
+/// One entry of `gomodguard.blocked.versions`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BlockedVersion {
+    pub module: String,
+    pub version: String,
     pub reason: String,
 }
 

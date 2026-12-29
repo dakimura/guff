@@ -1,0 +1,19 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gomodguard-allowed
+# Produced by running golangci-lint on compat/golden/cases/gomodguard-allowed/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+self.go:5:2:gomodguard::import of package `example.com/a` is blocked because the module is in the blocked modules list. version `v1.2.3` is blocked because it does not meet the version constraint `>=1.2,  <1.3`. a range.
+self.go:6:2:gomodguard::import of package `example.com/a/pkg` is blocked because the module is in the blocked modules list. version `v1.2.3` is blocked because it does not meet the version constraint `>=1.2,  <1.3`. a range.
+self.go:8:2:gomodguard::import of package `example.com/Mixed/Case` is blocked because the module is not in the allowed modules list.
+self.go:9:2:gomodguard::import of package `example.com/v` is blocked because the module is in the blocked modules list. blocked although it is allowed.
+self.go:9:2:gomodguard::import of package `example.com/v` is blocked because the module is in the blocked modules list. version `v1.0.0` is blocked because it does not meet the version constraint `1`.
+self.go:10:2:gomodguard::import of package `example.com/v/pkg` is blocked because the module is in the blocked modules list. blocked although it is allowed.
+self.go:10:2:gomodguard::import of package `example.com/v/pkg` is blocked because the module is in the blocked modules list. version `v1.0.0` is blocked because it does not meet the version constraint `1`.
+self.go:11:2:gomodguard::import of package `example.com/v/v2` is blocked because the module is not in the allowed modules list.
+self.go:12:2:gomodguard::import of package `example.com/v/v2/pkg` is blocked because the module is not in the allowed modules list.
+self.go:14:2:gomodguard::import of package `example.com/pre` is blocked because the version constraint is invalid. improper constraint: "nope"
+self.go:16:2:gomodguard::import of package `example.com/inc` is blocked because the module is not in the allowed modules list.

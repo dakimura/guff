@@ -33,15 +33,27 @@ linters:
       go-version-pattern: ^1\.
       check-module-path: true
     gomodguard:
+      allowed:
+        modules: example.com/a,example.com/b
+        domains: [golang.org]
       blocked:
         modules:
           - github.com/sirupsen/logrus:
               recommendations:
                 - log/slog
               reason: "use log/slog"
-        local_replace_directives: true
+        versions:
+          - example.com/c:
+              version: 1.5
+              reason: old
+        local-replace-directives: true
     gomodguard_v2:
-      local-replace-directives: true
+      # The spelling of neither linter.
+      local_replace_directives: true
+      allowed:
+        - module: example.com
+          match-type: prefix
+          version: ">1"
       blocked:
         - module: github.com/pkg/errors
           reason: "use std errors"

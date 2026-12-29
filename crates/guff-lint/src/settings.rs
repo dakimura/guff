@@ -67,7 +67,8 @@ pub struct LinterSettings {
     pub godoclint: GodoclintSettings,
     pub depguard: DepguardSettings,
     pub gomoddirectives: GomoddirectivesSettings,
-    pub gomodguard: GomodguardSettings,
+    pub gomodguard: guff_import::GomodguardOptions,
+    pub gomodguard_v2: guff_import::GomodguardV2Options,
     pub modernize: ModernizeSettings,
     pub gocritic: GocriticSettings,
     pub forbidigo: ForbidigoSettings,
@@ -2806,13 +2807,115 @@ pub struct GomoddirectivesSettings {
     pub check_module_path: bool,
 }
 
-/// Combined `gomodguard` + `gomodguard_v2` settings (same Pass bag key).
-///
-/// Allowed modules/domains, version constraints, and `match-type` remain DEFERRED.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct GomodguardSettings {
-    pub blocked_modules: Vec<guff_import::BlockedModule>,
-    pub local_replace_directives: bool,
+/// `config.GoModGuardSettings`.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GomodguardSettings {
+    allowed: GomodguardAllowed,
+    blocked: GomodguardBlocked,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GomodguardAllowed {
+    modules: Vec<String>,
+    domains: Vec<String>,
+}
+
+/// The lists are of maps from the module to the rest of the entry.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct GomodguardBlocked {
+    modules: Vec<serde_yaml::Mapping>,
+    versions: Vec<serde_yaml::Mapping>,
+    local_replace_directives: bool,
+}
+
+/// `config.GoModGuardModule` and `config.GoModGuardVersion`.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GomodguardEntry {
+    recommendations: Vec<String>,
+    reason: String,
+    version: String,
+}
+
+/// `config.GoModGuardv2Settings`.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct GomodguardV2Settings {
+    allowed: Vec<GomodguardV2Entry>,
+    blocked: Vec<GomodguardV2Entry>,
+    local_replace_directives: bool,
+}
+
+/// `config.GoModGuardv2Base` and `config.GoModGuardv2Blocked`.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+struct GomodguardV2Entry {
+    module: String,
+    version: String,
+    match_type: String,
+    recommendations: Vec<String>,
+    reason: String,
+}
+
+impl From<GomodguardSettings> for guff_import::GomodguardOptions {
+    fn from(s: GomodguardSettings) -> Self {
+        // Of an entry with several modules upstream takes one, at random.
+        let entries = |list: Vec<serde_yaml::Mapping>| {
+            list.into_iter().filter_map(|entry| entry.into_iter().next()).filter_map(|(module, body)| {
+                let module = crate::weak::from_value::<String>(module).ok()?;
+                let entry = if body.is_null() { Ok(GomodguardEntry::default()) } else { crate::weak::from_value(body) };
+                match entry {
+                    Ok(entry) => Some((module, entry)),
+                    Err(e) => {
+                        eprintln!("guff: ignoring the gomodguard entry for {module} ({e})");
+                        None
+                    }
+                }
+            })
+        };
+        Self {
+            allowed_modules: s.allowed.modules,
+            allowed_domains: s.allowed.domains,
+            blocked_modules: entries(s.blocked.modules)
+                .map(|(module, GomodguardEntry { recommendations, reason, .. })| guff_import::BlockedModule {
+                    module,
+                    recommendations,
+                    reason,
+                })
+                .collect(),
+            blocked_versions: entries(s.blocked.versions)
+                .map(|(module, GomodguardEntry { version, reason, .. })| guff_import::BlockedVersion {
+                    module,
+                    version,
+                    reason,
+                })
+                .collect(),
+            local_replace_directives: s.blocked.local_replace_directives,
+            work_dir: None,
+        }
+    }
+}
+
+impl From<GomodguardV2Settings> for guff_import::GomodguardV2Options {
+    fn from(s: GomodguardV2Settings) -> Self {
+        let split = |e: GomodguardV2Entry| guff_import::BlockedRule {
+            module: guff_import::BlockedModule {
+                module: e.module.clone(),
+                recommendations: e.recommendations,
+                reason: e.reason,
+            },
+            rule: guff_import::ModuleRule { module: e.module, match_type: e.match_type, version: e.version },
+        };
+        Self {
+            allowed: s.allowed.into_iter().map(|e| split(e).rule).collect(),
+            blocked: s.blocked.into_iter().map(split).collect(),
+            local_replace_directives: s.local_replace_directives,
+            work_dir: None,
+        }
+    }
 }
 
 /// Deserialize one `linters.settings.<name>` block, reporting failures.
@@ -3189,12 +3292,11 @@ impl LinterSettings {
                 out.gomoddirectives = s;
             }
         }
-        // gomodguard (v1) and gomodguard_v2 both feed GomodguardSettings.
         if let Some(v) = map.get(serde_yaml::Value::String("gomodguard".into())) {
-            merge_gomodguard_v1(&mut out.gomodguard, v);
+            out.gomodguard = parse_settings::<GomodguardSettings>("gomodguard", v).unwrap_or_default().into();
         }
         if let Some(v) = map.get(serde_yaml::Value::String("gomodguard_v2".into())) {
-            merge_gomodguard_v2(&mut out.gomodguard, v);
+            out.gomodguard_v2 = parse_settings::<GomodguardV2Settings>("gomodguard_v2", v).unwrap_or_default().into();
         }
         if let Some(v) = map.get(serde_yaml::Value::String("modernize".into())) {
             if let Some(s) = parse_settings::<ModernizeSettings>("modernize", v) {
@@ -3481,7 +3583,8 @@ impl LinterSettings {
             "gomoddirectives",
             self.gomoddirectives.to_guff_gomoddirectives(),
         );
-        bag.insert("gomodguard", self.gomodguard.to_guff_gomodguard());
+        bag.insert("gomodguard", self.gomodguard.clone());
+        bag.insert("gomodguard_v2", self.gomodguard_v2.clone());
         {
             let modernize = self.modernize.to_guff_modernize();
             // Runner uses this to skip modernize's import-fact fan-out when `newexpr`
@@ -4759,15 +4862,6 @@ impl GomoddirectivesSettings {
     }
 }
 
-impl GomodguardSettings {
-    pub fn to_guff_gomodguard(&self) -> guff_import::GomodguardOptions {
-        guff_import::GomodguardOptions {
-            blocked_modules: self.blocked_modules.clone(),
-            local_replace_directives: self.local_replace_directives,
-        }
-    }
-}
-
 impl ModernizeSettings {
     pub fn to_guff_modernize(&self) -> guff_style::ModernizeOptions {
         // Checkers guff implements that golangci-lint's vendored x/tools Suite
@@ -4992,81 +5086,6 @@ impl BidichkSettings {
         }
         guff_style::BidichkOptions {
             disallowed_runes: names,
-        }
-    }
-}
-
-/// Parse golangci v1 `gomodguard` YAML into [`GomodguardSettings`].
-///
-/// Shape:
-/// ```yaml
-/// blocked:
-///   modules:
-///     - github.com/foo:
-///         reason: "..."
-///   local_replace_directives: true
-/// ```
-fn merge_gomodguard_v1(out: &mut GomodguardSettings, value: &serde_yaml::Value) {
-    let Some(blocked) = value.get("blocked").and_then(|v| v.as_mapping()) else {
-        return;
-    };
-    let modules: Vec<serde_yaml::Mapping> =
-        crate::weak::get(blocked, "modules").unwrap_or_default();
-    for (name, body) in modules.iter().flatten() {
-        let Some(name) = name.as_str() else {
-            continue;
-        };
-        match crate::weak::from_value::<GomodguardBlocked>(body.clone()) {
-            Ok(body) => out.blocked_modules.push(body.into_module(name.to_string())),
-            Err(e) => eprintln!("guff: ignoring the gomodguard entry for {name} ({e})"),
-        }
-    }
-    if let Some(b) = crate::weak::get(blocked, "local_replace_directives") {
-        out.local_replace_directives = b;
-    }
-}
-
-/// `config.GoModGuardModule` and `config.GoModGuardv2Blocked`.
-#[derive(Default, Deserialize)]
-struct GomodguardBlocked {
-    #[serde(default)]
-    module: Option<String>,
-    #[serde(default)]
-    recommendations: Vec<String>,
-    #[serde(default)]
-    reason: String,
-}
-
-impl GomodguardBlocked {
-    fn into_module(self, module: String) -> guff_import::BlockedModule {
-        guff_import::BlockedModule {
-            module,
-            recommendations: self.recommendations,
-            reason: self.reason,
-        }
-    }
-}
-
-/// Parse golangci `gomodguard_v2` YAML into [`GomodguardSettings`].
-///
-/// Shape:
-/// ```yaml
-/// local-replace-directives: true
-/// blocked:
-///   - module: github.com/foo
-///     reason: "..."
-/// ```
-fn merge_gomodguard_v2(out: &mut GomodguardSettings, value: &serde_yaml::Value) {
-    let Some(map) = value.as_mapping() else {
-        return;
-    };
-    if let Some(b) = crate::weak::get(map, "local-replace-directives") {
-        out.local_replace_directives = b;
-    }
-    let blocked: Vec<GomodguardBlocked> = crate::weak::get(map, "blocked").unwrap_or_default();
-    for mut entry in blocked {
-        if let Some(module) = entry.module.take() {
-            out.blocked_modules.push(entry.into_module(module));
         }
     }
 }

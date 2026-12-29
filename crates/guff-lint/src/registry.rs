@@ -230,10 +230,7 @@ pub fn analyzers_for_linter_with_settings(
         "depguard" => Some(vec![guff_import::depguard()]),
         "gomoddirectives" => Some(vec![guff_import::gomoddirectives()]),
         "gomodguard" => Some(vec![guff_import::gomodguard()]),
-        // `gomodguard` is deprecated in golangci-lint v2 in favor of the
-        // `gomodguard_v2` name; both drive the same analyzer (settings for
-        // either YAML key populate the shared `gomodguard` bag).
-        "gomodguard_v2" => Some(vec![guff_import::gomodguard()]),
+        "gomodguard_v2" => Some(vec![guff_import::gomodguard_v2()]),
         "importas" => Some(vec![guff_import::importas()]),
         // Meta / post-processor linters (no go/analysis passes).
         "nolintlint" => Some(Vec::new()),
@@ -267,8 +264,6 @@ pub const KNOWN_PARTIAL_LINTERS: &[&str] = &[
     "exhaustruct",
     "godoclint",
     "gomoddirectives",
-    "gomodguard",
-    "gomodguard_v2",
     "gosec",
     "govet",
     "nilerr",
@@ -485,9 +480,8 @@ pub fn linter_name_for_analyzer(analyzer: &str) -> &str {
             // filter; those IDs are mapped via [`is_staticcheck_check_id`].
             if let Some(analyzers) = all_analyzers_for_linter(linter) {
                 for a in analyzers {
-                    // Keep the first (alphabetically earliest) owner so shared
-                    // analyzers — e.g. `gomodguard` vs its `gomodguard_v2`
-                    // alias — attribute issues to the canonical linter name.
+                    // Keep the first (alphabetically earliest) owner of a
+                    // shared analyzer.
                     m.entry(a.name).or_insert(linter);
                 }
             }
@@ -620,14 +614,9 @@ mod tests {
     }
 
     #[test]
-    fn gomodguard_v2_alias_resolves_to_shared_analyzer() {
-        let v1 = analyzers_for_linter("gomodguard").expect("gomodguard");
+    fn gomodguard_v2_is_attributed_to_itself() {
         let v2 = analyzers_for_linter("gomodguard_v2").expect("gomodguard_v2");
-        assert_eq!(v1.len(), 1);
-        assert_eq!(v2.len(), 1);
-        assert_eq!(v1[0].name, v2[0].name);
-        // Issues from the shared analyzer stay attributed to the canonical name.
-        assert_eq!(linter_name_for_analyzer(v2[0].name), "gomodguard");
+        assert_eq!(linter_name_for_analyzer(v2[0].name), "gomodguard_v2");
     }
 
     #[test]

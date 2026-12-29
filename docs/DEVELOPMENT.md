@@ -159,7 +159,7 @@ golangci-lint / staticcheck が土台にしている `go/analysis` 相当:
 | `guff-context` | ✅ **5**（noctx / fatcontext / bodyclose / sqlclosecheck / contextcheck） | noctx / bodyclose / sqlclosecheck は buildir SSA（上流どおり）。contextcheck は SSA + パッケージ内 facts（cross-pkg DEFERRED） |
 | `guff-style` | ✅ **75**（copyloopvar / usetesting / usestdlibvars / perfsprint / goconst / gosec / gocritic / modernize / exptostd / testifylint / sloglint / loggercheck / exhaustive / exhaustruct / musttag / revive 系複雑度（funlen / gocyclo / gocognit / cyclop / nestif / lll / maintidx）ほか多数。全一覧はレジストリ `crates/guff-lint/src/registry.rs` 参照） | 主要 `linters.settings` キーを各 analyzer に配線済み。DEFERRED: 各 SuggestedFix 完全パリティ、コメントディレクティブ、wsl(v4) 完全パリティ、perfsprint fiximports 等 |
 | `guff-comment` | ✅ **4**（godot / godox / dupword / godoclint） | settings 配線済み。SuggestedFix・godoclint strict/extra rules 等は DEFERRED |
-| `guff-import` | ✅ **4**（depguard / gomoddirectives / gomodguard / importas） | settings 配線済み。allowed modules/domains・version constraints・path placeholders・use-site SuggestedFix 等は DEFERRED |
+| `guff-import` | ✅ **5**（depguard / gomoddirectives / gomodguard / gomodguard_v2 / importas） | settings 配線済み。path placeholders・use-site SuggestedFix 等は DEFERRED |
 | `guff-misspell` | ✅ **1**（misspell） | `misspell` settings 配線済み（locale / ignore-words / extra-words / mode） |
 | `guff-dupl` | ✅ **1**（dupl） | `dupl.threshold` 配線済み |
 | `guff-revive` | ✅ **1**（revive；golint-default 23 + extended 77 = 計 **100 rules**） | `revive` settings 配線済み（rules・arguments・severity・confidence 等）。prometheus 互換の主要 rule 引数を実効化済み |

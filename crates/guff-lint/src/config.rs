@@ -1044,7 +1044,8 @@ fn decode_config(
     } else {
         remove_given(&mut raw);
         drop_dates(&mut raw);
-        let cfg: ConfigV1 = weak::from_value(raw)?;
+        let mut cfg: ConfigV1 = weak::from_value(raw)?;
+        rename_v1_keys(&mut cfg.linters_settings);
         Ok(ConfigFile::V1(cfg))
     }
 }
@@ -1611,6 +1612,14 @@ pub(crate) fn validate_gomoddirectives_patterns(toolchain: &str, go_version: &st
         }
     }
     Ok(())
+}
+
+/// What `gomodguard.NewV2` ends the process over, for every config as well.
+pub(crate) fn validate_gomodguard_versions(settings: &guff_import::GomodguardV2Options) -> Result<(), ConfigError> {
+    match guff_import::gomodguard_v2_invalid_constraint(settings) {
+        Some(err) => Err(ConfigError::LinterSettings(format!("gomodguard: invalid constraint: {err}"))),
+        None => Ok(()),
+    }
 }
 
 impl ConfigFile {
@@ -2282,6 +2291,16 @@ fn dedupe_normalized(mut names: Vec<String>) -> Vec<String> {
         }
     });
     names
+}
+
+/// The one linter setting that v2 only spells differently, as
+/// `golangci-lint migrate` rewrites it. The linters read the v2 spelling.
+fn rename_v1_keys(settings: &mut serde_yaml::Value) {
+    let blocked = settings.get_mut("gomodguard").and_then(|g| g.get_mut("blocked"));
+    let Some(blocked) = blocked.and_then(|b| b.as_mapping_mut()) else { return };
+    if let Some(value) = blocked.remove("local_replace_directives") {
+        blocked.insert("local-replace-directives".into(), value);
+    }
 }
 
 fn split_settings(

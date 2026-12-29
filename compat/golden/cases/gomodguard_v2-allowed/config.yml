@@ -1,0 +1,40 @@
+# Golden case: gomodguard_v2-allowed.
+#
+# With an `allowed` list everything else is blocked, `// indirect` or not.
+version: "2"
+
+linters:
+  default: none
+  enable: [gomodguard_v2]
+  settings:
+    gomodguard_v2:
+      allowed:
+        - module: example.com/a
+        - module: example.com/v
+          match-type: prefix
+        - module: /pre$
+          match-type: regex
+        # The version has to fit as well.
+        - module: example.com/inc
+          version: ">= 3.0, < 3.1"
+        - module: example.com/pseudo
+          version: ">= 0.0.0-0"
+      blocked:
+        # Blocked although it is allowed.
+        - module: example.com/v/v2
+          reason: blocked first
+        # Not blocked for its version, but not allowed either.
+        - module: example.com/ab
+          version: "> 1"
+        # The recommendation of the module linted lifts the block only.
+        - module: example.com/Mixed/Case
+          recommendations: [example.com/self]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

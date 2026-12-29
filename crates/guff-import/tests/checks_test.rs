@@ -231,7 +231,7 @@ fn gomodguard_renders_every_block_reason_shape() {
                     reason: "No recommendations at all, with a %s and a %%literal".into(),
                 },
             ],
-            local_replace_directives: false,
+            ..GomodguardOptions::default()
         },
     );
     let mut messages = support::run_analyzer_with_settings(
@@ -293,7 +293,7 @@ fn gomodguard_flags_blocked_via_settings() {
                 recommendations: vec!["log/slog".into()],
                 reason: "use log/slog".into(),
             }],
-            local_replace_directives: false,
+            ..GomodguardOptions::default()
         },
     );
     let messages = support::run_analyzer_with_settings(

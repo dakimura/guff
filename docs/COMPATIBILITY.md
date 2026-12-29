@@ -32,7 +32,7 @@ _Last reviewed against the code: 2026-12-22 (guff 0.12.0)._
 
 **Summary: all 115 linter names golangci-lint 2.16.0 accepts (112 listed by
 `golangci-lint linters`, plus the deprecated `exhaustruct`, `gomodguard` and
-`wsl`) are implemented: 101 ✅ and 14 🟡.**
+`wsl`) are implemented: 103 ✅ and 12 🟡.**
 
 The 🟡 set is also compiled into guff (`KNOWN_PARTIAL_LINTERS`); a unit test
 keeps the two in step. An interactive `guff run` mentions them once.
@@ -85,8 +85,8 @@ keeps the two in step. An interactive `guff run` mentions them once.
 | godox | ✅ |  |
 | goheader | ✅ |  |
 | gomoddirectives | 🟡 | In a `go.work` run every module's go.mod is checked; golangci-lint checks one, whichever package comes first. |
-| gomodguard | 🟡 | Deprecated (v1). Only `blocked.modules` and `local_replace_directives` work; `allowed.modules` / `allowed.domains` and `blocked.versions` are ignored. |
-| gomodguard_v2 | 🟡 | Only `blocked[].module` and `local-replace-directives` work; `allowed`, per-entry `version` and `match-type` are ignored. |
+| gomodguard | ✅ | Deprecated (v1). |
+| gomodguard_v2 | ✅ |  |
 | goprintffuncname | ✅ |  |
 | gosec | 🟡 | 51 of v2.30.0's 60 rules. Not implemented: G113, G116, G121, G307, G408, G701, G707, G708, G709. G122 and G124 are AST approximations of upstream's SSA analyzers; G104 audit mode is not implemented. |
 | gosmopolitan | ✅ |  |

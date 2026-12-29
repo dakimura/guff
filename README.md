@@ -63,7 +63,7 @@ grafana, guff:           29s
 
 Same repository.
 Same config.
-101 linters at full parity; 14 partial.
+103 linters at full parity; 12 partial.
 ```
 
 ---
@@ -149,7 +149,7 @@ guff automatically reads:
 
 Compatibility:
 
-- ✅ 115 / 115 golangci-lint v2 linters implemented (101 at full parity, 14 partial)
+- ✅ 115 / 115 golangci-lint v2 linters implemented (103 at full parity, 12 partial)
 - ✅ Existing configurations supported
 - ✅ Multiple output formats
 - ✅ GitHub Actions annotations
@@ -401,15 +401,15 @@ v1 → v2: `guff migrate`.
 
 # Supported Linters
 
-guff implements the golangci-lint v2 linter set: 101 linters are at full
-parity and 14 are partial. Partial linters ship, but can diverge from
+guff implements the golangci-lint v2 linter set: 103 linters are at full
+parity and 12 are partial. Partial linters ship, but can diverge from
 golangci-lint on edge cases; see [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Current compatibility:
 
 ```
 115 / 115 linters implemented
-101 full parity, 14 partial
+103 full parity, 12 partial
 ```
 
 Examples:
