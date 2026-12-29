@@ -41814,14 +41814,14 @@ go.mod に知らないディレクティブがある、`go` 行が 2 つある�
 
 直したこと:
 
-- **go.mod／go.work の検査**（`crates/guff-golist/src/modcheck.rs`）: native lister が使うファイルを、`x/mod` の字句解析と `(*File).add` の規則でもう一度読む。拒まれる行と、確実には読めない行があれば `go list` に任せる。文言はこちらでは作らない。module path の検査、`require` の重複、`toolchain default`（どちらも `updates to go.mod needed`）、`use` の重複も見る。
-- **環境の検査**（`goenv.rs`）: `GO111MODULE`・`GOFLAGS`・`GOWORK`・`GOTOOLCHAIN`・`GOEXPERIMENT`・`GOPATH` を、`cmd/go` と同じ順（環境変数、`go env -w` のファイル、`$GOROOT/go.env`）で読む。一覧に関わらない `GOFLAGS`（`-trimpath`、`-buildvcs`、`-modcacherw`、`-v`）と、既定と同じ意味の `-mod` は native のまま。以前は `GOFLAGS` を見ていなかったので、`GOFLAGS=-tags=x` のタグも、`GOWORK=off` も効いていなかった。
+- **go.mod／go.work の検査**（`crates/guff-golist/src/modcheck.rs`）: native lister が使うファイルを、`x/mod` の字句解析と `(*File).add` の規則でもう一度読む。拒まれる行と、確実には読めない行があれば `go list` に任せる。文言はこちらでは作らない。module path の検査、`require` の重複、`toolchain default` と `go` 行と同じ版の `toolchain`（3 つとも `updates to go.mod needed`）、`use` の重複も見る。
+- **環境の検査**（`goenv.rs`）: `GO111MODULE`・`GOFLAGS`・`GOWORK`・`GOTOOLCHAIN`・`GOEXPERIMENT`・`GOPATH` を、`cmd/go` と同じ順（環境変数、`go env -w` のファイル、`$GOROOT/go.env`）で読む。一覧に関わらない `GOFLAGS`（`-trimpath`、`-buildvcs`、`-modcacherw`、`-v`、`-count`）と、既定と同じ意味の `-mod` は native のまま。以前は `GOFLAGS` を見ていなかったので、`GOFLAGS=-tags=x` のタグも、`GOWORK=off` も効いていなかった。
 - **toolchain**: `toolchain.Select` を写し、手元の Go でも module cache にある toolchain でも足りないときは `go list` に任せる。
 - **失敗の分類**（`golist::answer_to_failure`）: stderr の接頭辞 5 つで見分けるのをやめ、go/packages の `goListDriver` と同じ順にした。型の要る構成では `getSizesForArgs`（`go list -- unsafe`）の失敗が勝つ。次に `invokeGo` の特例、最後は export data を使う構成なら stdout を使って続け、そうでなければ失敗。`go list -- unsafe` は `go list` が失敗したときだけ走る。
 - `require ()` の後ろの行を、行単位のパーサが `require` の中身と読んでいたのも直した。
 
-**測定**（2.16.0、go1.27.5）: go.mod・go.work・環境の 140 通り × 構成 3 通り（構文だけ、型あり、formatter あり）× `./...` と `.` の 840 組で、guff は cold・warm・`--no-cache` の 3 回とも比べた。終了コードが同じなのは 792 組。先に作った 636 組では 336 → 588。corpus の 125 repo で、この検査が理由で `go list` に回ったものは無い。
+**測定**（2.16.0、go1.27.5）: go.mod・go.work・環境の 150 通り × 構成 3 通り（構文だけ、型あり、formatter あり）× `./...` と `.` の 900 組で、guff は cold・warm・`--no-cache` の 3 回とも比べた。終了コードが同じなのは 849 組。先に作った 636 組では 336 → 588。corpus の 125 repo で、この検査が理由で `go list` に回ったものは無い。
 
 テスト: cli_test `cli_run_fails_when_go_does_not_load_the_module`（21 形、stderr まで一致）、`modcheck.rs`・`goenv.rs` の単体テスト。
 
-残り 48 組: (1) `go` が PATH に無いとき、上流は exit 3、guff は lint する（go-less は意図した機能、PERF_TASKS_V2 C-3d）。(2) 存在しない `GOOS`／`GOARCH` の組と、`GOCACHE` が `off` か相対パスのとき。上流は `-export` 付きの `go list` で失敗する（exit 3 か 5）。guff の `go list` は build をしないので通る。(3) `GOFLAGS=-modfile=<無いファイル>` を型の要らない構成で使うと、上流は 3、guff は 7。(4) module path が標準ライブラリと同じ（`module fmt`）で型か formatter があると、上流は 7、guff は 1。ほかに、上流は `go env` の失敗を `[formatter] gci`・`[gomod_salt]` の警告としても出すが、guff は出さない。
+残り 51 組: (1) `go` が PATH に無いとき、上流は exit 3、guff は lint する（go-less は意図した機能、PERF_TASKS_V2 C-3d）。(2) 存在しない `GOOS`／`GOARCH` の組と、`GOCACHE` が `off` か相対パスのとき。上流は `-export` 付きの `go list` で失敗する（exit 3 か 5）。guff の `go list` は build をしないので通る。(3) `GOFLAGS=-modfile=<無いファイル>` を型の要らない構成で使うと、上流は 3、guff は 7。(4) module path が標準ライブラリや `work`・`all` と同じとき、`./...` で上流は 7、guff は 1 になることがある（ほかの package の指摘を上流は出さない）。(5) go.mod が手元より新しい Go を求め、その toolchain が module cache にあるとき、上流は切り替わった先の Go で読むが、guff は手元の GOROOT で読む（`//go:build go1.27` のファイルなどで差が出る。以前から）。(6) `go env -w` で設定した `GOOS`・`GOARCH`・`CGO_ENABLED` は見ない（以前から）。ほかに、上流は `go env` の失敗を `[formatter] gci`・`[gomod_salt]` の警告としても出すが、guff は出さない。

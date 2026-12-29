@@ -38,7 +38,7 @@ pub(crate) fn check(workspace: &Workspace, env: &GoEnv, local: &str, host: (&str
         let path = module.dir.join("go.mod");
         let text = read(&path)?;
         let file = parse(&text, Kind::Mod, local).map_err(|line| unread(&path, line))?;
-        if !file.is_what_was_read(&module.mod_file) {
+        if !file.is_what_was_read(&module.mod_file) || file.names_its_go_twice() {
             return Err(unread(&path, "go.mod"));
         }
         if !in_workspace {
@@ -79,6 +79,13 @@ impl File<'_> {
     fn retracts_its_own(&self) -> bool {
         let of_module = |version: &str| self.module.is_some_and(|path| is_module(path, version));
         self.retracts.iter().all(|(low, high)| of_module(low) && of_module(high))
+    }
+
+    /// `go 1.24.1` and `toolchain go1.24.1`: `go list` asks for `go mod tidy`,
+    /// which drops the second. In a `go.work` it does not mind.
+    fn names_its_go_twice(&self) -> bool {
+        let toolchain = self.toolchain.and_then(|name| name.strip_prefix("go"));
+        self.go.zip(toolchain).is_some_and(|(go, toolchain)| guff_gover::compare(go, toolchain) == 0)
     }
 
     /// The parser the listing goes by reads by line, not by token. Where the
@@ -155,7 +162,9 @@ impl<'a> File<'a> {
                 self.uses.push(dir);
                 true
             }
-            (Kind::Mod, "module", [path]) => self.module.replace(path).is_none() && is_import_path(path),
+            (Kind::Mod, "module", [path]) => {
+                self.module.replace(path).is_none() && is_import_path(path) && !is_meta_package(path)
+            }
             // A path required twice has `go list` ask for `go mod tidy`.
             (Kind::Mod, "require", [path, version]) => is_module(path, version) && self.requires.insert(path),
             (Kind::Mod, "exclude", [path, version]) => is_module(path, version),
@@ -163,7 +172,7 @@ impl<'a> File<'a> {
                 self.retracts.push((version, args.get(3).unwrap_or(version)));
                 true
             }
-            (Kind::Mod, "tool", [_]) => since("1.24"),
+            (Kind::Mod, "tool", [path]) => since("1.24") && is_import_path(path),
             (Kind::Mod, "ignore", [_]) => since("1.25"),
             _ => false,
         }
@@ -177,7 +186,7 @@ impl<'a> File<'a> {
         };
         let new_is_plain = match new {
             [dir] => is_directory(dir) && !dir.contains('\\'),
-            [path, version] => !is_directory(path) && is_canonical(version),
+            [path, version] => !is_directory(path) && is_module(path, version),
             _ => false,
         };
         // Whether two for the same module agree, `check_replaces` looks at.
@@ -240,12 +249,18 @@ fn is_canonical(version: &str) -> bool {
 
 /// `parseVersion` and `module.CheckPathMajor`.
 fn is_module(path: &str, version: &str) -> bool {
-    is_canonical(version) && is_of_path_major(version, path) == Some(true)
+    is_import_path(path) && is_canonical(version) && is_of_path_major(version, path) == Some(true)
 }
 
 /// `modfile.IsDirectoryPath`, for the paths of this system.
 fn is_directory(path: &str) -> bool {
     matches!(path, "." | "..") || ["./", "../", "/"].iter().any(|p| path.starts_with(p)) || Path::new(path).is_absolute()
+}
+
+/// `search.IsMetaPackage`: what `./...` finds in a module of that name is not
+/// importable.
+fn is_meta_package(path: &str) -> bool {
+    matches!(path, "std" | "cmd" | "tool" | "work" | "all")
 }
 
 /// `module.CheckImportPath`, and not one of the reserved `go`, `toolchain`.
@@ -335,6 +350,13 @@ mod tests {
             "retract [v1.0.0, v1.2.0] x",
             "tool",
             "tool a b",
+            "tool ./x",
+            "tool bad!path",
+            "tool \"\"",
+            "require go v1.0.0",
+            "exclude \"\" v1.0.0",
+            "replace example.com/a => example.com/b/v2 v1.0.0",
+            "replace example.com/a => gopkg.in/foo v1.0.0",
             "ignore",
             "godebug panicnil",
             "require /* c */ example.com/a v1.0.0",
@@ -352,13 +374,27 @@ mod tests {
         for path in ["example.com/m", "m", "a.b/c-d_e~f", ".x/y", "a+b"] {
             assert!(ok(&format!("module {path}\n")), "{path}");
         }
-        for path in ["", "\"m\"", "a b", "m@v1", "/abs", "./x", "a/", "-a", "a./b", "x/con.y", "x~1", "go", "é"] {
+        for path in ["", "\"m\"", "a b", "m@v1", "/abs", "./x", "a/", "-a", "a./b", "x/con.y", "x~1", "go", "é", "std", "work"] {
             assert!(!ok(&format!("module {path}\n")), "{path}");
         }
         for version in ["abc", "1.24.x", "1", "v1.24", "01.24", "1.24 x"] {
             assert!(!ok(&format!("module m\ngo {version}\n")), "{version}");
         }
         assert!(ok("module m\r\n\r\ngo 1.25rc1\r\n"));
+    }
+
+    #[test]
+    fn a_toolchain_that_says_what_go_says() {
+        for (go, toolchain, twice) in [
+            ("1.24.0", "go1.24.0", true),
+            ("1.24", "go1.24", true),
+            ("1.24", "go1.24.0", false),
+            ("1.24.0", "go1.23.1", false),
+            ("1.24.0", "go1.25.1", false),
+        ] {
+            let text = format!("module m\ngo {go}\ntoolchain {toolchain}\n");
+            assert_eq!(parse(&text, Kind::Mod, "1.27.5").unwrap().names_its_go_twice(), twice, "{go} {toolchain}");
+        }
     }
 
     #[test]

@@ -36,10 +36,11 @@ impl GoEnv {
     }
 }
 
+/// The last line for a key holds, an empty value included.
 fn file_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines()
-        .filter_map(|line| line.trim_end_matches('\r').split_once('='))
-        .filter(|(k, v)| *k == key && !v.is_empty())
+        .filter_map(|line| line.split_once('='))
+        .filter(|(k, _)| *k == key)
         .map(|(_, v)| v)
         .last()
 }
@@ -92,9 +93,11 @@ pub fn check(env: &GoEnv, dir: &Path) -> Result<Option<String>, Bail> {
             _ => return bail("GOFLAGS", &flags),
         }
     }
-    // Its tags pick files (`goexperiment.*`), and an unknown one is an error.
+    // `guff_build` turns the variable into tags, but not a value from a file;
+    // an unknown name is an error.
     let experiment = env.get("GOEXPERIMENT");
-    if !experiment.is_empty() {
+    let in_process = std::env::var("GOEXPERIMENT").unwrap_or_default() == experiment;
+    if !(in_process && guff_build::knows_goexperiments(&experiment)) {
         return bail("GOEXPERIMENT", &experiment);
     }
     // `go: GOPATH entry is relative; must be absolute path`.
@@ -113,6 +116,8 @@ fn flag_changes_nothing(flag: &str) -> bool {
     let (name, value) = flag.split_once('=').unwrap_or((flag, "true"));
     match name {
         "trimpath" | "modcacherw" | "v" => matches!(value, "true" | "false"),
+        // `go test`'s; `go list` passes over a flag that is another command's.
+        "count" => value.parse::<u32>().is_ok(),
         "buildvcs" => matches!(value, "true" | "false" | "auto"),
         _ => false,
     }
@@ -216,7 +221,7 @@ mod tests {
 
     #[test]
     fn flags_that_change_nothing() {
-        assert!(["-trimpath", "--trimpath", "-buildvcs=false", "-modcacherw", "-v"].into_iter().all(flag_changes_nothing));
+        assert!(["-trimpath", "--trimpath", "-buildvcs=false", "-modcacherw", "-v", "-count=1"].into_iter().all(flag_changes_nothing));
         assert!(!["bogus", "-mod=mod", "-tags=x", "-modfile=a.mod", "-race"].into_iter().any(flag_changes_nothing));
     }
 
@@ -224,6 +229,7 @@ mod tests {
     fn file_values() {
         let text = "# c\nGOFLAGS=-mod=mod\r\nGOWORK=\nGOFLAGS=-tags=a\n";
         assert_eq!(file_value(text, "GOFLAGS"), Some("-tags=a"));
-        assert_eq!(file_value(text, "GOWORK"), None);
+        assert_eq!(file_value(text, "GOWORK"), Some(""));
+        assert_eq!(file_value(text, "GOPATH"), None);
     }
 }

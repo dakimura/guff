@@ -386,6 +386,16 @@ fn known_goexperiments(release: u32) -> Vec<&'static str> {
     known
 }
 
+/// Whether the toolchain in use accepts `goexp` as `GOEXPERIMENT`.
+pub fn knows_goexperiments(goexp: &str) -> bool {
+    let known = known_goexperiments(goroot_release(&crate::DEFAULT.goroot).unwrap_or(VERSION));
+    goexp.split(',').all(|part| {
+        matches!(part, "" | "none" | "regabi" | "noregabi")
+            || known.contains(&part)
+            || part.strip_prefix("no").is_some_and(|name| known.contains(&name))
+    })
+}
+
 /// The experiments on for `goarch`/`goos` under Go 1.`release` given a
 /// `GOEXPERIMENT` value — `ParseGOEXPERIMENT` of that release's
 /// `internal/buildcfg/exp.go`: the baseline, then the comma-separated

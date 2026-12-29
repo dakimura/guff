@@ -1306,8 +1306,7 @@ fn answer_to_failure(cfg: &Config, args: &[String], err: GoListError) -> Result<
     Err(err.friendly().map_or(err, GoListError::GoPackages))
 }
 
-/// `getSizesForArgs`, for its error. Outside a module it makes do with
-/// `go env GOARCH`.
+/// `getSizesForArgs`, for its error. `unsafe` lists outside a module too.
 fn sizes_error(cfg: &Config) -> Option<String> {
     let mut args = vec!["list".to_string()];
     args.extend(cfg.build_flags.iter().cloned());
