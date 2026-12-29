@@ -39273,7 +39273,7 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 上流の `BaseLoader.getConfigSearchPaths` は、`./`（cwd だけで親は含まない）→ 第 1 引数（無ければ `./...`）を `filepath.Abs` したもの（ディレクトリでなければ `Dir`）とその親を `/` まで → `homedir.Dir()` の順で viper に渡す。viper の `AddConfigPath` が絶対化と重複除去をする。各ディレクトリでは `SupportedExts`（json, toml, yaml, yml, …）の順に `.golangci.*` を探す。guff は cwd から上に辿るだけだった。そのため `guff run ./sub/...` が `sub/.golangci.yml` を、また `$HOME/.golangci.yml` を見なかった。同じディレクトリに `.yml` と `.yaml` が両方あると、`.yml` を選んでいた。`-c` の `homedir.Expand`（`~/x` は展開、`~user` はエラー）も無かった。
 
 - `config_search_paths(cwd, first_arg, home)` と `discover_config_for_args` を足した。`run` は `patterns[0]`、`fmt` は `paths[0]`、`linters`・`migrate` は引数無し（上流は `cobra.NoArgs`）で `./...` から探す。
-- `CONFIG_FILE_NAMES` を `.golangci.yaml` → `.golangci.yml` の順にした。`.golangci.json`／`.toml` は DEFERRED（TOML の reader が無い）。
+- `CONFIG_FILE_NAMES` を `.golangci.yaml` → `.golangci.yml` の順にした。`.golangci.json`／`.toml` は DEFERRED（TOML の reader が無い。2026-12-29 に対応）。
 - `-c` は `expand_config_path` を通す。`~user` は `can't load config: can't parse --config option: failed to expand configuration path`。
 
 **測定**（golangci-lint 2.15.0、`$TMPDIR` 下の `root/sub/pkg` と `home/`、`HOME=home`）: `run -v ./sub/...`・`./sub/pkg/a.go`・存在しない `sub/nope/x`・`fmt -v ./sub/...` は、どれも `sub/.golangci.yaml` を使った（同じ dir に `.yml` もあった）。search paths のログは `[./ …/root/sub …/root … / …/home]` だった。他に config が無いときは `run ./...` も `linters` も `home/.golangci.yml` を使った。`-c '~/.golangci.yml'` も同じファイルを読んだ。cwd が `home/proj` のときは、`home` が祖先として先に出て、末尾には重ならない。テスト: `config_search_paths_follow_golangci`、`discover_config_prefers_yaml_over_yml_like_viper`、cli test `cli_discovers_config_from_the_first_argument_and_home`（修正前は落ちる）。
@@ -41825,3 +41825,19 @@ go.mod に知らないディレクティブがある、`go` 行が 2 つある�
 テスト: cli_test `cli_run_fails_when_go_does_not_load_the_module`（21 形、stderr まで一致）、`modcheck.rs`・`goenv.rs` の単体テスト。
 
 残り 51 組: (1) `go` が PATH に無いとき、上流は exit 3、guff は lint する（go-less は意図した機能、PERF_TASKS_V2 C-3d）。(2) 存在しない `GOOS`／`GOARCH` の組と、`GOCACHE` が `off` か相対パスのとき。上流は `-export` 付きの `go list` で失敗する（exit 3 か 5）。guff の `go list` は build をしないので通る。(3) `GOFLAGS=-modfile=<無いファイル>` を型の要らない構成で使うと、上流は 3、guff は 7。(4) module path が標準ライブラリや `work`・`all` と同じとき、`./...` で上流は 7、guff は 1 になることがある（ほかの package の指摘を上流は出さない）。(5) go.mod が手元より新しい Go を求め、その toolchain が module cache にあるとき、上流は切り替わった先の Go で読むが、guff は手元の GOROOT で読む（`//go:build go1.27` のファイルなどで差が出る。以前から）。(6) `go env -w` で設定した `GOOS`・`GOARCH`・`CGO_ENABLED` は見ない（以前から）。ほかに、上流は `go env` の失敗を `[formatter] gci`・`[gomod_salt]` の警告としても出すが、guff は出さない。
+
+### 2026-12-29 — `.golangci.json` と `.golangci.toml` を読む
+
+上流は設定を json → toml → yaml → yml の順に探す。guff は YAML しか探さず、JSON や TOML だけのリポジトリでは何も言わずに既定の設定で走っていた。`.golangci.toml` と `.golangci.yml` の両方があれば、上流は前者、guff は後者を使っていた。
+
+- **形式**は拡張子で決まり、大文字小文字を区別する。拡張子が無ければ YAML。知らない拡張子は `Unsupported Config Type "txt"` で exit 3（`-c .golangci` も、全体が拡張子なので拒む）。以前の guff は何でも YAML として読んでいた。
+- **値の型**は、構文解析の後で Go の decoder に合わせる（`config_format.rs`）。JSON の数は全部 `float64`、TOML の整数は `int64`、TOML の日付は専用の型。型エラーの文言に出るほか、gosec のファイルのモードにも効く。gosec は `int64` だけを受け取るので、`G301 = 493` は TOML でだけ有効で、YAML と JSON では無視される。
+- `<<` は YAML でだけ特別なキー。JSON の重複キーは後勝ち、TOML の重複は拒む。
+- `migrate` は元の形式のまま書き戻す。
+- ハーネス: `compat/golden`・`compat/fix`・`compat/reject` の case は、`config.yml` の代わりに `config.toml` か `config.json` を持てる。
+
+**測定**（2.16.0）: 探索と `-c` の 39 通り、構文・型・linter 設定の 206 通り、日付・コマンドなどの 33 通りを、両方で走らせて終了コードと指摘を比べた。残った違いは下のとおり。
+
+テスト: golden `config-format-toml`・`config-format-json`、reject `config-type-toml`・`config-type-json`、`crates/guff-lint/tests/config_format_test.rs`。
+
+残り: (1) viper が読むほかの形式（`properties`・`hcl`・`tfvars`・`dotenv`・`env`・`ini` など）は読まない。見つけたら、既定の設定で走らずに exit 3 で断る。(2) JSON で書いた revive の整数の引数と gocritic の数値の設定では、上流は起動しない（revive は `float64` を拒み、go-critic は panic する）。guff は書かれた整数を使う。どの形式でも、revive の引数の型の検査はまだ無い（`arguments: ["3"]` など。以前から）。(3) `version` が無いか `"2"` でない設定は、YAML と同じく v1 として読む（上流は拒む）。(4) 構文エラーの文言は、接頭辞の後が上流と違う。(5) JSON の片方だけのサロゲートと、128 段を超える入れ子と、不正な UTF-8 は、上流では通り、guff は拒む。TOML の先頭の BOM は逆に、上流が拒む。(6) TOML の日付を map の欄（`depguard.rules`）やリストの欄（`exclusions.rules`）に書くと、上流は拒み、guff は無視する。

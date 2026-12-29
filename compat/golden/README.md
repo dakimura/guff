@@ -59,7 +59,7 @@ diagnoses ("upstream's importer is blind") turned out to be a plain missing
 | `regen.sh` | Thin wrapper for `run.sh --regen` |
 | `golden.py` | Strict key extraction, golden read/write, diff |
 | `platforms.py` | Refuses a case whose fixtures are compiled on some supported platforms and skipped on others |
-| `cases/<name>/config.yml` | golangci-lint v2 config for the case |
+| `cases/<name>/config.yml` | golangci-lint v2 config for the case (`config.toml` / `config.json` for a case about that format) |
 | `cases/<name>/go.mod` | Module for the materialized case |
 | `cases/<name>/sources.txt` | Go files to materialize, and where they live |
 | `cases/<name>/expected.golden` | Generated — do not hand-edit |

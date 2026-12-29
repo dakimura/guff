@@ -6,6 +6,7 @@
 pub mod cli;
 mod compare;
 mod config;
+mod config_format;
 mod config_types;
 mod custom;
 mod debug;

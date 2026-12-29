@@ -109,8 +109,27 @@ pub fn decode_settings<T: DeserializeOwned>(settings: &Value) -> Result<T, Plugi
         return serde_yaml::from_value(Value::Mapping(serde_yaml::Mapping::new()))
             .map_err(|e| PluginError(format!("decode settings: {e}")));
     }
-    serde_yaml::from_value(settings.clone())
-        .map_err(|e| PluginError(format!("decode settings: {e}")))
+    let mut settings = settings.clone();
+    whole_floats_to_integers(&mut settings);
+    serde_yaml::from_value(settings).map_err(|e| PluginError(format!("decode settings: {e}")))
+}
+
+/// Upstream goes through encoding/json, which writes the `float64` 3 as `3`, and
+/// every number of a JSON config is a `float64`. An integer still decodes into a
+/// float field.
+fn whole_floats_to_integers(value: &mut Value) {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            // Up to 2^53, where a float is exactly one integer.
+            let whole = n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_992.0);
+            if let Some(f) = whole {
+                *n = (f as i64).into();
+            }
+        }
+        Value::Sequence(seq) => seq.iter_mut().for_each(whole_floats_to_integers),
+        Value::Mapping(map) => map.values_mut().for_each(whole_floats_to_integers),
+        _ => {}
+    }
 }
 
 fn manual_factories() -> &'static Mutex<HashMap<&'static str, NewPluginFn>> {

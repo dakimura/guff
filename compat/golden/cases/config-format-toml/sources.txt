@@ -1,0 +1,2 @@
+# Both config-format cases lint the same file.
+main.go  crates/guff-lint/tests/testdata/config-format/main.go

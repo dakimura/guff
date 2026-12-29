@@ -21,6 +21,7 @@ use std::sync::OnceLock;
 use guff_gostd::strconv;
 use serde_yaml::{Mapping, Value};
 
+use crate::config_format::date_type;
 use crate::weak;
 
 enum Type {
@@ -109,7 +110,10 @@ fn decode(name: &str, value: &Value, ty: &Type, errors: &mut Vec<String>) {
     let value = number.as_ref().unwrap_or(value);
     match (ty, value) {
         // A null leaves the field alone.
-        (Type::Any, _) | (_, Value::Null | Value::Tagged(_)) => {}
+        (Type::Any, _) | (_, Value::Null) => {}
+        // A date is a Go struct, and mapstructure takes one for a map.
+        (Type::Struct(_) | Type::Map(_), Value::Tagged(_)) => {}
+        (_, Value::Tagged(_)) if date_type(value).is_none() => {}
         (Type::Struct(fields), Value::Mapping(map)) => {
             for (field, ty) in fields {
                 if let Some(value) = lookup(map, field) {
@@ -164,7 +168,7 @@ fn decode(name: &str, value: &Value, ty: &Type, errors: &mut Vec<String>) {
                 errors.push(format!("cannot parse '{name}' as {e}"));
             }
         }
-        (_, Value::Sequence(_) | Value::Mapping(_)) => {
+        (_, Value::Sequence(_) | Value::Mapping(_) | Value::Tagged(_)) => {
             let ty = match ty {
                 Type::Bool => "bool",
                 Type::Int => "int",
@@ -225,7 +229,7 @@ fn wrap_duration_error(e: &str) -> &str {
     e.rfind(' ').map_or(e, |i| &e[..i])
 }
 
-/// `reflect.Kind.String` of what yaml.v3 decodes `value` to.
+/// `reflect.Kind.String` of what the file's decoder makes of `value`.
 fn kind(value: &Value) -> &'static str {
     match value {
         Value::Bool(_) => "bool",
@@ -240,6 +244,9 @@ fn kind(value: &Value) -> &'static str {
 
 /// `reflect.Type.String` of the same.
 fn go_type(value: &Value) -> &'static str {
+    if let Some(date) = date_type(value) {
+        return date;
+    }
     match value {
         Value::Sequence(_) => "[]interface {}",
         Value::Mapping(m) if m.keys().all(Value::is_string) => "map[string]interface {}",
@@ -256,10 +263,7 @@ fn go_value(value: &Value) -> String {
     match number.as_ref().unwrap_or(value) {
         Value::Null => "<nil>".to_string(),
         Value::Bool(b) => b.to_string(),
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if n.is_f64() => go_float(f),
-            _ => n.to_string(),
-        },
+        Value::Number(n) => go_number(n),
         Value::String(s) => s.clone(),
         Value::Sequence(seq) => {
             format!("[{}]", seq.iter().map(go_value).collect::<Vec<_>>().join(" "))
@@ -272,6 +276,14 @@ fn go_value(value: &Value) -> String {
             format!("map[{}]", entries.join(" "))
         }
         Value::Tagged(t) => go_value(&t.value),
+    }
+}
+
+/// `%v` of a number.
+pub(crate) fn go_number(n: &serde_yaml::Number) -> String {
+    match n.as_f64() {
+        Some(f) if n.is_f64() => go_float(f),
+        _ => n.to_string(),
     }
 }
 

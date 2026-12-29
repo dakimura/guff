@@ -23,7 +23,7 @@ finding" and printed a clean run.
 ## What a case is
 
 ```
-cases/<name>/config.yml     the config
+cases/<name>/config.yml     the config (or config.toml / config.json)
 cases/<name>/expected.txt   golangci-lint's reason, recorded by --regen
 cases/<name>/accepts        marker: a control case both tools must run
 ```

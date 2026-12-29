@@ -1,0 +1,15 @@
+# The harness passes flags of `run` and `issues`, so nothing here is in those.
+version = 2
+
+[linters]
+enable = [2020-01-01, 2020-01-01T01:02:03.5+09:30, 2020-01-01T00:00:00Z, 2020-01-01T01:02:03.25, 01:02:03]
+
+[linters.settings]
+lll.line-length = 2020-01-01
+cyclop.package-average = [1, 2.5, 1e30, inf, nan, 0x1f, 1_000]
+funlen = 5.5
+errcheck.verbose = { a = 1 }
+
+# A date where a map belongs is one, and says nothing.
+[severity]
+rules = 2020-01-01

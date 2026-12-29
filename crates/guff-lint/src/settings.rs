@@ -241,7 +241,7 @@ fn govet_flag_value_to_string(v: &serde_yaml::Value) -> String {
         match v {
             serde_yaml::Value::Null => "<nil>".to_string(),
             serde_yaml::Value::Bool(b) => b.to_string(),
-            serde_yaml::Value::Number(n) => n.to_string(),
+            serde_yaml::Value::Number(n) => crate::config_types::go_number(n),
             serde_yaml::Value::String(s) => s.clone(),
             serde_yaml::Value::Sequence(items) => {
                 format!("[{}]", items.iter().map(sprint).collect::<Vec<_>>().join(" "))
@@ -2566,7 +2566,7 @@ fn gosec_global_values(config: &serde_yaml::Mapping) -> Vec<(&str, (&serde_yaml:
         .filter_map(|(k, v)| {
             let value = match v {
                 serde_yaml::Value::Bool(b) => b.to_string(),
-                serde_yaml::Value::Number(n) => n.to_string(),
+                serde_yaml::Value::Number(n) => crate::config_types::go_number(n),
                 serde_yaml::Value::String(s) => s.clone(),
                 _ => return None,
             };
@@ -2854,16 +2854,23 @@ fn gocritic_param<'a>(
     get_ci(get_ci(settings, check)?, param)
 }
 
+/// An integer where upstream wants an `int` in an `any`. Every number of a JSON
+/// config is a `float64` there: go-critic panics on it and revive refuses to
+/// start. guff takes the number as it was written.
+fn whole_number(v: &serde_yaml::Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 1e15).map(|f| f as i64))
+}
+
 fn gocritic_param_usize(settings: &serde_yaml::Value, check: &str, param: &str) -> Option<usize> {
     let v = gocritic_param(settings, check, param)?;
-    v.as_u64()
+    whole_number(v)
         .and_then(|n| usize::try_from(n).ok())
         .or_else(|| v.as_str()?.trim().parse().ok())
 }
 
 fn gocritic_param_i64(settings: &serde_yaml::Value, check: &str, param: &str) -> Option<i64> {
     let v = gocritic_param(settings, check, param)?;
-    v.as_i64().or_else(|| v.as_str()?.trim().parse().ok())
+    whole_number(v).or_else(|| v.as_str()?.trim().parse().ok())
 }
 
 fn gocritic_param_bool(settings: &serde_yaml::Value, check: &str, param: &str) -> Option<bool> {
@@ -5054,7 +5061,7 @@ fn merge_gomodguard_v2(out: &mut GomodguardSettings, value: &serde_yaml::Value) 
 fn convert_revive_argument(value: &serde_yaml::Value) -> guff_revive::RuleArgument {
     match value {
         serde_yaml::Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
+            if let Some(i) = whole_number(value) {
                 guff_revive::RuleArgument::Integer(i)
             } else {
                 guff_revive::RuleArgument::String(n.to_string())

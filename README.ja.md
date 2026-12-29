@@ -137,8 +137,10 @@ guff run ./...
 guff が自動で読むファイル:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```
@@ -337,8 +339,10 @@ docker run --rm \
 探索順:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```

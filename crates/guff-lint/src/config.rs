@@ -1,7 +1,8 @@
 //! Configuration file parsing and golangci-lint compatibility.
 //!
-//! Supports reading `.golangci.yml` / `.guff.yml` (v1 and v2) and resolving
-//! enabled linters the same way as the CLI `--preset` / `--enable` / `--disable`.
+//! Supports reading `.golangci.yml` / `.golangci.toml` / `.golangci.json` /
+//! `.guff.yml` (v1 and v2) and resolving enabled linters the same way as the CLI
+//! `--preset` / `--enable` / `--disable`.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -9,21 +10,30 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::config_format::{drop_dates, ConfigFormat};
 use crate::format::{FormatFlag, Formats};
 use crate::registry::{FAST_LINTER_NAMES, KNOWN_LINTER_NAMES, STANDARD_LINTER_NAMES};
 use crate::weak;
 
 /// Config file names tried in each search directory, in order.
 ///
-/// golangci-lint asks viper for `.golangci` with viper's `SupportedExts`
-/// (`json`, `toml`, `yaml`, `yml`, …), checked per directory in that order, so a
-/// directory holding both picks `.golangci.yaml` over `.golangci.yml`. The
-/// `.guff.*` names are guff's own and come after.
-// DEFERRED: `.golangci.json` / `.golangci.toml` (upstream finds them first in a
-// directory); guff has no TOML reader.
+/// golangci-lint asks viper for `.golangci` with viper's `SupportedExts`,
+/// checked per directory in this order. guff cannot read the ones after `yml`,
+/// and says so when it finds one (`ConfigFormat::of`): upstream would have
+/// used it. The `.guff.*` names are guff's own and come last.
 pub const CONFIG_FILE_NAMES: &[&str] = &[
+    ".golangci.json",
+    ".golangci.toml",
     ".golangci.yaml",
     ".golangci.yml",
+    ".golangci.properties",
+    ".golangci.props",
+    ".golangci.prop",
+    ".golangci.hcl",
+    ".golangci.tfvars",
+    ".golangci.dotenv",
+    ".golangci.env",
+    ".golangci.ini",
     ".guff.yml",
     ".guff.yaml",
 ];
@@ -974,20 +984,22 @@ pub struct FlagKeys {
     pub bound: &'static [&'static str],
 }
 
-/// Load configuration from `path`. Accepts golangci v1 or v2 YAML.
+/// Load configuration from `path`: golangci v1 or v2, in the format its
+/// extension names.
 pub fn load_config(path: &Path) -> Result<ConfigFile, ConfigError> {
     load_config_under_flags(path, &FlagKeys::default())
 }
 
 /// [`load_config`] for a command with flags.
 pub fn load_config_under_flags(path: &Path, flags: &FlagKeys) -> Result<ConfigFile, ConfigError> {
+    let format = ConfigFormat::of(path)?;
     let contents = std::fs::read_to_string(path)?;
-    parse_config(&contents, flags)
+    decode_config(&contents, format, flags, true)
 }
 
 /// Parse configuration YAML from a string.
 pub fn parse_config_str(contents: &str) -> Result<ConfigFile, ConfigError> {
-    parse_config(contents, &FlagKeys::default())
+    decode_config(contents, ConfigFormat::Yaml, &FlagKeys::default(), true)
 }
 
 /// Take the value at a dotted path out of `raw`. A parent that is not a map
@@ -1001,12 +1013,9 @@ fn remove_path(raw: &mut serde_yaml::Value, path: &str) {
     }
 }
 
-fn parse_config(contents: &str, flags: &FlagKeys) -> Result<ConfigFile, ConfigError> {
-    decode_config(contents, flags, true)
-}
-
 fn decode_config(
     contents: &str,
+    format: ConfigFormat,
     flags: &FlagKeys,
     check_types: bool,
 ) -> Result<ConfigFile, ConfigError> {
@@ -1015,8 +1024,7 @@ fn decode_config(
             remove_path(raw, path);
         }
     };
-    let mut raw: serde_yaml::Value = serde_yaml::from_str(contents)?;
-    weak::resolve_merges(&mut raw)?;
+    let mut raw = format.parse(contents)?;
     let settings =
         raw.as_mapping().map(|m| crate::settings::viper_settings_with_flags(m, flags.bound));
     // `version: [2]` is no version at all, and is refused as a mismatch too.
@@ -1025,14 +1033,17 @@ fn decode_config(
     };
     if let Some(mut raw) = settings.map(serde_yaml::Value::Mapping).filter(versioned) {
         remove_given(&mut raw);
+        format.retype_numbers(&mut raw);
         if check_types {
             crate::config_types::check(&raw).map_err(ConfigError::Validation)?;
         }
+        drop_dates(&mut raw);
         drop_v1_only_keys(&mut raw);
         let cfg: ConfigV2 = weak::from_value(raw)?;
         Ok(ConfigFile::V2(cfg))
     } else {
         remove_given(&mut raw);
+        drop_dates(&mut raw);
         let cfg: ConfigV1 = weak::from_value(raw)?;
         Ok(ConfigFile::V1(cfg))
     }
@@ -2207,9 +2218,10 @@ fn migrate_output(v1: &OutputConfig) -> OutputConfig {
 
 /// Migrate configuration from a file path, writing backup and migrated output.
 pub fn migrate_config_file(path: &Path, skip_validation: bool) -> Result<ConfigV2, ConfigError> {
+    let format = ConfigFormat::of(path)?;
     let contents = std::fs::read_to_string(path)?;
     // A v2 file is turned away for being one, whatever is in it.
-    let cfg = decode_config(&contents, &FlagKeys::default(), false)?;
+    let cfg = decode_config(&contents, format, &FlagKeys::default(), false)?;
 
     let v1 = match cfg {
         ConfigFile::V2(v2) => {
@@ -2225,10 +2237,9 @@ pub fn migrate_config_file(path: &Path, skip_validation: bool) -> Result<ConfigV
 
     let migrated = migrate_v1_to_v2(&v1);
 
+    let out = format.write(&migrated)?;
     let backup = backup_path(path);
     std::fs::copy(path, &backup)?;
-
-    let out = serde_yaml::to_string(&migrated)?;
     std::fs::write(path, out)?;
 
     Ok(migrated)

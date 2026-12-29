@@ -177,8 +177,8 @@ Used by `guff fmt` and by `guff run` for formatter findings.
 
 ## 2. Config keys (`.golangci.yml`)
 
-guff looks for `.golangci.{yml,yaml}` and `.guff.{yml,yaml}` up the directory
-tree. v1 configs are converted with `guff migrate`. 52 real-world v2 configs
+guff looks for `.golangci.{json,toml,yaml,yml}` and `.guff.{yml,yaml}`, in that
+order, up the directory tree. v1 configs are converted with `guff migrate`. 52 real-world v2 configs
 from open-source projects are parsed in CI
 (`crates/guff-lint/tests/testdata/config_corpus/`).
 

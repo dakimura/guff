@@ -107,7 +107,7 @@ struct FmtArgs {
     #[arg(default_value = ".")]
     paths: Vec<String>,
 
-    /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
+    /// Read config from this path (default: discover `.golangci.{json,toml,yaml,yml}` / `.guff.yml`).
     #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
@@ -159,7 +159,7 @@ struct RunArgs {
     /// Package patterns (default: `./...`; see [`build_args`]).
     patterns: Vec<String>,
 
-    /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
+    /// Read config from this path (default: discover `.golangci.{json,toml,yaml,yml}` / `.guff.yml`).
     #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
@@ -582,7 +582,7 @@ fn go_bool(s: &str) -> Result<bool, String> {
 
 #[derive(Parser)]
 struct MigrateArgs {
-    /// Config file to migrate (default: discover `.golangci.yml` / `.guff.yml`).
+    /// Config file to migrate (default: discover `.golangci.{json,toml,yaml,yml}` / `.guff.yml`).
     #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
@@ -601,7 +601,7 @@ struct VersionArgs {
 #[derive(Parser)]
 #[command(args_override_self = true)]
 struct LintersArgs {
-    /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
+    /// Read config from this path (default: discover `.golangci.{json,toml,yaml,yml}` / `.guff.yml`).
     #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
@@ -620,7 +620,7 @@ struct LintersArgs {
 #[derive(Parser)]
 #[command(args_override_self = true)]
 struct FormattersArgs {
-    /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
+    /// Read config from this path (default: discover `.golangci.{json,toml,yaml,yml}` / `.guff.yml`).
     #[arg(short = 'c', long, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 
@@ -639,7 +639,7 @@ struct FormattersArgs {
 #[derive(Parser)]
 #[command(args_override_self = true)]
 struct ConfigArgs {
-    /// Read config from this path (default: discover `.golangci.yml` / `.guff.yml`).
+    /// Read config from this path (default: discover `.golangci.{json,toml,yaml,yml}` / `.guff.yml`).
     #[arg(short = 'c', long, global = true, value_parser = config_path_arg())]
     config: Option<PathBuf>,
 

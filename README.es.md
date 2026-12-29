@@ -139,8 +139,10 @@ guff run ./...
 guff lee automáticamente:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```
@@ -340,8 +342,10 @@ guff admite los archivos de configuración existentes de `golangci-lint`.
 Orden de búsqueda:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```

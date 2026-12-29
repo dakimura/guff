@@ -86,7 +86,7 @@ SELECTED=0
 for case_dir in "$CASES_DIR"/*/; do
   name="$(basename "$case_dir")"
   [[ -n "$CASE_FILTER" && "$name" != "$CASE_FILTER" ]] && continue
-  [[ -f "$case_dir/config.yml" ]] || die "$name: missing config.yml"
+  config="$(case_config "$name" "$case_dir")" || exit 1
   [[ -f "$case_dir/sources.txt" ]] || die "$name: missing sources.txt"
   [[ -f "$case_dir/go.mod" ]] || die "$name: missing go.mod"
   # Both tools default these to 50 / 3, and a golden truncated by a default is
@@ -97,8 +97,8 @@ for case_dir in "$CASES_DIR"/*/; do
   # is not about the limits writes 0, and cases/issues-max-* write the value
   # they are measuring.
   for key in max-issues-per-linter max-same-issues; do
-    grep -q "^[[:space:]]*$key:" "$case_dir/config.yml" \
-      || die "$name: config.yml must set issues.$key (0 unless the case is about it)"
+    grep -Eq "(^|[{,])[[:space:]{]*\"?(issues\.)?$key\"?[[:space:]]*[:=]" "$config" \
+      || die "$name: $(basename "$config") must set issues.$key (0 unless the case is about it)"
   done
   SELECTED=$((SELECTED + 1))
 
@@ -138,7 +138,7 @@ for case_dir in "$CASES_DIR"/*/; do
         env "GOLANGCI_LINT_CACHE=$gcl_cache" \
           ${case_env[@]+"${case_env[@]}"} \
           "$GOLANGCI" run \
-          -c "$case_dir/config.yml" \
+          -c "$config" \
           --output.json.path=stdout \
           --path-mode abs \
           --issues-exit-code 0 \
@@ -181,7 +181,7 @@ for case_dir in "$CASES_DIR"/*/; do
       "GUFF_DEBUG_ILL_TYPED=1" \
       ${case_env[@]+"${case_env[@]}"} \
       "$GUFF" run \
-      -c "$case_dir/config.yml" \
+      -c "$config" \
       --out-format json \
       --path-mode abs \
       --issues-exit-code 0 \
