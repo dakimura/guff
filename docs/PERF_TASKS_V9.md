@@ -4906,6 +4906,33 @@ golden case `cgo-dependency-api` に、非公開の宣言だけの依存、別�
 
 **測り方**: Docker Desktop が起動しなかったので、workflow だけを含むコミットを捨てブランチに push し、`on: push` で runner に main と新版を建てさせて比べました。CI の利用者と同じ環境で測れます。
 
+### V9-139 — forbidigo が、全パターンを 1 回の照合で退け、識別子ごとの文字列を確保しない（**完了 / 2026-12-29。teleport の repo config で instructions −2.0%・cycles −2.8%、forbidigo だけの設定で −3.7%・−3.4%**）
+
+V9-135・V9-136 の「次の候補」です。teleport（10 パターン、`analyze-types: true`）の repo config で、forbidigo は CPU の 2.4%（0.72s / 29.7s）でした。下調べでは「パッケージごとに clone した正規表現の DFA の作り直し」を疑っていましたが、`Lazy::init_cache` は forbidigo の中の 1.3% だけでした。実際の内訳は次の 2 つです。
+
+- **照合の回数**。識別子 1 つを、パターンの数だけ別々に照合していました（`search_half` だけで 20%）。ほとんどの識別子はどれにも当たりません。
+- **文字列の確保**。元のソースの文字列、解決後の文字列、パッケージのパスを、当たるかどうかに関係なく識別子ごとに作っていました（`memmove`・`format!`・`free` など）。
+
+**直し方**（`crates/guff-style/src/forbidigo.rs`）:
+
+- パターンが 2 本以上なら `RegexSet` にまとめ、どれにも当たらない文字列を 1 回の照合で退けます。当たったときだけ、これまでどおり 1 本ずつ設定の順に照合します。
+- コンパイル結果は設定の値で引いて、プロセスで 1 つ共有します（depguard の `configured` と同じ）。ただし照合は識別子ごとで桁が違うので、**照合に使う `Regex` はパッケージごとに clone** し、作業領域を取り合わないようにしました。1 本ずつの分は、当たりが出るまで clone しません。
+- 解決後の文字列は使い回しのバッファに書きます。selector の元の文字列は、照合か報告で要るときだけ組み立てます。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に走らせ、各組の 1 回目を捨てた平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| teleport（repo） | 273.07G → 267.73G（−2.0%） | −2.8% | 29.79s → 29.18s | −1.4% |
+| teleport（forbidigo だけ） | 141.31G → 136.03G（−3.7%） | −3.4% | 10.86s → 10.42s | −0.7% |
+| avalanchego（forbidigo だけ、10 パターン、型なし） | 45.46G → 44.71G（−1.6%） | −1.8% | 3.50s → 3.40s | −1.6% |
+
+wall の差は揺れの範囲です。peak RSS は、forbidigo だけの teleport で変わりません（3,029 → 3,028 MiB）。repo config は main 同士でも 3,676〜4,101 MiB と揺れ、差は読み取れません。
+
+**同一性**: corpus で forbidigo に触れる設定を持つ 37 repo を、forbidigo だけ・`uniq-by-line: false`・`max-*: 0` で main と比べ、全部一致。設定は、repo のパターンのまま、広いパターン 6 本を足して型あり、同じく型なし、の 3 通り（111 組、約 166 万件）です。このうち 10 repo は両側とも型検査か読み込みに失敗して forbidigo の指摘が 0 件なので、実際に比べたのは 27 repo です。
+
+**次の候補**（同じ profile）: govet の `inline` が 2.4%（0.71s）。4 分の 1 は、依存を探す import グラフの走査をパッケージごとにやり直す `DepDecls::get`（0.19s）です。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**
