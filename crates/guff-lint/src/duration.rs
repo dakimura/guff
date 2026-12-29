@@ -2,7 +2,20 @@
 
 use std::time::Duration;
 
-use guff_gostd::strconv::quote;
+/// Package `time`'s own `quote`, which writes out the bytes of anything that is
+/// not printable ASCII.
+fn quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for b in s.bytes() {
+        match b {
+            b'"' | b'\\' => out.extend(['\\', char::from(b)]),
+            b' '..=0x7f => out.push(char::from(b)),
+            _ => out.push_str(&format!("\\x{b:02x}")),
+        }
+    }
+    out.push('"');
+    out
+}
 
 /// `time.ParseDuration`. A negative duration comes back as zero: both mean no
 /// timeout (`if c.cfg.Run.Timeout > 0`).
@@ -140,6 +153,7 @@ mod tests {
             (".s", "time: invalid duration \".s\""),
             (" 5m", "time: invalid duration \" 5m\""),
             ("1h 30m", "time: unknown unit \"h \" in duration \"1h 30m\""),
+            ("\u{e9}\n\"", "time: invalid duration \"\\xc3\\xa9\\x0a\\\"\""),
             ("5", "time: missing unit in duration \"5\""),
             ("5x", "time: unknown unit \"x\" in duration \"5x\""),
             ("5M", "time: unknown unit \"M\" in duration \"5M\""),

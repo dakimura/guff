@@ -712,8 +712,8 @@ fn v2_values_are_decoded_weakly() {
     // There is no `preset` key.
     let exclusions = load("linters: {exclusions: {preset: comments, presets: legacy}}");
     assert_eq!(exclusions.exclusions().unwrap().presets, ["legacy"]);
-    // One pattern, not a `[]string` to split.
-    let cfg = load("linters: {settings: {forbidigo: {forbid: '^a{1,2}$'}}}");
+    // One pattern where a list of them belongs. (A bare string is refused.)
+    let cfg = load("linters: {settings: {forbidigo: {forbid: {pattern: '^a{1,2}$'}}}}");
     let settings = guff_lint::LinterSettings::from_yaml(cfg.linter_settings_raw());
     assert_eq!(settings.forbidigo.forbid.len(), 1);
     // A key that is not a string is spelled as one.

@@ -1,0 +1,4 @@
+# `run` binds a flag to this key, so viper keeps the empty map.
+version: "2"
+run:
+  concurrency: {}

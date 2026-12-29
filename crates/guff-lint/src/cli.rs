@@ -14,11 +14,11 @@ use crate::custom::{
 };
 use crate::{
     discover_config_for_args, expand_config_path, formats_from_output_config,
-    guff_version, is_meta_linter, load_config_under_flags, migrate_config_file, parse_go_duration,
+    guff_version, is_meta_linter, load_config, load_config_under_flags, migrate_config_file, parse_go_duration,
     resolve_linters_with_settings, resolve_out_formats, use_color,
     run_and_write_with_teardown, version_banner, ConfigError, ConfigFile, FormattersV2,
     IssueFilter, LinterFlags, LinterSelection, LinterSettings, LintOptions,
-    ColorWhen, FormatFlag, Formats, OutputSpec, RunError, Teardown, DEFAULT_TIMEOUT,
+    ColorWhen, FlagKeys, FormatFlag, Formats, OutputSpec, RunError, Teardown, DEFAULT_TIMEOUT,
     EXIT_FAILURE, EXIT_LOG_FATAL, EXIT_NO_CONFIG_FILE, EXIT_TIMEOUT, NOLINTLINT_NAME,
 };
 use crate::config::ModulePlugin;
@@ -446,6 +446,7 @@ impl RunArgs {
     fn replaced_keys(&self) -> Vec<&'static str> {
         let i = &self.issues;
         [
+            ("run.timeout", self.timeout.is_some()),
             ("run.tests", self.tests.is_some()),
             ("run.concurrency", self.concurrency.is_some()),
             ("run.issues-exit-code", self.issues_exit_code.is_some()),
@@ -849,6 +850,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
         formats: args.output.given(),
         issues: Some(&args.issues),
         replaced: args.replaced_keys(),
+        bound: RUN_FLAG_KEYS,
     })?;
     if verbose {
         match &loaded.config_path {
@@ -1471,6 +1473,50 @@ fn config_flag(config: Option<&PathBuf>) -> Result<Option<PathBuf>, ConfigError>
         .transpose()
 }
 
+/// The keys `run` binds a flag to (`setup*FlagSet` in `commands/flagsets.go`).
+const RUN_FLAG_KEYS: &[&str] = &[
+    "linters.default",
+    "linters.fast-only",
+    "run.concurrency",
+    "run.modules-download-mode",
+    "run.issues-exit-code",
+    "run.timeout",
+    "run.tests",
+    "run.allow-parallel-runners",
+    "run.allow-serial-runners",
+    "output.path-prefix",
+    "output.path-mode",
+    "output.show-stats",
+    "output.formats.text.path",
+    "output.formats.text.print-linter-name",
+    "output.formats.text.print-issued-lines",
+    "output.formats.text.colors",
+    "output.formats.json.path",
+    "output.formats.tab.path",
+    "output.formats.tab.print-linter-name",
+    "output.formats.tab.colors",
+    "output.formats.html.path",
+    "output.formats.checkstyle.path",
+    "output.formats.code-climate.path",
+    "output.formats.junit-xml.path",
+    "output.formats.junit-xml.extended",
+    "output.formats.teamcity.path",
+    "output.formats.sarif.path",
+    "issues.max-issues-per-linter",
+    "issues.max-same-issues",
+    "issues.uniq-by-line",
+    "issues.new",
+    "issues.new-from-rev",
+    "issues.new-from-patch",
+    "issues.new-from-merge-base",
+    "issues.whole-files",
+    "issues.fix",
+];
+
+/// The same for `linters`, and for `formatters` and `fmt`.
+const LINTERS_FLAG_KEYS: &[&str] = &["linters.default", "linters.fast-only"];
+const FORMATTERS_FLAG_KEYS: &[&str] = &["formatters.enable"];
+
 /// What the command line says about the configuration.
 #[derive(Default)]
 struct ConfigFlags<'a> {
@@ -1486,8 +1532,10 @@ struct ConfigFlags<'a> {
     modules_download_mode: Option<&'a str>,
     formats: Vec<FormatFlag>,
     issues: Option<&'a IssuesArgs>,
-    /// The keys other given flags replace, see [`load_config_under_flags`].
+    /// The keys other given flags replace, see [`FlagKeys`].
     replaced: Vec<&'static str>,
+    /// See [`FlagKeys::bound`].
+    bound: &'static [&'static str],
 }
 
 fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
@@ -1502,17 +1550,18 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     };
     let mut file = match &config_path {
         Some(p) => {
-            let mut replaced = flags.replaced.clone();
+            let mut given: Vec<String> = flags.replaced.iter().map(|k| k.to_string()).collect();
             if flags.linters.fast_only.is_some() {
-                replaced.push("linters.fast-only");
+                given.push("linters.fast-only".to_string());
             }
             if flags.linters.default.is_some() {
-                replaced.push("linters.default");
+                given.push("linters.default".to_string());
             }
             if flags.formatters.is_some() {
-                replaced.push("formatters.enable");
+                given.push("formatters.enable".to_string());
             }
-            load_config_under_flags(p, &replaced)?
+            given.extend(flags.formats.iter().map(|(name, key, _)| format!("output.formats.{name}.{key}")));
+            load_config_under_flags(p, &FlagKeys { given, bound: flags.bound })?
         }
         // No config file found: golangci-lint v2 runs with its own defaults,
         // which are those of a config that says only `version: "2"` — no EXC*
@@ -1745,6 +1794,7 @@ fn linters_cmd(args: LintersArgs, color: ColorWhen) -> Result<(), ConfigError> {
         listing: true,
         config: args.config.as_ref(),
         linters: args.linters.given(),
+        bound: LINTERS_FLAG_KEYS,
         ..Default::default()
     })?;
     check_linter_names(&loaded, "linters")?;
@@ -1773,6 +1823,7 @@ fn formatters_cmd(args: FormattersArgs, color: ColorWhen) -> Result<(), ConfigEr
         listing: true,
         config: args.config.as_ref(),
         formatters: formatters.clone(),
+        bound: FORMATTERS_FLAG_KEYS,
         ..Default::default()
     })?;
     check_linter_names(&loaded, "formatters")?;
@@ -1805,7 +1856,7 @@ fn config_cmd(args: ConfigArgs) -> Result<i32, ConfigError> {
         }
     };
     let mut file = match &config_path {
-        Some(path) => load_config_under_flags(path, &[])?,
+        Some(path) => load_config(path)?,
         None => ConfigFile::empty_v2(),
     };
     file.output_formats(&[])?;
@@ -1984,9 +2035,10 @@ fn load_formatters_config(args: &FmtArgs) -> Result<LoadedFmt, ConfigError> {
         }
     };
     let enable = args.formatters.given();
-    let replaced: &[&str] = if enable.is_some() { &["formatters.enable"] } else { &[] };
+    let given = enable.iter().map(|_| "formatters.enable".to_string()).collect();
+    let flags = FlagKeys { given, bound: FORMATTERS_FLAG_KEYS };
     let mut file = match &config_path {
-        Some(p) => load_config_under_flags(p, replaced)?,
+        Some(p) => load_config_under_flags(p, &flags)?,
         None => ConfigFile::empty_v2(),
     };
     if let (ConfigFile::V2(v2), Some(enable)) = (&mut file, &enable) {

@@ -1,0 +1,5 @@
+# Decoding comes before every check on the values.
+version: "2"
+run:
+  go: "9.9"
+  tests: perhaps

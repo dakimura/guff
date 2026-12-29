@@ -1,0 +1,31 @@
+# Every value that does not convert is reported, sorted; the linters need not be
+# enabled, and guff need not know them.
+version: "2"
+linters:
+  default: none
+  enable: [errcheck]
+  settings:
+    lll:
+      line-length: abc
+    errcheck:
+      check-blank: maybe
+    forbidigo:
+      forbid: [5, {pattern: [a]}]
+    gosec:
+      excludes: [[G101], G102]
+    exhaustruct:
+      include: {a: 1}
+    revive:
+      rules:
+        - name: exported
+          disabled: "no"
+    custom:
+      x: 5
+formatters:
+  settings:
+    golines:
+      max-len: "1.5"
+    gofmt:
+      rewrite-rules: a
+issues:
+  max-same-issues: []

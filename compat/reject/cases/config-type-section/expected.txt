@@ -1,0 +1,5 @@
+can't load config: can't unmarshal config by viper (flags, file): 3 error(s) decoding:
+
+* 'issues' expected a map, got 'int'
+* 'linters' expected a map, got 'slice'
+* 'severity.rules[0]' expected a map, got 'string'

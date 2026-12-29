@@ -24,7 +24,9 @@ import sys
 from pathlib import Path
 
 # `Error: can't load config: …` — the config loader's own failure path.
-_GCL_ERROR = re.compile(r"^Error:\s*(?P<reason>.+?)\s*$", re.MULTILINE)
+# A config that does not decode has one `* …` line per value, after a blank one.
+_DECODING = r"[^\n]* error\(s\) decoding:\n(?:\n\*[^\n]*)+"
+_GCL_ERROR = re.compile(rf"^Error:\s*(?P<reason>{_DECODING}|.+?)\s*$", re.MULTILINE)
 # `level=error msg="[linters_context] gocritic: invalid settings: …"` — a
 # logger.Fatalf from a linter's context setter. The bracketed tag is the log
 # component, not part of what went wrong; neither is the `Running error: ` in
@@ -32,7 +34,7 @@ _GCL_ERROR = re.compile(r"^Error:\s*(?P<reason>.+?)\s*$", re.MULTILINE)
 _GCL_LOG = re.compile(
     r'^level=error\s+msg="(?:\[[^\]]+\]\s*|Running error:\s*)?(?P<reason>.*)"\s*$', re.MULTILINE
 )
-_GUFF_ERROR = re.compile(r"^guff:\s*(?P<reason>.+?)\s*$", re.MULTILINE)
+_GUFF_ERROR = re.compile(rf"^guff:\s*(?P<reason>{_DECODING}|.+?)\s*$", re.MULTILINE)
 
 
 def _unescape(text: str) -> str:

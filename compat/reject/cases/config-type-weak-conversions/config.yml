@@ -1,0 +1,16 @@
+# What converts, and what upstream never looks at.
+version: "2"
+run:
+  tests: "true"
+  concurrency: 2.9
+  build-tags: a,b
+linters:
+  default: none
+  enable: errcheck
+  settings:
+    unknown: [1]
+    lll: {line-length: "0x78", tab-width: true}
+    dupl: {threshold: {}}
+    errcheck: ~
+    gosec: {config: {G101: [5]}}
+    revive: {rules: {name: exported, arguments: 5}}

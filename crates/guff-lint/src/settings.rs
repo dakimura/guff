@@ -2301,9 +2301,19 @@ pub struct GosecSettings {
 /// (`G104.fmt: [F]` beside `G104.fmt.x: [G]`), and keys that differ only in
 /// case when none of them is lower-case. Here the parent and the last one win.
 pub(crate) fn viper_settings(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
+    viper_settings_with_flags(map, &[])
+}
+
+/// [`viper_settings`] of a viper with a flag bound to each key of `bound`. Such
+/// a key is always looked up, so a `{}` under it does not disappear, and a
+/// mapping under it is one value.
+pub(crate) fn viper_settings_with_flags(
+    map: &serde_yaml::Mapping,
+    bound: &[&str],
+) -> serde_yaml::Mapping {
     let source = viper_lower_keys(map);
-    let mut keys = std::collections::BTreeSet::new();
-    viper_leaf_keys(&source, "", &mut keys);
+    let mut keys: std::collections::BTreeSet<String> = bound.iter().map(|k| k.to_string()).collect();
+    viper_leaf_keys(&source, "", bound, &mut keys);
     let mut out = serde_yaml::Mapping::new();
     for key in &keys {
         let path: Vec<&str> = key.split('.').collect();
@@ -2340,10 +2350,12 @@ fn viper_lower_keys(map: &serde_yaml::Mapping) -> serde_yaml::Mapping {
     out
 }
 
-/// `flattenAndMergeMap`: the dotted path of everything that is not a mapping.
+/// `flattenAndMergeMap`: the dotted path of everything that is not a mapping,
+/// except below a key of `bound`.
 fn viper_leaf_keys(
     map: &serde_yaml::Mapping,
     prefix: &str,
+    bound: &[&str],
     out: &mut std::collections::BTreeSet<String>,
 ) {
     for (key, value) in map {
@@ -2352,7 +2364,8 @@ fn viper_leaf_keys(
         };
         let full = format!("{prefix}{key}");
         match value {
-            serde_yaml::Value::Mapping(m) => viper_leaf_keys(m, &format!("{full}."), out),
+            serde_yaml::Value::Mapping(_) if bound.contains(&full.as_str()) => {}
+            serde_yaml::Value::Mapping(m) => viper_leaf_keys(m, &format!("{full}."), bound, out),
             _ => {
                 out.insert(full);
             }
