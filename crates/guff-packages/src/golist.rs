@@ -1358,7 +1358,7 @@ fn adhoc_error_entry(err: &GoListError) -> Option<String> {
 /// ([`ListedFiles`]).
 const GOLIST_CACHE_VERSION: &str = "golist-v4";
 
-fn golist_cache_enabled(cfg: &Config) -> bool {
+pub(crate) fn golist_cache_enabled(cfg: &Config) -> bool {
     if cfg.disable_cache {
         return false;
     }
@@ -1372,7 +1372,7 @@ fn golist_cache_enabled(cfg: &Config) -> bool {
     true
 }
 
-fn guff_cache_dir() -> Option<PathBuf> {
+pub(crate) fn guff_cache_dir() -> Option<PathBuf> {
     for key in ["GUFF_CACHE", "GOLANGCI_LINT_CACHE"] {
         if let Ok(v) = std::env::var(key) {
             if v.is_empty() || v == "off" {

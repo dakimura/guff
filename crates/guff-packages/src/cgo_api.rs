@@ -28,7 +28,10 @@ use guff::walk::{self, NodeRef};
 use rayon::prelude::*;
 
 use crate::config::Config;
+use crate::golist::{golist_cache_enabled, guff_cache_dir};
+use crate::immutable::{released_goroot, ReleasedGoroot};
 use crate::package::Package;
+use crate::seed_cache::immutable_seed_hash;
 use crate::typecheck::{in_local_module, package_module_key};
 
 /// Drop from `want` (import paths) the packages of `packages` whose own sources
@@ -50,6 +53,7 @@ pub(crate) fn drop_unneeded(cfg: &Config, want: &mut Vec<String>, roots: &[Strin
         .filter(|p| root_paths.contains(p.pkg_path.as_str()))
         .map(|p| package_module_key(p))
         .collect();
+    let answers = Answers::open(cfg, packages);
     want.retain(|path| {
         if root_paths.contains(path.as_str()) {
             return true;
@@ -60,13 +64,57 @@ pub(crate) fn drop_unneeded(cfg: &Config, want: &mut Vec<String>, roots: &[Strin
         in_local_module(pkg)
             || root_modules.contains(&package_module_key(pkg))
             || pkg.cgo_files.is_empty()
-            || !api_is_free_of_c(pkg)
+            || !answers.api_is_free_of_c(pkg)
     });
 }
 
+/// The answers for packages whose files never change (the standard library, the
+/// module cache), kept on disk: `net` alone is 90 files to parse, which a run
+/// that finds everything else in the cache would notice.
+struct Answers {
+    dir: Option<PathBuf>,
+    goroot: Option<ReleasedGoroot>,
+}
+
+impl Answers {
+    /// Raise it when [`api_is_free_of_c`] changes.
+    const VERSION: &str = "v1";
+
+    fn open(cfg: &Config, packages: &[Arc<Package>]) -> Self {
+        let dir = golist_cache_enabled(cfg).then(guff_cache_dir).flatten();
+        let goroot = dir.as_ref().and_then(|_| released_goroot(packages.iter().map(|p| p.as_ref())));
+        Self { dir: dir.map(|d| d.join("cgo_api").join(Self::VERSION)), goroot }
+    }
+
+    fn api_is_free_of_c(&self, pkg: &Package) -> bool {
+        let file = self.dir.as_ref().and_then(|dir| {
+            // The key has the paths of all files; which of them import "C" is in
+            // their bytes.
+            Some(dir.join(immutable_seed_hash(pkg, &pkg.go_files, self.goroot.as_ref())?))
+        });
+        match file.as_ref().and_then(|f| std::fs::read(f).ok()).as_deref() {
+            Some(b"free") => return true,
+            Some(b"cgo") => return false,
+            _ => {}
+        }
+        // A file that cannot be read now may be there the next time.
+        let Some(free) = api_is_free_of_c(pkg) else {
+            return false;
+        };
+        if let Some(file) = file {
+            let _ = file.parent().map(std::fs::create_dir_all);
+            let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+            if std::fs::write(&tmp, if free { "free" } else { "cgo" }).is_ok() {
+                let _ = std::fs::rename(&tmp, &file);
+            }
+        }
+        free
+    }
+}
+
 /// Whether nothing an importer of `pkg` can get to depends on cgo. False when a
-/// file cannot be read or parsed.
-fn api_is_free_of_c(pkg: &Package) -> bool {
+/// file does not parse, `None` when one cannot be read.
+fn api_is_free_of_c(pkg: &Package) -> Option<bool> {
     // `go_files` holds the cgo files as well. The files that can mention what
     // cgo declares come first: mostly they do so in function bodies alone, and
     // then the others need not be read.
@@ -78,32 +126,35 @@ fn api_is_free_of_c(pkg: &Package) -> bool {
             // A file that does not import "C" can only name what cgo declares.
             let may_depend = imports_c || memchr::memmem::find(src, GENERATED.as_bytes()).is_some();
             may_depend.then(|| declarations(src))
-        });
+        })?;
         match found {
-            Some(Some(Some(found))) => decls.extend(found),
-            Some(None) => rest.push(path),
-            Some(Some(None)) | None => return false,
+            Some(Some(found)) => decls.extend(found),
+            Some(None) => return Some(false),
+            None => rest.push(path),
         }
     }
     if !decls.iter().any(|d| d.mentions.iter().any(|n| is_cgo_name(n))) {
-        return true;
+        return Some(true);
     }
     if decls.iter().any(|d| d.exported && d.mentions.contains("C")) {
-        return false;
+        return Some(false);
     }
     // gochecksumtype looks for the variants of a sum type among all the types of
     // its package, and a type made of an unknown one passes for a variant.
-    let has_sum_type = |path: &Path| with_source(path, |src| memchr::memmem::find(src, SUM_TYPE).is_some());
-    if pkg.go_files.iter().any(|path| has_sum_type(path) != Some(false)) {
-        return false;
+    for path in &pkg.go_files {
+        if with_source(path, |src| memchr::memmem::find(src, SUM_TYPE).is_some())? {
+            return Some(false);
+        }
     }
-    let others: Option<Vec<Vec<Declaration>>> =
-        rest.par_iter().map(|path| with_source(path, declarations).flatten()).collect();
-    let Some(others) = others else {
-        return false;
-    };
-    decls.extend(others.into_iter().flatten());
-    exported_are_free_of_c(&decls)
+    let others: Option<Vec<Option<Vec<Declaration>>>> =
+        rest.par_iter().map(|path| with_source(path, declarations)).collect();
+    for found in others? {
+        let Some(found) = found else {
+            return Some(false);
+        };
+        decls.extend(found);
+    }
+    Some(exported_are_free_of_c(&decls))
 }
 
 /// Run `f` on the bytes of the file at `path`. The listing usually holds them;
@@ -288,7 +339,7 @@ mod tests {
             ..Package::default()
         });
         let _ = std::fs::remove_dir_all(&dir);
-        free
+        free.unwrap()
     }
 
     #[test]
@@ -335,11 +386,8 @@ mod tests {
         assert!(!free("func F( {"));
         assert!(!free_with("type t = C.int", "func f( {"));
         let gone = PathBuf::from("/nonexistent/x.go");
-        assert!(!api_is_free_of_c(&Package {
-            go_files: vec![gone.clone()],
-            cgo_files: vec![gone],
-            ..Package::default()
-        }));
+        let pkg = Package { go_files: vec![gone.clone()], cgo_files: vec![gone], ..Package::default() };
+        assert_eq!(api_is_free_of_c(&pkg), None);
     }
 
     #[test]
@@ -405,6 +453,45 @@ mod tests {
         }
     }
 
+    /// An answer is kept for a package of the standard library and not for one
+    /// the user can edit, and is read back instead of the files.
+    #[test]
+    fn answers_are_kept_for_packages_that_never_change() {
+        let root = std::env::temp_dir().join(format!("guff-cgo-answers-{}", std::process::id()));
+        let goroot = Some(ReleasedGoroot { src: root.join("go/src"), identity: "go1.27".into() });
+        let answers = Answers { dir: Some(root.join("cache")), goroot };
+        let pkg = |dir: PathBuf, src: &str| {
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("x.go");
+            std::fs::write(&file, format!("package p\n\nimport \"C\"\n\n{src}\n")).unwrap();
+            Package {
+                dir,
+                go_files: vec![file.clone()],
+                cgo_files: vec![file],
+                ..Package::default()
+            }
+        };
+        let kept = || std::fs::read_dir(root.join("cache")).map_or(0, |d| d.count());
+        let free = pkg(root.join("go/src/net"), "type t C.int");
+        let cgo = pkg(root.join("go/src/plugin"), "type T C.int");
+        for _ in 0..2 {
+            assert!(answers.api_is_free_of_c(&free));
+            assert!(!answers.api_is_free_of_c(&cgo));
+            // The second time without the files.
+            let _ = std::fs::remove_file(&free.go_files[0]);
+        }
+        assert_eq!(kept(), 2);
+        // A file that cannot be read is asked about, and that is not kept.
+        std::fs::remove_file(&cgo.go_files[0]).unwrap();
+        std::fs::remove_dir_all(root.join("cache")).unwrap();
+        assert!(!answers.api_is_free_of_c(&cgo));
+        assert_eq!(kept(), 0);
+        let editable = pkg(root.join("vendor/dep"), "type t C.int");
+        assert!(answers.api_is_free_of_c(&editable));
+        assert_eq!(kept(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// Linux's `net` and `os/user`, from the toolchain's own sources.
     #[test]
     #[ignore = "needs a Go toolchain"]
@@ -428,7 +515,8 @@ mod tests {
             let go_files = p.go_files.iter().map(|f| p.dir.join(f)).chain(cgo_files.clone()).collect();
             assert!(!cgo_files.is_empty(), "{}", p.dir.display());
             let t = std::time::Instant::now();
-            assert!(api_is_free_of_c(&Package { go_files, cgo_files, ..Package::default() }), "{}", p.dir.display());
+            let free = api_is_free_of_c(&Package { go_files, cgo_files, ..Package::default() });
+            assert_eq!(free, Some(true), "{}", p.dir.display());
             eprintln!("{}: {:?}", p.dir.display(), t.elapsed());
             seen += 1;
         }
