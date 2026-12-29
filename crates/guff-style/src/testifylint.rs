@@ -3966,7 +3966,11 @@ impl<'a> RequireError<'a> {
         }
         mark_calls_in_no_error_sequence(&calls_by_block, &mut calls);
 
-        for (fkey, idxs) in &calls_by_func {
+        // Upstream ranges over the map; here the functions come in the order
+        // their first call was met.
+        let mut funcs: Vec<_> = calls_by_func.iter().collect();
+        funcs.sort_unstable_by_key(|(_, idxs)| idxs.first().copied());
+        for (fkey, idxs) in funcs {
             let meta = func_meta.get(fkey).copied().unwrap_or(FuncMeta {
                 is_test_cleanup: false,
                 is_goroutine: false,

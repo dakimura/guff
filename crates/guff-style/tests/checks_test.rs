@@ -13626,3 +13626,128 @@ fn gocritic_bodyless_functions_match_golden() {
     let total = assert_gocritic_matches_golden("gocritic-bodyless", "bodyless.go", &checks);
     assert_eq!(total, 24, "golden keys");
 }
+
+/// What `analyzer` reports on one fixture as `(line, message)`, in the order it
+/// reports it. Only messages containing `needle` are kept.
+fn reported_in_order(
+    analyzer: &'static guff_analysis::Analyzer,
+    dir: &str,
+    file: &str,
+    settings: SettingsBag,
+    needle: &str,
+) -> Vec<(i64, String)> {
+    let pkg = support::typecheck_fixture(dir, "example.com/order", file);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let options = RunnerOptions { settings: Arc::new(settings), ..RunnerOptions::default() };
+    support::run_analyzer_diagnostics_with_settings(analyzer, &pkg, &options)
+        .into_iter()
+        .filter(|d| d.message.contains(needle))
+        .map(|d| (fset.position(guff::position::Pos(d.pos as i64)).line, d.message))
+        .collect()
+}
+
+/// `uniq-by-line` and `max-same-issues` keep the findings reported first, so a
+/// check that reports by ranging over a hash map keeps different ones on every
+/// run. Upstream does range over a map in all of these; guff's order has to be
+/// the same each time. With eight findings a random order passes once in 40,320
+/// runs (G123 has five).
+///
+/// The part of the order upstream does fix is in the golden cases
+/// `varnamelen-order` and `tagliatelle-order`.
+#[test]
+fn findings_come_in_source_order() {
+    use guff_style::IfaceOptions;
+
+    let none = SettingsBag::new;
+    let iface_check = |name: &str| {
+        let mut bag = SettingsBag::new();
+        bag.insert(
+            "iface",
+            IfaceOptions {
+                enable: vec![name.into()],
+                unused_exclude: String::new(),
+                unusedmethod_exclude: String::new(),
+            },
+        );
+        bag
+    };
+    let cases = [
+        (gosec(), "gosec", "g602_unfold.go", none(), "G602:", 9),
+        (gosec(), "gosec", "g118.go", none(), "G118:", 8),
+        (gosec(), "gosec", "g123.go", none(), "G123:", 5),
+        (varnamelen(), "varnamelen", "order.go", none(), "variable name", 8),
+        (testifylint(), "testifylint", "order.go", none(), "require-error", 8),
+        (modernize(), "modernize", "atomictypes_order.go", none(), "may be simplified", 8),
+        (zerologlint(), "zerologlint", "order.go", none(), "", 8),
+        (clickhouselint(), "clickhouselint", "order.go", none(), "chrowserrcheck", 8),
+        (clickhouselint(), "clickhouselint", "order.go", none(), "chbatch", 8),
+        (iface(), "iface", "order.go", iface_check("identical"), "identical", 8),
+        (iface(), "iface", "order.go", iface_check("unused"), "unused", 8),
+        (iface(), "iface", "order.go", iface_check("unusedmethod"), "unusedmethod", 8),
+        (exhaustruct_v5(), "exhaustruct/v5", "order.go", none(), "conflicting directive", 8),
+    ];
+    let mut unordered = Vec::new();
+    for (analyzer, dir, file, settings, needle, count) in cases {
+        let got = reported_in_order(analyzer, dir, file, settings, needle);
+        assert_eq!(got.len(), count, "{dir}/{file} {needle}: {got:?}");
+        let lines: Vec<i64> = got.iter().map(|(line, _)| *line).collect();
+        if !lines.is_sorted() {
+            unordered.push(format!("{dir}/{file} {needle}: {lines:?}"));
+        }
+    }
+    assert!(unordered.is_empty(), "{unordered:#?}");
+}
+
+/// gocritic sorts its findings by line, so only those of one line can come in a
+/// random order.
+#[test]
+fn gocritic_dup_import_orders_the_findings_of_one_line() {
+    use guff_style::GocriticOptions;
+
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "gocritic",
+        GocriticOptions {
+            enabled_checks: vec!["dupImport".into()],
+            ..GocriticOptions::default()
+        },
+    );
+    let options = RunnerOptions { settings: Arc::new(bag), ..RunnerOptions::default() };
+    let pkg = support::typecheck_fixture("gocritic", "example.com/order", "dup_import_line.go");
+    let got: Vec<u32> = support::run_analyzer_diagnostics_with_settings(gocritic(), &pkg, &options)
+        .into_iter()
+        .filter(|d| d.message.contains("package is imported"))
+        .map(|d| d.pos)
+        .collect();
+    assert_eq!(got.len(), 10, "{got:?}");
+    assert!(got.is_sorted(), "{got:?}");
+}
+
+/// Upstream looks for one name after the other, so two findings of one name are
+/// never separated. The names come from a map there; sorted here.
+#[test]
+fn bidichk_goes_through_the_names_in_a_fixed_order() {
+    let got = reported_in_order(bidichk(), "bidichk", "order.go", SettingsBag::new(), "");
+    assert_eq!(got.len(), 9, "{got:?}");
+    assert!(got.is_sorted_by_key(|(_, message)| message.clone()), "{got:?}");
+}
+
+/// All on one tag: `extended-rules` first, then `rules`, each by key.
+#[test]
+fn tagliatelle_takes_extended_rules_first_and_keys_in_order() {
+    use guff_style::TagliatelleOptions;
+
+    let rules = |keys: &[&str]| keys.iter().map(|k| (k.to_string(), "snake".to_string())).collect();
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "tagliatelle",
+        TagliatelleOptions {
+            rules: rules(&["k0", "k1", "k2", "k3"]),
+            extended_rules: rules(&["k4", "k5", "k6", "k7"]),
+            ..TagliatelleOptions::default()
+        },
+    );
+    let got = reported_in_order(tagliatelle(), "tagliatelle", "order.go", bag, "");
+    let keys: Vec<&str> = got.iter().map(|(_, m)| m.split('(').next().unwrap()).collect();
+    assert_eq!(keys, ["k4", "k5", "k6", "k7", "k0", "k1", "k2", "k3"], "{got:?}");
+}

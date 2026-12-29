@@ -41946,3 +41946,22 @@ go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・
 **測定**: golden `revive-naming-shapes` の 67 件が 2.16.0 と全部一致（直す前の版は、ASCII 以外の名前がある package で 0 件）。golden `revive-exported-unicode` の 15 件も一致。乱数で作った 3,000 個の名前（`//export` 付きを含む）は 1,148 件が全部一致。corpus 127 repo で命名の 3 ルールだけを動かし、変わったのは 5 件（ollama −3、datadog-agent −1／+1）。どちらも該当 package を 2.16.0 に渡して一致を確かめた。
 
 テスト: golden `revive-naming-shapes`・`revive-exported-unicode`、`revive_var_naming_leaves_cgo_exports_alone`、`letters_outside_ascii_have_case`・`equal_fold_is_simple_folding`。
+
+### 2026-12-30 — 同じコードなら、毎回同じ指摘を残す（報告順がハッシュの順だった 14 linter）
+
+`uniq-by-line` は 1 行のうち、`max-same-issues` は同じ文言のうち、**先に報告されたもの**を残す。guff には `HashMap`・`HashSet` を走査しながら報告する check があり、残る指摘が実行ごとに変わっていた。全 linter を有効にした既定の上限では、測った 12 repo が全部、4 回とも違う出力だった。件数の上限と `uniq-by-line` を外すと集合は毎回同じなので、corpus の比較（集合で比べる）にも golden（`uniq-by-line: false`）にも出なかった。
+
+**直したもの**: `varnamelen`、`testifylint`（`require-error`）、`modernize`（`atomictypes`）、`gosec`（G118・G123・G602）、`tagliatelle`、`iface`（`identical`・`unused`・`unusedmethod`）、`zerologlint`、`bidichk`、`clickhouselint`、`exhaustruct_v5`（重なった directive）、`contextcheck`、`staticcheck`（ST1019・SA5008）、`gocritic`（`dupImport`、同じ行に並んだときだけ）。上流もほとんどが map の走査で、実行ごとに変わる。guff は、上流が取りうる順序の 1 つに固定した。多くはソースの位置順。`bidichk` は文字の名前順、`contextcheck` は代入を全部出してから phi、SA5008 はオプションの名前順。
+
+**上流の順が決まっていた 3 つ**は、揺れではなく互換の差だった:
+- `unused` は `FxHashSet` の順（毎回同じだが任意）で出していた。上流は、対象に最初に出会った順（宣言か、それより前の参照）。`var a, b T` は `a`・`T`・`b`、関数の中の宣言はスコープごとに名前順（`scope.Names()`）、フィールドもほかと混ざる。`first_met` が同じ順に歩く。指摘が 2 件以上あるときだけ動く。
+- `varnamelen` は変数と定数 → 引数 → 名前付き戻り値 → 型引数の順に終える。`fn := func(q int) {` で残るのは `fn`。
+- `tagliatelle` は `extended-rules` を `rules` より先に見る。
+
+**ついでに見つかった差**: `varnamelen` の `check-receiver: true` で、レシーバの文言は上流では `parameter name 'z' …`。guff は `method receiver name 'z' …` と出していた。この設定を使う golden が無かった。
+
+**測定**: 直した版は、全 linter を有効にした既定の設定で 31 repo が 3 回とも同じ（ほかに型エラーで typecheck しか出ない 5 repo も回したが、順序の証拠にはならない）。gosec だけの設定でも、揺れていた k9s・loki・minio が 10 回とも同じ。上限を外した集合は 12 repo で main と同じ。`unused` だけの既定の設定を 16 repo で 2.16.0 と比べると、gitea（50 件）の食い違いが 62 行から 0 行になり、ほかは前から一致。
+
+テスト: golden `varnamelen-order`・`tagliatelle-order`・`unused-order`（どれも `uniq-by-line` は既定のまま）・`unused-order-limits`（`max-same-issues: 3`）。2.16.0 は 6〜10 回とも同じ結果。上流も揺れる check は golden にできないので、単体テスト `findings_come_in_source_order` ほか 5 本が順序を見る。`src` だけ main に戻すと、見ている check は全部落ちる。
+
+**新しい check を書くとき**: ハッシュの map や set を走査しながら `report` しない。上流が map を走査していても、並べ替えてから報告する。

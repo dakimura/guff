@@ -955,3 +955,15 @@ fn contextcheck_keys_a_closure_by_its_parent() {
         "{messages:?}"
     );
 }
+
+/// The stores of a replaced context sit in a set, upstream too. Golangci's
+/// limits keep what is reported first, so guff's order has to be the same on
+/// every run.
+#[test]
+fn contextcheck_reports_replaced_contexts_in_source_order() {
+    let dir = support::testdata("contextcheck");
+    let pkg = support::typecheck_pkg("example.com/contextcheck/order", &dir.join("order.go"));
+    let got = support::run_analyzer_diagnostics(contextcheck(), &pkg);
+    assert_eq!(got.len(), 8, "{got:?}");
+    assert!(got.is_sorted_by_key(|d| d.pos), "{got:?}");
+}

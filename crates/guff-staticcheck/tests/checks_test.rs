@@ -5668,3 +5668,22 @@ fn recalled_bindings_compare_whole_expressions() {
     assert_eq!(count("deletes.go", s1033::analyzer()), 20);
     assert_eq!(count("guards.go", s1036::analyzer()), 27);
 }
+
+/// Both range over a Go map upstream. Golangci's limits keep what is reported
+/// first, so guff's order has to be the same on every run.
+#[test]
+fn findings_from_a_map_come_in_a_fixed_order() {
+    let pkg = typecheck_rule("st1019_order", "order.go");
+    let got = support::run_analyzer_diagnostics(st1019::analyzer(), &pkg);
+    assert_eq!(got.len(), 8, "{got:?}");
+    assert!(got.is_sorted_by_key(|d| d.pos), "{got:?}");
+
+    // One tag, one position: the options come by name.
+    let pkg = typecheck_rule("sa5008", "xml_order.go");
+    let got: Vec<String> = support::run_analyzer_diagnostics(sa5008::analyzer(), &pkg)
+        .into_iter()
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(got.len(), 7, "{got:?}");
+    assert!(got.is_sorted(), "{got:?}");
+}

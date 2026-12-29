@@ -15,11 +15,9 @@ mod method_sets;
 mod unify;
 
 // FxHash rather than SipHash: `run` builds and probes these maps for every
-// object and identifier of the package (PERF_TASKS_V9 V9-16). The findings
-// are pushed in `candidates` / `field_candidates` iteration order, which under
-// std's RandomState was different on every run; FxHash makes that order fixed
-// (still arbitrary — which of several same-text findings survive
-// `max-same-issues` was, and is, not upstream's choice).
+// object and identifier of the package (PERF_TASKS_V9 V9-16). Findings are
+// collected in their iteration order, which is arbitrary, and put in upstream's
+// before they are reported: see `first_met`.
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::OnceLock;
 
@@ -28,7 +26,10 @@ use guff::token::Token;
 use guff_analysis::code::is_generated_at;
 use guff_analysis::passes::facts::generated;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
-use guff_types::arena::{ObjectArena, ObjectData, ObjectId, TypeArena, TypeData, TypeId};
+use guff_types::api::Info;
+use guff_types::arena::{
+    ObjectArena, ObjectData, ObjectId, ScopeArena, TypeArena, TypeData, TypeId,
+};
 use guff_types::named::named_obj;
 use guff_types::unalias_readonly;
 
@@ -116,6 +117,118 @@ fn origin_of(objects: &ObjectArena, obj: ObjectId) -> ObjectId {
         ObjectData::Func(_) => guff_types::object::func::func_origin(objects, obj),
         ObjectData::Var(_) => guff_types::object::var::var_origin(objects, obj),
         _ => obj,
+    }
+}
+
+/// When the walk of upstream's `graph.entry` first meets each of `wanted`.
+///
+/// `SerializedGraph.Results` lists the unused objects in the order their nodes
+/// were created: at the declaration, or at a use written before it. The order
+/// decides which finding of a line `uniq-by-line` keeps, and which three of a
+/// text `max-same-issues` does.
+fn first_met(
+    files: &[guff::ast::File],
+    info: &Info,
+    objects: &ObjectArena,
+    scopes: &ScopeArena,
+    wanted: HashSet<ObjectId>,
+) -> HashMap<ObjectId, usize> {
+    let mut met = FirstMet { info, objects, scopes, wanted, order: HashMap::default() };
+    for file in files {
+        for decl in &file.decls {
+            met.visit(guff::walk::decl_ref(decl));
+        }
+    }
+    met.order
+}
+
+struct FirstMet<'a> {
+    info: &'a Info,
+    objects: &'a ObjectArena,
+    scopes: &'a ScopeArena,
+    wanted: HashSet<ObjectId>,
+    order: HashMap<ObjectId, usize>,
+}
+
+impl FirstMet<'_> {
+    fn object(&mut self, obj: ObjectId) {
+        let obj = origin_of(self.objects, obj);
+        if self.wanted.contains(&obj) {
+            let next = self.order.len();
+            self.order.entry(obj).or_insert(next);
+        }
+    }
+
+    /// An embedded field is defined and its type used by one identifier, the
+    /// field first (`embeddedField`).
+    fn ident(&mut self, id: &Ident) {
+        if let Some(&Some(obj)) = self.info.defs.get(&id.id) {
+            self.object(obj);
+        }
+        if let Some(&obj) = self.info.uses.get(&id.id) {
+            self.object(obj);
+        }
+    }
+
+    /// `seeScope`: everything declared directly in a scope, by name, before
+    /// anything written in it.
+    fn scope(&mut self, node: u32) {
+        let Some(&scope) = self.info.scopes.get(&node) else {
+            return;
+        };
+        let scope = self.scopes.get(scope);
+        for name in scope.names() {
+            if let Some(obj) = scope.lookup_local(&name) {
+                self.object(obj);
+            }
+        }
+    }
+
+    fn visit(&mut self, root: guff::walk::NodeRef<'_>) {
+        use guff::walk::{expr_ref, NodeRef};
+        guff::walk::preorder_prune(root, |n| {
+            match n {
+                NodeRef::Ident(id) => self.ident(id),
+                // The function before its receiver.
+                NodeRef::FuncDecl(fd) => self.ident(&fd.name),
+                // Each name is followed by what it is declared with:
+                // `var a, b T` meets `a`, `T`, `b`. A type or a single value
+                // the names share has been met once the second one comes.
+                NodeRef::ValueSpec(vs) => {
+                    for (i, name) in vs.names.iter().enumerate() {
+                        self.ident(name);
+                        if let (0, Some(ty)) = (i, &vs.ty) {
+                            self.visit(expr_ref(ty));
+                        }
+                        if let Some(value) = vs.values.get(i) {
+                            self.visit(expr_ref(value));
+                        }
+                    }
+                    return false;
+                }
+                NodeRef::Field(field) if field.names.len() > 1 => {
+                    self.ident(&field.names[0]);
+                    if let Some(ty) = &field.ty {
+                        self.visit(expr_ref(ty));
+                    }
+                    for name in &field.names[1..] {
+                        self.ident(name);
+                    }
+                    return false;
+                }
+                NodeRef::FuncType(n) => self.scope(n.id),
+                NodeRef::BlockStmt(n) => self.scope(n.id),
+                NodeRef::IfStmt(n) => self.scope(n.id),
+                NodeRef::ForStmt(n) => self.scope(n.id),
+                NodeRef::RangeStmt(n) => self.scope(n.id),
+                NodeRef::SwitchStmt(n) => self.scope(n.id),
+                NodeRef::TypeSwitchStmt(n) => self.scope(n.id),
+                NodeRef::CaseClause(n) => self.scope(n.id),
+                NodeRef::CommClause(n) => self.scope(n.id),
+                _ => {}
+            }
+            true
+        });
     }
 }
 
@@ -1595,7 +1708,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // `normalize.py` stripped off upstream's side to match — one of the six
         // rows COMPAT-HARDENING §5 carried as "unexamined".
         let kind = object_kind(&artifacts.objects, &artifacts.types, obj);
-        pending.push((pos, format!("{kind} {display} is unused")));
+        pending.push((obj, pos, format!("{kind} {display} is unused")));
     }
 
     // honnef reports a field only when its owner type is used. When the type
@@ -1617,10 +1730,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if ignores.covers(&fset, pos) {
             continue;
         }
-        pending.push((pos, format!("field {} is unused", obj.name(&artifacts.objects))));
+        pending.push((obj, pos, format!("field {} is unused", obj.name(&artifacts.objects))));
     }
 
-    for (pos, message) in pending {
+    if pending.len() > 1 {
+        let wanted: HashSet<ObjectId> = pending.iter().map(|(obj, ..)| *obj).collect();
+        let met = first_met(pass.files(), info, &artifacts.objects, &artifacts.scopes, wanted);
+        pending.sort_by_key(|(obj, pos, _)| (met.get(obj).copied().unwrap_or(usize::MAX), *pos));
+    }
+    for (_, pos, message) in pending {
         pass.reportf(pos, message);
     }
     Ok(None)

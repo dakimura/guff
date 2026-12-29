@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unused-order-limits
+# Produced by running golangci-lint on compat/golden/cases/unused-order-limits/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a_first.go:5:2:unused::field mu is unused
+order.go:6:2:unused::field mu is unused
+order.go:10:2:unused::field mu is unused
+order.go:35:8:unused::const limit is unused
+order.go:39:8:unused::const limit is unused
+order.go:43:8:unused::const limit is unused

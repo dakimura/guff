@@ -289,6 +289,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             }
         }
     }
+    // A set upstream too, reported in its random order; by position here.
+    reports.sort_unstable();
     for pos in reports {
         pass.report(Diagnostic {
             pos,

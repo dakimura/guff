@@ -14,7 +14,9 @@ use crate::structtag;
 
 fn check_xml_tag(_pass: &Pass<'_>, field: &Field, tag: &str, pending: &mut Vec<(u32, String)>) {
     let parts: Vec<&str> = tag.split(',').collect();
-    let mut counts = std::collections::HashMap::new();
+    // Every finding here is on one line and `uniq-by-line` keeps the first, so
+    // the order is fixed. Upstream's is that of a Go map.
+    let mut counts = std::collections::BTreeMap::new();
     for part in parts.iter().skip(1) {
         match *part {
             "attr" | "chardata" | "cdata" | "innerxml" | "comment" | "omitempty" | "any" | "" => {

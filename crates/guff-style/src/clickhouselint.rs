@@ -173,6 +173,9 @@ fn check_rows_err(pass: &Pass<'_>, body: &BlockStmt, pending: &mut Vec<(u32, Str
         true
     });
 
+    // Maps upstream, reported in their random order; in source order here.
+    let mut usages: Vec<_> = usages.into_iter().collect();
+    usages.sort_unstable_by(|(a, x), (b, y)| (x.next_pos, a).cmp(&(y.next_pos, b)));
     for (var_name, s) in usages {
         s.report(&var_name, pending);
     }
@@ -229,6 +232,8 @@ fn check_batch_close(pass: &Pass<'_>, body: &BlockStmt, pending: &mut Vec<(u32, 
         true
     });
 
+    let mut usages: Vec<_> = usages.into_iter().collect();
+    usages.sort_unstable_by(|(a, x), (b, y)| (x.assign_pos, a).cmp(&(y.assign_pos, b)));
     for (var_name, u) in usages {
         u.report(&var_name, pending);
     }

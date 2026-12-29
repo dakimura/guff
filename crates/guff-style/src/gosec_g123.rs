@@ -19,7 +19,7 @@
 //! The SSA program and the `SrcFuncs` list come from [`crate::gosec_ssa`],
 //! which builds them once for every SSA-based gosec analyzer.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use guff::Pos;
 use guff_analysis::callcheck::static_callee;
@@ -82,7 +82,8 @@ pub(crate) fn collect_g123(
         }
     }
 
-    let mut issues: HashSet<Pos> = HashSet::new();
+    // A map upstream, reported in its random order; by position here.
+    let mut issues: BTreeSet<Pos> = BTreeSet::new();
 
     // reportDirectTLSConfigs
     for cfg in configs.values() {

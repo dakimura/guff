@@ -1,0 +1,26 @@
+# Golden case: which varnamelen finding of a line is kept.
+#
+# `uniq-by-line` stays at its default (on), so the golden holds the finding
+# upstream reports first. It goes through variables, parameters, named results
+# and type parameters in turn (`varNameLen.run`), whatever their order in the
+# source. Two findings of one kind on a line have no order upstream — it ranges
+# over a map — so the fixture has none.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - varnamelen
+  settings:
+    varnamelen:
+      check-receiver: true
+      check-return: true
+      check-type-param: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
+  tests: true

@@ -5780,7 +5780,8 @@ impl VisitNodes {
 /// the nodes inside it; the SSA and taint analyzers run after the last file
 /// (`CheckRules`, then `CheckAnalyzers`). Two rules on one node, and two
 /// analyzers, have no order upstream — both sets are built by ranging over a
-/// map — and keep the order they were collected in.
+/// map — and keep the order they were collected in. Within G118, G123 and G602
+/// that is source order, where upstream ranges over a map of issues.
 fn in_report_order(
     pending: Vec<(u32, u32, String)>,
     visits: &VisitNodes,

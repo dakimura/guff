@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh varnamelen-order
+# Produced by running golangci-lint on compat/golden/cases/varnamelen-order/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+order.go:11:2:varnamelen::variable name 'fn' is too short for the scope of its usage
+order.go:25:16:varnamelen::variable name 'v' is too short for the scope of its usage
+order.go:38:22:varnamelen::constant name 'k' is too short for the scope of its usage
+order.go:49:28:varnamelen::parameter name 'q' is too short for the scope of its usage
+order.go:63:7:varnamelen::parameter name 'z' is too short for the scope of its usage
+order.go:75:31:varnamelen::parameter name 'q' is too short for the scope of its usage
+order.go:86:42:varnamelen::return value name 'r' is too short for the scope of its usage
