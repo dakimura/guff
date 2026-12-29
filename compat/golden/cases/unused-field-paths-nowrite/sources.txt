@@ -1,0 +1,9 @@
+aliases/aliases.go  crates/guff-unused/tests/testdata/fieldpaths/aliases.go
+convs/convs.go  crates/guff-unused/tests/testdata/fieldpaths/convs.go
+hostlayout/hostlayout.go  crates/guff-unused/tests/testdata/fieldpaths/hostlayout.go
+ignored/ignored.go  crates/guff-unused/tests/testdata/fieldpaths/ignored.go
+initializers/initializers.go  crates/guff-unused/tests/testdata/fieldpaths/initializers.go
+literals/literals.go  crates/guff-unused/tests/testdata/fieldpaths/literals.go
+promoted/promoted.go  crates/guff-unused/tests/testdata/fieldpaths/promoted.go
+tparams/tparams.go  crates/guff-unused/tests/testdata/fieldpaths/tparams.go
+unsafeptr/unsafeptr.go  crates/guff-unused/tests/testdata/fieldpaths/unsafeptr.go

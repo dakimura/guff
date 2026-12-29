@@ -1,0 +1,22 @@
+# Golden case: `unused-field-paths` with `field-writes-are-uses: false`.
+#
+# A literal uses nothing then, with one exception: in `[]*T{{f: 1}}` the inner
+# literal has the type `*T`, which upstream does not take for a struct, and it
+# reads the key.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unused
+  settings:
+    unused:
+      field-writes-are-uses: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

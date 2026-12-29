@@ -1,0 +1,21 @@
+# Golden case: which struct fields an expression uses without naming them.
+#
+# A key that names a promoted field (Go 1.27), a literal without keys, a
+# conversion between structs or to and from `unsafe.Pointer`, a
+# `structs.HostLayout`. Upstream looks at the type of the expression and the
+# fields of the struct behind it, so a defined type over a struct, an anonymous
+# struct, an alias and a type parameter are all in here.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unused
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
