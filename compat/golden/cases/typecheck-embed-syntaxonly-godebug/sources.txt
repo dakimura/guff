@@ -1,0 +1,6 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# `dist` and `tdist` are deliberately absent: the embed patterns match nothing.
+cmd/debug.go  crates/guff-golist/tests/testdata/embed_syntax_load/debug.go
+other/other.go  crates/guff-golist/tests/testdata/embed_syntax_load/other.go
