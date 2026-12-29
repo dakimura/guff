@@ -1,0 +1,16 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gomodguard_v2-match
+# Produced by running golangci-lint on compat/golden/cases/gomodguard_v2-match/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+self.go:5:2:gomodguard_v2::import of package `example.com/a` is blocked because the module is in the blocked modules list. with spaces around.
+self.go:6:2:gomodguard_v2::import of package `example.com/a/pkg` is blocked because the module is in the blocked modules list. with spaces around.
+self.go:9:2:gomodguard_v2::import of package `example.com/v` is blocked because the module is in the blocked modules list. first regexp.
+self.go:10:2:gomodguard_v2::import of package `example.com/v/pkg` is blocked because the module is in the blocked modules list. first regexp.
+self.go:11:2:gomodguard_v2::import of package `example.com/v/v2` is blocked because the module is in the blocked modules list. first regexp.
+self.go:12:2:gomodguard_v2::import of package `example.com/v/v2/pkg` is blocked because the module is in the blocked modules list. first regexp.
+self.go:14:2:gomodguard_v2::import of package `example.com/pre` is blocked because the module is in the blocked modules list. long prefix, any case.
+self.go:15:2:gomodguard_v2::import of package `example.com/pseudo` is blocked because the module is in the blocked modules list. short prefix.

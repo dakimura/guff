@@ -16,7 +16,7 @@ pub struct GoMod {
     pub module: Option<Directive>,
     pub go: Option<Directive>,
     pub toolchain: Option<Directive>,
-    pub requires: Vec<String>,
+    pub requires: Vec<Require>,
     pub replaces: Vec<Replace>,
     pub retracts: Vec<Retract>,
     pub excludes: Vec<Directive>,
@@ -24,6 +24,12 @@ pub struct GoMod {
     pub godebugs: Vec<Directive>,
     /// `ignore` (go1.25): directory paths.
     pub ignores: Vec<Directive>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Require {
+    pub path: String,
+    pub version: String,
 }
 
 /// A directive with one value that matters, unquoted.
@@ -112,10 +118,10 @@ impl GoMod {
             "tool" => self.tools.push(only(parse_string(first))?),
             "ignore" => self.ignores.push(only(parse_string(first))?),
             "require" | "exclude" => {
-                let [path, _version] = args else { return None };
+                let [path, version] = args else { return None };
                 let path = parse_string(path)?;
                 if verb == "require" {
-                    self.requires.push(path);
+                    self.requires.push(Require { path, version: parse_string(version)? });
                 } else {
                     self.excludes.push(Directive { value: path, offset });
                 }
@@ -399,9 +405,9 @@ pub fn is_package_in_module(pkg: &str, module: &str) -> bool {
         return false;
     }
     if pkg_parts.len() > mod_parts.len() {
+        // `startsWithVersion`: `^v[0-9]+`, so `v1beta1` counts as well.
         let next = pkg_parts[mod_parts.len()];
-        if next.len() >= 2 && next.starts_with('v') && next[1..].chars().all(|c| c.is_ascii_digit())
-        {
+        if next.strip_prefix('v').is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit())) {
             return false;
         }
     }

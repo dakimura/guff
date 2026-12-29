@@ -520,10 +520,6 @@ impl IssueFilter {
         packages: &[Arc<Package>],
         fixer: Option<FixerCtx<'_>>,
     ) -> (Vec<Issue>, usize) {
-        // golangci attributes findings to the enabled alias name when the
-        // deprecated parent is not also enabled (e.g. enable: [gomodguard_v2]).
-        remap_enabled_alias_from_linters(&mut issues, &self.enabled_linters);
-
         let had_issues = !issues.is_empty();
 
         // golangci runs linters in name order (`GetOptimizedLinters` sorts, and
@@ -1570,26 +1566,6 @@ pub fn issues_from_cached_diagnostic(d: guff_runner::CachedDiagnostic, out: &mut
     }
 }
 
-/// When a deprecated linter and its alias share an analyzer, prefer the
-/// enabled alias name for `FromLinter` (golangci-lint v2 parity).
-fn remap_enabled_alias_from_linters(issues: &mut [Issue], enabled: &HashSet<String>) {
-    const PAIRS: &[(&str, &str)] = &[
-        ("gomodguard", "gomodguard_v2"),
-    ];
-    if enabled.is_empty() {
-        return;
-    }
-    for &(canon, alias) in PAIRS {
-        if enabled.contains(alias) && !enabled.contains(canon) {
-            for issue in issues.iter_mut() {
-                if issue.from_linter == canon {
-                    issue.from_linter = alias.to_string();
-                }
-            }
-        }
-    }
-}
-
 /// golangci-style Text: prefix with pass/check name when it differs from the linter.
 fn format_issue_text(from_linter: &str, analyzer: &str, category: &str, message: &str) -> String {
     let pass_name = if !category.is_empty() {
@@ -2630,6 +2606,7 @@ fn reports_through_issue_reporter(linter: &str) -> bool {
             | "gocyclo"
             | "gomoddirectives"
             | "gomodguard"
+            | "gomodguard_v2"
             | "gosec"
             | "nolintlint"
             | "promlinter"

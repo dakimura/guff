@@ -1,0 +1,47 @@
+# Golden case: gomodguard_v2-match.
+#
+# Which rule of `blocked` a module falls under.
+version: "2"
+
+linters:
+  default: none
+  enable: [gomodguard_v2]
+  settings:
+    gomodguard_v2:
+      blocked:
+        # Exact by default: not example.com/ab. The later of two rules for the
+        # same module is the one that counts.
+        - module: example.com/a
+          match-type: prefix
+          reason: the earlier of two
+        - module: " example.com/a "
+          reason: with spaces around
+        # An exact rule wins over these prefixes, and the longest prefix over the
+        # shorter. No boundary: this is example.com/pre and example.com/pseudo.
+        - module: example.com/p
+          match-type: prefix
+          reason: short prefix
+        - module: EXAMPLE.com/PRE
+          match-type: prefix
+          reason: long prefix, any case
+        # Regexps come last, in alphabetical order, and match anywhere.
+        - module: m/v
+          match-type: regex
+          reason: second regexp
+        - module: " e/C|com/(v|p)"
+          match-type: regex
+          reason: first regexp
+        # The module linted is among the recommended ones.
+        - module: example.com/ab
+          recommendations: [example.com/other, " example.com/self "]
+        # Exact means the case, too.
+        - module: example.com/IND
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -873,6 +873,10 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     if linter_names.iter().any(|n| n == "unparam") {
         bag.insert("buildir_go_ssa_body", true);
     }
+    // `go env GOMOD` and `os.Getwd()`, which gomodguard goes by.
+    let work_dir = guff_build::getwd().ok();
+    bag.insert("gomodguard", guff_import::GomodguardOptions { work_dir: work_dir.clone(), ..settings.gomodguard.clone() });
+    bag.insert("gomodguard_v2", guff_import::GomodguardV2Options { work_dir, ..settings.gomodguard_v2.clone() });
     let gofumpt_enabled = loaded.formatters.enable.iter().any(|n| n == "gofumpt");
     let gofumpt_settings = gofumpt_enabled.then(|| loaded.formatters.gofumpt_options());
     if let Some(g) = &gofumpt_settings {
@@ -1651,6 +1655,7 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
     // `NewManager` constructs its own linters before the plugins.
     let gomod = &linter_settings.gomoddirectives;
     crate::config::validate_gomoddirectives_patterns(&gomod.toolchain_pattern, &gomod.go_version_pattern)?;
+    crate::config::validate_gomodguard_versions(&linter_settings.gomodguard_v2)?;
 
     // `build linters` constructs every module plugin declared under
     // `linters.settings.custom` before any linter name is validated, and a

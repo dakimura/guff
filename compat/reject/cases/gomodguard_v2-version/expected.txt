@@ -1,0 +1,1 @@
+gomodguard: invalid constraint: improper constraint: ">= 1.0 foo"

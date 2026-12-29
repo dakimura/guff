@@ -70,7 +70,7 @@ pub use settings::{
     DepguardSettings, DupwordSettings, ErrcheckSettings, ErrchkjsonSettings, FuncorderSettings,
     GodoclintMaxLenOptions, GodoclintRequireDocOptions, GodoclintRuleOptions,
     GodoclintSettings, GodoclintStartWithNameOptions, GodotSettings, GodoxSettings,
-    GomoddirectivesSettings, GomodguardSettings,
+    GomoddirectivesSettings,
     GovetSettings, LinterSettings, ReviveRuleSetting, ReviveSettings, RowserrcheckSettings,
     StaticcheckSettings, VarnamelenSettings, WrapcheckSettings,
 };
@@ -1271,9 +1271,16 @@ fn open_issue_cache(opts: &LintOptions, go_env: &str) -> Option<IssueCache> {
     // Keys alone are not enough: two runs that enable the same linters with
     // different settings must not share cache entries. `-mod` picks which copy
     // of a dependency (`vendor/` or the module cache) is type-checked against.
+    // `computeGoModSalt`: gomodguard and gomoddirectives report what is in
+    // go.mod, which no source file of a package tells.
+    let gomod = guff_build::getwd().ok().and_then(|wd| guff_import::find_gomod(&wd));
+    let gomod = gomod.and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
     let settings_fp = format!(
-        "keys={:?} raw={} mod={:?}",
-        opts.settings, opts.settings_fingerprint, opts.modules_download_mode
+        "keys={:?} raw={} mod={:?} go.mod={:02x?}",
+        opts.settings,
+        opts.settings_fingerprint,
+        opts.modules_download_mode,
+        <sha2::Sha256 as sha2::Digest>::digest(&gomod).as_slice()
     );
     let salt = build_salt(
         guff_version(),
@@ -1572,14 +1579,27 @@ fn fmt_thread_count(concurrency: Option<usize>, sequential: bool) -> usize {
 /// pre-run failed is not reached, and both of those ([`pre_run_failure`]) sort
 /// between depguard and revive.
 ///
-/// Returns whether anything was logged.
+/// Returns whether an error was logged.
 fn log_context_setter_errors(opts: &LintOptions, pre_run_failed: bool) -> bool {
     let enabled = |name: &str| opts.analyzers.iter().any(|a| a.name == name);
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     if enabled("depguard") {
         let dg = opts.settings.get::<guff_import::DepguardOptions>("depguard");
         if let Some(err) = dg.and_then(guff_import::depguard_compile_error) {
             errors.push(format!("create analyzer: {err}"));
+        }
+    }
+    // Both of these only warn.
+    if !pre_run_failed {
+        let v1 = opts.settings.get::<guff_import::GomodguardOptions>("gomodguard");
+        let v2 = opts.settings.get::<guff_import::GomodguardV2Options>("gomodguard_v2");
+        let v1 = v1.filter(|_| enabled("gomodguard")).and_then(guff_import::gomodguard_setup_error);
+        let v2 = v2.filter(|_| enabled("gomodguard_v2")).and_then(guff_import::gomodguard_v2_setup_error);
+        for err in v1.into_iter().chain(v2) {
+            warnings.push(format!(
+                "running gomodguard failed: {err}: if you are not using go modules it is suggested to disable this linter"
+            ));
         }
     }
     if enabled("revive") && !pre_run_failed {
@@ -1588,12 +1608,11 @@ fn log_context_setter_errors(opts: &LintOptions, pre_run_failed: bool) -> bool {
             errors.push(format!("setup revive: {err}"));
         }
     }
-    for err in &errors {
-        eprintln!(
-            "level=error msg={}",
-            guff_gostd::strconv::quote(&format!("[linters_context] {err}"))
-        );
-    }
+    let log = |level: &str, msg: &String| {
+        eprintln!("level={level} msg={}", guff_gostd::strconv::quote(&format!("[linters_context] {msg}")));
+    };
+    warnings.iter().for_each(|w| log("warning", w));
+    errors.iter().for_each(|e| log("error", e));
     !errors.is_empty()
 }
 

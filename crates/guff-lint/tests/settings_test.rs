@@ -965,18 +965,44 @@ fn parse_v2_import_settings() {
         }
     );
 
-    // v1 blocked logrus + v2 blocked pkg/errors, both set local_replace.
-    assert!(settings.gomodguard.local_replace_directives);
-    assert!(settings
-        .gomodguard
-        .blocked_modules
-        .iter()
-        .any(|b| b.module == "github.com/sirupsen/logrus" && b.reason.contains("log/slog")));
-    assert!(settings
-        .gomodguard
-        .blocked_modules
-        .iter()
-        .any(|b| b.module == "github.com/pkg/errors" && b.reason.contains("std errors")));
+    // Two linters, each with its own settings.
+    let logrus = guff_import::BlockedModule {
+        module: "github.com/sirupsen/logrus".into(),
+        recommendations: vec!["log/slog".into()],
+        reason: "use log/slog".into(),
+    };
+    let v1 = guff_import::GomodguardOptions {
+        allowed_modules: vec!["example.com/a".into(), "example.com/b".into()],
+        allowed_domains: vec!["golang.org".into()],
+        blocked_modules: vec![logrus],
+        blocked_versions: vec![guff_import::BlockedVersion {
+            module: "example.com/c".into(),
+            version: "1.5".into(),
+            reason: "old".into(),
+        }],
+        local_replace_directives: true,
+        work_dir: None,
+    };
+    let rule = |module: &str, match_type: &str, version: &str| guff_import::ModuleRule {
+        module: module.into(),
+        match_type: match_type.into(),
+        version: version.into(),
+    };
+    let v2 = guff_import::GomodguardV2Options {
+        allowed: vec![rule("example.com", "prefix", ">1")],
+        blocked: vec![guff_import::BlockedRule {
+            rule: rule("github.com/pkg/errors", "", ""),
+            module: guff_import::BlockedModule {
+                module: "github.com/pkg/errors".into(),
+                recommendations: Vec::new(),
+                reason: "use std errors".into(),
+            },
+        }],
+        local_replace_directives: false,
+        work_dir: None,
+    };
+    assert_eq!(settings.gomodguard, v1);
+    assert_eq!(settings.gomodguard_v2, v2);
 
     let bag = settings.to_bag();
     let dep = bag
@@ -990,14 +1016,25 @@ fn parse_v2_import_settings() {
     assert!(gmd.replace_local);
     assert!(gmd.exclude_forbidden);
     assert!(gmd.check_module_path);
-    let gg = bag
-        .get::<guff_import::GomodguardOptions>("gomodguard")
-        .expect("gomodguard options");
-    assert!(gg.local_replace_directives);
-    assert_eq!(gg.blocked_modules.len(), 2);
+    assert_eq!(bag.get::<guff_import::GomodguardOptions>("gomodguard"), Some(&v1));
+    assert_eq!(bag.get::<guff_import::GomodguardV2Options>("gomodguard_v2"), Some(&v2));
 
     // Smoke: empty DepguardSettings round-trips to empty rules (analyzer default).
     let _ = DepguardSettings::default();
+}
+
+/// v1 spelled it with underscores; v2 does not know that spelling.
+#[test]
+fn gomodguard_local_replace_key_depends_on_the_config_version() {
+    let settings = "gomodguard: {blocked: {local_replace_directives: true}}";
+    for (cfg, want) in [
+        (format!("linters-settings: {{{settings}}}\n"), true),
+        (format!("version: \"2\"\nlinters: {{settings: {{{settings}}}}}\n"), false),
+    ] {
+        let parsed = parse_config_str(&cfg).unwrap();
+        let settings = LinterSettings::from_yaml(parsed.linter_settings_raw());
+        assert_eq!(settings.gomodguard.local_replace_directives, want, "{cfg}");
+    }
 }
 
 #[test]

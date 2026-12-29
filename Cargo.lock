@@ -606,6 +606,7 @@ version = "0.12.1"
 dependencies = [
  "guff-analysis",
  "guff-ast",
+ "guff-build",
  "guff-gostd",
  "guff-packages",
  "guff-runner",

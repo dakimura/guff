@@ -1,0 +1,24 @@
+# Golden case: gomodguard_v2-local-replace.
+#
+# A `replace` by the directory of the same module is no override; two of them
+# here are by the directory of another.
+version: "2"
+
+linters:
+  default: none
+  enable: [gomodguard_v2]
+  settings:
+    gomodguard_v2:
+      local-replace-directives: true
+      blocked:
+        - module: example.com/a
+          reason: and the replacement, too
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

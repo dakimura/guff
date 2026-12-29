@@ -41886,7 +41886,7 @@ revive だけだった前の項の続き。設定に書く正規表現は、Go �
 
 テスト: golden `config-regex-linters`・`config-regex-exclusions`・`importas-templates`・`mnd-ignored`・`forbidigo-comment`（main では 5 件とも赤）、`gostd_regexp.rs` の `patterns_and_templates_print_as_in_go`（`compat/oracles/regen.sh goregexp-string`）。
 
-残り: (1) Go が拒むパターンで、上流は exit 3 になる（使っていない linter の設定でも、asasalint などは止まる）。guff はそのパターンを無視して続ける。`exclusions`・`severity` は以前から拒む。(2) forbidigo は、ラベル（`goto end`・`break loop`）と、左が識別子でないセレクタの右の名前（`s.Builder.Len` の `Len`）を照合しない。`(*S).Meth` は `*S.Meth` と出す（どれも以前から）。(3) gomodguard の `match-type: regex`、~~gomoddirectives の `toolchain-pattern`・`go-version-pattern`~~（次の項で対応）、unqueryvet の `ignored-functions` は未実装。(4) gosec の G602 は、同じ行に候補が 2 つあると、guff がどちらを出すかが実行ごとに変わる（grafana の `cipher_aesgcm.go:110`）。
+残り: (1) Go が拒むパターンで、上流は exit 3 になる（使っていない linter の設定でも、asasalint などは止まる）。guff はそのパターンを無視して続ける。`exclusions`・`severity` は以前から拒む。(2) forbidigo は、ラベル（`goto end`・`break loop`）と、左が識別子でないセレクタの右の名前（`s.Builder.Len` の `Len`）を照合しない。`(*S).Meth` は `*S.Meth` と出す（どれも以前から）。(3) ~~gomodguard の `match-type: regex`~~、~~gomoddirectives の `toolchain-pattern`・`go-version-pattern`~~（どちらも後の項で対応）、unqueryvet の `ignored-functions` は未実装。(4) gosec の G602 は、同じ行に候補が 2 つあると、guff がどちらを出すかが実行ごとに変わる（grafana の `cipher_aesgcm.go:110`）。
 
 ### 2026-12-29 — gomoddirectives: `retract` の理由、ローカルの `replace`、未実装だった 3 設定
 
@@ -41901,3 +41901,20 @@ go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・
 テスト: golden `gomoddirectives-comments`・`-allow-list`・`-patterns`・`-patterns-forbidden`、reject `gomoddirectives-toolchain-pattern`・`-go-version-pattern`。
 
 残り: (1) `ignore ./vendor/vendor` のように同じ行に同じ文言が 2 つ出る形は、`uniq-by-line: false` で上流が 2 件、guff は 1 件（runner が畳む。全 linter 共通）。(2) go.work では、上流は最初に来たパッケージのモジュール 1 つだけを見る（実行ごとに変わりうる）。guff は全部見る。(3) モジュールの root 以外で実行すると、上流は初回だけ実行ディレクトリの `go.mod` を指し（そのファイルは無いので警告も出る）、キャッシュが効くと正しいパスになる。guff は初回の形。
+
+### 2026-12-30 — gomodguard・gomodguard_v2: 照合の規則、未実装だった設定、go.mod とキャッシュ
+
+上流の 2 つは別のライブラリ（v1.4.1 と v2.1.3）で、設定も規則も別。guff は設定を 1 つに混ぜ、1 つの analyzer で両方を兼ねていた。analyzer を分け、それぞれを移植した（`guff-import/src/gomodguard.rs`）。
+
+- **誤報**: rule `a/b` が require `a/b/sub` にも当たっていた（上流の既定は完全一致）。複数の rule に当たると全部出していた（v2 は完全一致 → 最長の prefix → アルファベット順で最初の regex の 1 つ、v1 は先に書いた 1 つ）。自分の module が `recommendations` にあれば報告しない。v2 の `local-replace-directives` は、置換先がその module 自身のディレクトリなら報告しない。
+- **読み落とし**: v1 のキーは `local-replace-directives`。guff は下線の綴りを読み、正しい綴りを黙って無視していた（v2 の設定で上流は下線を無視する。v1 の設定では下線が正しいので、読むときに直す）。
+- **追加**: v2 の `allowed`・`match-type`・`version`、v1 の `allowed.modules`・`allowed.domains`・`blocked.versions`。版の制約は Masterminds/semver v3.5.0 の移植（`semver.rs`）。v2 は制約を解釈し直した形で、v1 は書いたまま表示する。v2 の不正な `version` は、linter が無効でも exit 3。不正な regex と未知の `match-type` は警告だけで、その linter は何も出さない。
+- **go.mod**: どのパッケージでも、実行ディレクトリの go.mod（`go env GOMOD`）を見る。go.work の根に go.mod が無ければ、警告して何も出さない。
+- **キャッシュ**: go.mod だけを変えた再実行が、前の結果を返していた（gomoddirectives も同じ）。上流の `computeGoModSalt` と同じく、go.mod の中身を鍵に入れた。
+- 文言の 2 回目の `Sprintf` は、フラグ・幅・`%[1]s` も Go と同じに読む（`100% sure` は `100%!s(MISSING)ure`）。
+
+**測定**: 2.16.0 と 139 通りの設定・go.mod で比べて全部一致（最初の 134 通りでは、修正前は 115 が不一致）。semver は乱数の制約 4 万本 × 版 12 個で差 0。corpus 125 repo を同じ設定（`allowed`・`version`・`local-replace-directives` を全部使う）で比べ、113 repo・17 万件超が一致。残る 12 は規則の差ではない: 入れ子の module で文言だけが違う 4（beats・grafana・loki・telegraf）、型検査をしない構成で guff だけが `//go:embed` の不一致を typecheck に出す 5（alertmanager・argo-workflows・gotify・ollama・woodpecker。以前から）、cgo のコンパイル失敗を上流だけが出す 2（datadog-agent・milvus）、壊れた package のせいで上流の件数が実行ごとに変わる 1（kubevirt。package を絞ると 631 件で一致）。
+
+テスト: golden `gomodguard_v2-match`・`-allowed`・`-local-replace`・`-version`、`gomodguard-allowed`・`gomodguard-both`、reject `gomodguard_v2-version`、`cli_run_gomodguard_sees_go_mod_change_and_warns`。
+
+残り: (0) 型検査をしない構成での `//go:embed` の typecheck（上の 5 repo）。(1) blocked の module が入れ子（`x/a` と `x/a/b`）だと、上流は map の順で片方を選ぶので実行ごとに変わる。guff はその package が属する方。(2) v1 で出る `Suggested new configuration` は出さない（以前から）。(3) 置換先の go.mod に `module` 行が無いと上流は panic する。guff は別の module として報告する。

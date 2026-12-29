@@ -1,0 +1,17 @@
+package self
+
+// Every module of go.mod, and a package below some of them.
+import (
+	_ "example.com/a"
+	_ "example.com/a/pkg"
+	_ "example.com/ab"
+	_ "example.com/Mixed/Case"
+	_ "example.com/v"
+	_ "example.com/v/pkg"
+	_ "example.com/v/v2"
+	_ "example.com/v/v2/pkg"
+	_ "example.com/ind"
+	_ "example.com/pre"
+	_ "example.com/pseudo"
+	_ "example.com/inc"
+)

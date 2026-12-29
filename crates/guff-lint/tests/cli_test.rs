@@ -3129,6 +3129,54 @@ fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
     }
 }
 
+/// What gomodguard says depends on go.mod, which is no source file of any
+/// package: a change there alone must not be answered from the cache. A
+/// matcher that does not compile is a warning, and stops that linter only.
+#[test]
+fn cli_run_gomodguard_sees_go_mod_change_and_warns() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("m");
+    std::fs::create_dir_all(root.join("dep")).unwrap();
+    let go_mod = |version: &str| {
+        let text = format!(
+            "module example.com/m\n\ngo 1.24\n\nrequire example.com/dep {version}\n\nreplace example.com/dep => ./dep\n"
+        );
+        std::fs::write(root.join("go.mod"), text).unwrap();
+    };
+    std::fs::write(root.join("dep/go.mod"), "module example.com/dep\n\ngo 1.24\n").unwrap();
+    std::fs::write(root.join("dep/dep.go"), "package dep\n").unwrap();
+    std::fs::write(root.join("m.go"), "package m\n\nimport _ \"example.com/dep\"\n").unwrap();
+    let run = |entry: &str| {
+        let cfg = format!(
+            "version: \"2\"\nlinters:\n  default: none\n  enable: [gomodguard_v2]\n  settings:\n    gomodguard_v2:\n      blocked:\n        - {entry}\n"
+        );
+        std::fs::write(root.join(".golangci.yml"), cfg).unwrap();
+        let out = Command::new(bin())
+            .args(["run", "./..."])
+            .current_dir(&root)
+            .env("PWD", &root)
+            .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+            .env_remove("GOWORK")
+            .env_remove("GOFLAGS")
+            .output()
+            .expect("spawn guff run");
+        (
+            String::from_utf8_lossy(&out.stdout).contains("m.go:3:8: import of package `example.com/dep` is blocked"),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let old = r#"{module: example.com/dep, version: "<1.5"}"#;
+    for (version, blocked) in [("v1.4.0", true), ("v1.4.0", true), ("v1.5.0", false), ("v1.4.0", true)] {
+        go_mod(version);
+        let (got, stderr) = run(old);
+        assert_eq!(got, blocked, "{version}\n{stderr}");
+    }
+    let (got, stderr) = run(r#"{module: "a(", match-type: regex}"#);
+    let warning = "level=warning msg=\"[linters_context] running gomodguard failed: failed compiling blocked matcher \
+                   for 'a(': error parsing regexp: missing closing ): `a(`: if you are not using go modules";
+    assert!(!got && stderr.contains(warning), "{stderr}");
+}
+
 /// A revive rule that refuses its configuration stops revive, not the run:
 /// golangci-lint logs `setup revive: …`, revive reports nothing, the other
 /// linters do, and with nothing reported the exit code is 7.
