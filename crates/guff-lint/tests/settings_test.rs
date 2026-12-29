@@ -959,6 +959,9 @@ fn parse_v2_import_settings() {
             tool_forbidden: true,
             go_debug_forbidden: true,
             ignore_forbidden: true,
+            toolchain_pattern: r"^go1\.".into(),
+            go_version_pattern: r"^1\.".into(),
+            check_module_path: true,
         }
     );
 
@@ -986,6 +989,7 @@ fn parse_v2_import_settings() {
         .expect("gomoddirectives options");
     assert!(gmd.replace_local);
     assert!(gmd.exclude_forbidden);
+    assert!(gmd.check_module_path);
     let gg = bag
         .get::<guff_import::GomodguardOptions>("gomodguard")
         .expect("gomodguard options");

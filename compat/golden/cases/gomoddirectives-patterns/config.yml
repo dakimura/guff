@@ -1,0 +1,22 @@
+# Golden case: gomoddirectives `toolchain-pattern`, `go-version-pattern` and
+# `check-module-path`, all three failing.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gomoddirectives
+  settings:
+    gomoddirectives:
+      check-module-path: true
+      go-version-pattern: ^\d+\.\d+$
+      toolchain-pattern: ^go1\.\d+$
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

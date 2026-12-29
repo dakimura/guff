@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gomoddirectives-patterns
+# Produced by running golangci-lint on compat/golden/cases/gomoddirectives-patterns/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+go.mod:2:2:gomoddirectives::malformed module path "Example.com/gomoddirectives/v1": invalid char 'E' in first path element
+go.mod:5:1:gomoddirectives::go directive (1.25.0) doesn't match the pattern '^\\d+\\.\\d+$'
+go.mod:7:1:gomoddirectives::toolchain directive (go1.27.5) doesn't match the pattern '^go1\\.\\d+$'

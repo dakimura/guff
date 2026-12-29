@@ -40,7 +40,8 @@ These ship, but can differ from golangci-lint in the cases listed in
 | unused | `//go:linkname` / `//go:cgo_export_*` targets reported as unused |
 | revive | `early-return` with `allowJump` |
 | contextcheck | facts shared per module, not per repository |
-| depguard, gomoddirectives, gomodguard(_v2) | some settings not read |
+| depguard, gomodguard(_v2) | some settings not read |
+| gomoddirectives | in a `go.work` run, every module is checked instead of one |
 | exhaustruct, godoclint, nilerr | some comment directives not honoured (`//nolint` always works) |
 | nilnesserr | some interface conversions not modelled |
 | wsl (deprecated v4) | only the core rules; use `wsl_v5` |

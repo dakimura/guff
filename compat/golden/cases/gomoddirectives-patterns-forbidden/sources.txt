@@ -1,0 +1,2 @@
+# The fixture is go.mod; the package only has to exist.
+bad.go  compat/isolate/fixtures/gomoddirectives/bad.go

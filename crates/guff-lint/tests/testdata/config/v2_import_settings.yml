@@ -29,6 +29,9 @@ linters:
       toolchain-forbidden: true
       tool-forbidden: true
       go-debug-forbidden: true
+      toolchain-pattern: ^go1\.
+      go-version-pattern: ^1\.
+      check-module-path: true
     gomodguard:
       blocked:
         modules:

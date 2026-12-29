@@ -74,9 +74,6 @@ pub struct DenyEntry {
 /// `linters.settings.gomoddirectives` / `linters-settings.gomoddirectives`.
 ///
 /// Defaults match golangci-lint (all forbid flags false; empty allow-list).
-///
-/// DEFERRED: `ignore-forbidden`, `toolchain-pattern`, `go-version-pattern`,
-/// `check-module-path`.
 #[derive(Debug, Clone, Default)]
 pub struct GomoddirectivesOptions {
     /// When true, every `replace` directive is allowed (gomoddirectives v0.9.0,
@@ -85,7 +82,8 @@ pub struct GomoddirectivesOptions {
     pub replace_allow_all: bool,
     /// When true, local `replace` directives are allowed.
     pub replace_local: bool,
-    /// Module paths whose `replace` is allowed even when replaces are forbidden.
+    /// Module paths that may be replaced by another module. A local `replace` of
+    /// one still needs `replace_local`.
     pub replace_allow_list: Vec<String>,
     /// When true, `retract` without a rationale comment is allowed.
     pub retract_allow_no_explanation: bool,
@@ -96,6 +94,13 @@ pub struct GomoddirectivesOptions {
     /// golangci-lint 2.13.0 passes `ignore-forbidden` through; 2.12 had the
     /// key in its config struct and dropped it on the way to the analyzer.
     pub ignore_forbidden: bool,
+    /// What the `toolchain` name has to match (Go syntax); empty for anything.
+    pub toolchain_pattern: String,
+    /// What the version of the `go` line has to match (Go syntax); empty for
+    /// anything.
+    pub go_version_pattern: String,
+    /// Report a module path `module.CheckPath` refuses.
+    pub check_module_path: bool,
 }
 
 /// `linters.settings.gomodguard` / `gomodguard_v2`.

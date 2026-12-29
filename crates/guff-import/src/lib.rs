@@ -10,16 +10,15 @@
 //! `linters.settings` are wired (depguard rules / list-mode / files / allow /
 //! deny; gomoddirectives option flags; gomodguard / gomodguard_v2 blocked +
 //! local-replace; importas alias / no-unaliased / no-extra-aliases).
-//! DEFERRED: depguard path placeholders; gomoddirectives
-//! ignore/toolchain-pattern/go-version-pattern/check-module-path; gomodguard
-//! allowed modules/domains / version constraints / match-type; importas
-//! use-site SuggestedFix renames.
+//! DEFERRED: depguard path placeholders; gomodguard allowed modules/domains /
+//! version constraints / match-type; importas use-site SuggestedFix renames.
 
 mod depguard;
 mod gomod;
 mod gomoddirectives;
 mod gomodguard;
 mod importas;
+mod module_path;
 mod options;
 
 pub use depguard::analyzer as depguard;
