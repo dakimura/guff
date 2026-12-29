@@ -25,6 +25,7 @@ use guff_analysis::code;
 use guff_analysis::passes::buildir::BuildIrResult;
 use guff_analysis::passes::buildir;
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, Fact, FactTypeId, Pass, RunError, RunFn};
+use guff_ssa::arena::ArenaId;
 use guff_ssa::function::Function;
 use guff_ssa::ids::{FuncId, InstrId};
 use guff_ssa::instr::{CallCommon, InstrData, MakeClosure, Phi, Store, UnOp};
@@ -854,7 +855,14 @@ impl<'a> Runner<'a> {
             }
         }
 
-        for iid in store_instrs {
+        // Sets upstream too, reported in their random order; the stores before
+        // the phis, each in source order here.
+        let in_order = |set: HashSet<InstrId>| {
+            let mut ids: Vec<InstrId> = set.into_iter().collect();
+            ids.sort_unstable_by_key(|&iid| (f.pos(iid), iid.index()));
+            ids
+        };
+        for iid in in_order(store_instrs) {
             let InstrData::Store(Store { val, .. }) = f.instrs.get(iid) else {
                 continue;
             };
@@ -865,7 +873,7 @@ impl<'a> Runner<'a> {
                 }
             }
         }
-        for iid in phi_instrs {
+        for iid in in_order(phi_instrs) {
             let InstrData::Phi(Phi { edges, .. }) = f.instrs.get(iid) else {
                 continue;
             };

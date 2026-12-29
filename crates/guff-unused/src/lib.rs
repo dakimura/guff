@@ -15,20 +15,27 @@ mod method_sets;
 mod unify;
 
 // FxHash rather than SipHash: `run` builds and probes these maps for every
-// object and identifier of the package (PERF_TASKS_V9 V9-16). The findings
-// are pushed in `candidates` / `field_candidates` iteration order, which under
-// std's RandomState was different on every run; FxHash makes that order fixed
-// (still arbitrary — which of several same-text findings survive
-// `max-same-issues` was, and is, not upstream's choice).
+// object and identifier of the package (PERF_TASKS_V9 V9-16). Findings are
+// collected in their iteration order, which is arbitrary, and put in upstream's
+// before they are reported: see [`FirstMet`].
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::OnceLock;
 
-use guff::ast::{Decl, Expr, GenDecl, Ident, Spec, TypeSpec, ValueSpec};
+use guff::ast::{
+    CallExpr, CompositeLit, Decl, Expr, GenDecl, Ident, SelectorExpr, Spec, StructType, TypeSpec,
+    ValueSpec,
+};
+use guff::position::FileSet;
 use guff::token::Token;
+use guff::walk::{expr_ref, NodeRef};
 use guff_analysis::code::is_generated_at;
 use guff_analysis::passes::facts::generated;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
-use guff_types::arena::{ObjectArena, ObjectData, ObjectId, TypeArena, TypeData, TypeId};
+use guff_types::api::Info;
+use guff_types::arena::{
+    ObjectArena, ObjectData, ObjectId, PackageArena, ScopeArena, ScopeId, TypeArena, TypeData,
+    TypeId,
+};
 use guff_types::named::named_obj;
 use guff_types::unalias_readonly;
 
@@ -116,6 +123,473 @@ fn origin_of(objects: &ObjectArena, obj: ObjectId) -> ObjectId {
         ObjectData::Func(_) => guff_types::object::func::func_origin(objects, obj),
         ObjectData::Var(_) => guff_types::object::var::var_origin(objects, obj),
         _ => obj,
+    }
+}
+
+/// The order in which the walk of upstream's `graph.entry` first meets each of
+/// `wanted`.
+///
+/// `SerializedGraph.Results` lists the unused objects in the order their nodes
+/// were created: at the declaration, or at a use written before it. The order
+/// decides which finding of a line `uniq-by-line` keeps, and which three of a
+/// text `max-same-issues` does.
+///
+/// What upstream uses outright (a `//go:linkname` target, say) is never in
+/// `wanted`, so only the walk over the declarations matters.
+struct FirstMet<'a> {
+    info: &'a Info,
+    types: &'a TypeArena,
+    objects: &'a ObjectArena,
+    scopes: &'a ScopeArena,
+    packages: &'a PackageArena,
+    pkg_scope: Option<ScopeId>,
+    fset: &'a FileSet,
+    opts: &'a Options,
+    wanted: HashSet<ObjectId>,
+    order: HashMap<ObjectId, usize>,
+}
+
+impl FirstMet<'_> {
+    fn walk(mut self, files: &[guff::ast::File]) -> HashMap<ObjectId, usize> {
+        for file in files {
+            for decl in &file.decls {
+                self.read(guff::walk::decl_ref(decl));
+            }
+        }
+        self.order
+    }
+
+    fn object(&mut self, obj: ObjectId) {
+        let obj = origin_of(self.objects, obj);
+        if self.wanted.contains(&obj) {
+            let next = self.order.len();
+            self.order.entry(obj).or_insert(next);
+        }
+    }
+
+    /// `g.info.ObjectOf`: the definition before the use.
+    fn object_of(&self, id: &Ident) -> Option<ObjectId> {
+        match self.info.defs.get(&id.id) {
+            Some(&Some(obj)) => Some(obj),
+            _ => self.info.uses.get(&id.id).copied(),
+        }
+    }
+
+    fn ident(&mut self, id: &Ident) {
+        if let Some(obj) = self.object_of(id) {
+            self.object(obj);
+        }
+    }
+
+    /// `seeScope`: everything declared directly in a scope, by name, before
+    /// anything written in it.
+    fn scope(&mut self, node: u32) {
+        let Some(&scope) = self.info.scopes.get(&node) else {
+            return;
+        };
+        let scope = self.scopes.get(scope);
+        for name in scope.names() {
+            if let Some(obj) = scope.lookup_local(&name) {
+                self.object(obj);
+            }
+        }
+    }
+
+    fn type_of(&self, e: &Expr) -> Option<TypeId> {
+        self.info.types.get(&e.id()).map(|tv| tv.typ)
+    }
+
+    fn struct_fields(&self, st: TypeId) -> Vec<ObjectId> {
+        match self.types.get(st) {
+            TypeData::Struct(st) => (0..st.num_fields()).map(|i| st.field(i)).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `read`, `stmt` and `decl`. Where upstream's order is the one the source
+    /// is written in, the preorder walk is already right.
+    fn read(&mut self, root: NodeRef<'_>) {
+        guff::walk::preorder_prune(root, |n| {
+            match n {
+                NodeRef::Ident(id) => self.ident(id),
+                // The function before its receiver.
+                NodeRef::FuncDecl(fd) => self.ident(&fd.name),
+                NodeRef::AssignStmt(a) => {
+                    for lhs in &a.lhs {
+                        self.write(lhs);
+                    }
+                    for rhs in &a.rhs {
+                        self.read(expr_ref(rhs));
+                    }
+                    return false;
+                }
+                NodeRef::IncDecStmt(inc) => {
+                    if self.opts.post_statements_are_reads {
+                        self.read(expr_ref(&inc.x));
+                    }
+                    self.write(&inc.x);
+                    return false;
+                }
+                NodeRef::RangeStmt(r) => {
+                    self.scope(r.id);
+                    for lhs in [&r.key, &r.value].into_iter().flatten() {
+                        self.write(lhs);
+                    }
+                    self.read(expr_ref(&r.x));
+                    self.read(NodeRef::BlockStmt(&r.body));
+                    return false;
+                }
+                NodeRef::SelectorExpr(sel) => {
+                    self.selector(sel);
+                    return false;
+                }
+                NodeRef::CompositeLit(lit) => {
+                    self.composite_lit(lit);
+                    return false;
+                }
+                NodeRef::CallExpr(call) => {
+                    self.read(expr_ref(&call.fun));
+                    for arg in &call.args {
+                        self.read(expr_ref(arg));
+                    }
+                    self.conversion(call);
+                    return false;
+                }
+                // Each name is followed by what it is declared with:
+                // `var a, b T` meets `a`, `T`, `b`. A type or a single value
+                // the names share has been met once the second one comes.
+                NodeRef::ValueSpec(vs) => {
+                    for (i, name) in vs.names.iter().enumerate() {
+                        self.ident(name);
+                        if let (0, Some(ty)) = (i, &vs.ty) {
+                            self.read(expr_ref(ty));
+                        }
+                        if let Some(value) = vs.values.get(i) {
+                            self.read(expr_ref(value));
+                        }
+                    }
+                    return false;
+                }
+                NodeRef::TypeSpec(ts) => {
+                    self.ident(&ts.name);
+                    if let Some(params) = &ts.type_params {
+                        self.read(NodeRef::FieldList(params));
+                    }
+                    self.read(expr_ref(&ts.ty));
+                    if let Expr::StructType(st) = &ts.ty {
+                        self.host_layout(st);
+                    }
+                    return false;
+                }
+                NodeRef::StructType(st) => {
+                    for field in &st.fields.list {
+                        match &field.ty {
+                            Some(ty) if field.names.is_empty() => self.embedded_field(ty),
+                            _ => self.read(NodeRef::Field(field)),
+                        }
+                    }
+                    return false;
+                }
+                NodeRef::Field(field) => {
+                    if let Some(name) = field.names.first() {
+                        self.ident(name);
+                    }
+                    if let Some(ty) = &field.ty {
+                        self.read(expr_ref(ty));
+                    }
+                    for name in field.names.iter().skip(1) {
+                        self.ident(name);
+                    }
+                    return false;
+                }
+                NodeRef::FuncType(n) => self.scope(n.id),
+                NodeRef::BlockStmt(n) => self.scope(n.id),
+                NodeRef::IfStmt(n) => self.scope(n.id),
+                NodeRef::ForStmt(n) => self.scope(n.id),
+                NodeRef::SwitchStmt(n) => self.scope(n.id),
+                NodeRef::TypeSwitchStmt(n) => self.scope(n.id),
+                NodeRef::CaseClause(n) => self.scope(n.id),
+                NodeRef::CommClause(n) => self.scope(n.id),
+                _ => {}
+            }
+            true
+        });
+    }
+
+    /// `write`: a plain identifier that is assigned to is not met.
+    fn write(&mut self, e: &Expr) {
+        match e {
+            Expr::Ident(id) => self.write_ident(id),
+            Expr::ParenExpr(p) => self.write(&p.x),
+            Expr::SelectorExpr(sel) if !self.opts.field_writes_are_uses => {
+                self.read(expr_ref(&sel.x));
+                self.write_ident(&sel.sel);
+            }
+            Expr::SelectorExpr(_) | Expr::IndexExpr(_) | Expr::StarExpr(_) => {
+                self.read(expr_ref(e));
+            }
+            _ => {}
+        }
+    }
+
+    fn write_ident(&mut self, id: &Ident) {
+        if let Some(obj) = self.object_of(id) {
+            if is_test_sink(self.objects, self.pkg_scope, self.fset, obj) {
+                self.object(obj);
+            }
+        }
+    }
+
+    /// `readSelectorExpr`: the embedded fields a promoted name goes through
+    /// come after the name.
+    fn selector(&mut self, sel: &SelectorExpr) {
+        self.read(expr_ref(&sel.x));
+        self.ident(&sel.sel);
+        let Some(selection) = self.info.selections.get(&sel.id) else {
+            return;
+        };
+        if let Some((_, path)) = selection.index().split_last() {
+            for f in method_sets::path_fields(self.types, self.objects, selection.recv(), path) {
+                self.object(f);
+            }
+        }
+        self.object(selection.obj());
+    }
+
+    fn composite_lit(&mut self, lit: &CompositeLit) {
+        if let Some(ty) = &lit.ty {
+            self.read(expr_ref(ty));
+        }
+        // An element `{…}` of a `[]*T` has the type `*T`, which is no struct.
+        let st = self
+            .info
+            .types
+            .get(&lit.id)
+            .and_then(|tv| core_struct(self.types, tv.typ));
+        let Some(st) = st else {
+            for elt in &lit.elts {
+                self.read(expr_ref(elt));
+            }
+            return;
+        };
+        if !matches!(lit.elts.first(), Some(Expr::KeyValueExpr(_))) {
+            if self.opts.field_writes_are_uses && !lit.elts.is_empty() {
+                for f in self.struct_fields(st) {
+                    self.object(f);
+                }
+            }
+            for elt in &lit.elts {
+                self.read(expr_ref(elt));
+            }
+            return;
+        }
+        for elt in &lit.elts {
+            match elt {
+                Expr::KeyValueExpr(kv) if !self.opts.field_writes_are_uses => {
+                    self.write(&kv.key);
+                    self.read(expr_ref(&kv.value));
+                }
+                _ => self.read(expr_ref(elt)),
+            }
+        }
+        if !self.opts.field_writes_are_uses {
+            return;
+        }
+        for elt in &lit.elts {
+            let Expr::KeyValueExpr(kv) = elt else { continue };
+            let Expr::Ident(key) = kv.key.as_ref() else { continue };
+            let Some(field) = self.object_of(key) else { continue };
+            for f in self.path_to(st, origin_of(self.objects, field)) {
+                self.object(f);
+            }
+        }
+    }
+
+    /// The embedded fields between the struct `st` and `field`, which a key
+    /// may name although it is promoted (Go 1.27).
+    fn path_to(&self, st: TypeId, field: ObjectId) -> Vec<ObjectId> {
+        let mut seen: HashSet<TypeId> = HashSet::default();
+        let mut level = vec![(st, Vec::new())];
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for (st, path) in level {
+                if !seen.insert(st) {
+                    continue;
+                }
+                for f in self.struct_fields(st) {
+                    if origin_of(self.objects, f) == field {
+                        return path;
+                    }
+                    let embedded =
+                        matches!(self.objects.get(f), ObjectData::Var(v) if v.embedded());
+                    let inner = f.typ(self.objects).filter(|_| embedded);
+                    if let Some(inner) = inner.and_then(|t| struct_type_of(self.types, t)) {
+                        let mut path = path.clone();
+                        path.push(f);
+                        next.push((inner, path));
+                    }
+                }
+            }
+            level = next;
+        }
+        Vec::new()
+    }
+
+    /// Converting between two structs, or a struct and an `unsafe.Pointer`,
+    /// uses their fields.
+    fn conversion(&mut self, call: &CallExpr) {
+        let [arg] = call.args.as_slice() else {
+            return;
+        };
+        if call.ellipsis.is_valid() {
+            return;
+        }
+        let (Some(dst), Some(src)) = (self.type_of(&call.fun), self.type_of(arg)) else {
+            return;
+        };
+        let unsafe_pointer = |t: TypeId| {
+            matches!(
+                self.types.get(unalias_readonly(self.types, t).underlying(self.types)),
+                TypeData::Basic(b) if b.kind() == guff_types::BasicKind::UnsafePointer
+            )
+        };
+        match (core_struct_deref(self.types, dst), core_struct_deref(self.types, src)) {
+            (Some(dst), Some(src)) => {
+                for (d, s) in self.struct_fields(dst).into_iter().zip(self.struct_fields(src)) {
+                    self.object(d);
+                    self.object(s);
+                }
+            }
+            (None, Some(src)) if unsafe_pointer(dst) => self.all_fields(src),
+            (Some(dst), None) if unsafe_pointer(src) => self.all_fields(dst),
+            _ => {}
+        }
+    }
+
+    /// `useAllFieldsRecursively`.
+    fn all_fields(&mut self, typ: TypeId) {
+        let under = unalias_readonly(self.types, typ).underlying(self.types);
+        if let TypeData::Array(a) = self.types.get(under) {
+            self.all_fields(a.elem());
+            return;
+        }
+        for f in self.struct_fields(under) {
+            self.object(f);
+            if let Some(t) = f.typ(self.objects) {
+                self.all_fields(t);
+            }
+        }
+    }
+
+    /// (6.6): a named struct with a `structs.HostLayout` uses all its fields.
+    fn host_layout(&mut self, st: &StructType) {
+        let marked = st.fields.list.iter().any(|field| {
+            field
+                .ty
+                .as_ref()
+                .and_then(|ty| self.type_of(ty))
+                .is_some_and(|t| is_host_layout(self.types, self.objects, self.packages, t))
+        });
+        if marked {
+            if let Some(tv) = self.info.types.get(&st.id) {
+                self.all_fields(tv.typ);
+            }
+        }
+    }
+
+    /// `embeddedField`: the field, what its type is written with (the package,
+    /// a type argument), and only then the type. Two or more type arguments are
+    /// not looked at.
+    fn embedded_field(&mut self, ty: &Expr) {
+        let mut parts = Vec::new();
+        let mut ty = ty;
+        loop {
+            match ty {
+                Expr::Ident(id) => {
+                    self.ident(id);
+                    for part in parts {
+                        self.read(expr_ref(part));
+                    }
+                    if let Some(&typ) = self.info.uses.get(&id.id) {
+                        self.object(typ);
+                    }
+                    return;
+                }
+                Expr::StarExpr(s) => ty = &s.x,
+                Expr::SelectorExpr(s) => {
+                    parts.push(s.x.as_ref());
+                    // The loop ends at `Sel`, which is an `Ident`, not an `Expr`.
+                    self.ident(&s.sel);
+                    for part in parts {
+                        self.read(expr_ref(part));
+                    }
+                    return;
+                }
+                Expr::IndexExpr(i) => {
+                    parts.push(i.index.as_ref());
+                    ty = &i.x;
+                }
+                Expr::IndexListExpr(i) => ty = &i.x,
+                _ => return,
+            }
+        }
+    }
+}
+
+/// (4.9): a package-level variable **declared in a `_test.go` file** is used by
+/// a write to it (a benchmark sink).
+fn is_test_sink(
+    objects: &ObjectArena,
+    pkg_scope: Option<ScopeId>,
+    fset: &FileSet,
+    obj: ObjectId,
+) -> bool {
+    pkg_scope.is_some()
+        && obj.parent(objects) == pkg_scope
+        && fset
+            .file(guff::position::Pos(obj.pos(objects) as i64))
+            .is_some_and(|f| f.name().ends_with("_test.go"))
+}
+
+/// Whether `typ` is `structs.HostLayout`, or an alias of it.
+fn is_host_layout(
+    types: &TypeArena,
+    objects: &ObjectArena,
+    packages: &PackageArena,
+    typ: TypeId,
+) -> bool {
+    // A pointer to it is no marker.
+    matches!(types.get(unalias_readonly(types, typ)), TypeData::Named(_))
+        && named_origin_obj(types, typ).is_some_and(|o| {
+            o.name(objects) == "HostLayout"
+                && o.pkg(objects).is_some_and(|p| packages.get(p).path() == "structs")
+        })
+}
+
+/// The struct that is `typeutil.CoreType(typ)`: for a type parameter, the one
+/// every type its constraint allows has.
+fn core_struct(types: &TypeArena, typ: TypeId) -> Option<TypeId> {
+    let typ = unalias_readonly(types, typ);
+    let mut core = typ.underlying(types).underlying(types);
+    if matches!(types.get(typ), TypeData::TypeParam(_)) {
+        let TypeData::Interface(i) = types.get(core) else {
+            return None;
+        };
+        let terms = i.cached_typeset()?.term_types()?;
+        let mut unders = terms.iter().map(|t| unalias_readonly(types, *t).underlying(types));
+        core = unders.next()?;
+        if unders.any(|u| u != core) {
+            return None;
+        }
+    }
+    matches!(types.get(core), TypeData::Struct(_)).then_some(core)
+}
+
+/// [`core_struct`] of `T` or `*T` (`typeutil.Dereference`).
+fn core_struct_deref(types: &TypeArena, typ: TypeId) -> Option<TypeId> {
+    match types.get(unalias_readonly(types, typ).underlying(types)) {
+        TypeData::Pointer(p) => core_struct(types, p.elem()),
+        _ => core_struct(types, typ),
     }
 }
 
@@ -665,14 +1139,7 @@ fn note_ident_write_positions(
                     return;
                 }
                 if let Some(obj) = info.uses.get(&id.id) {
-                    // (4.9): a global declared in a test file is kept alive by
-                    // the write.
-                    let declared_in_test = fset
-                        .file(guff::position::Pos(obj.pos(objects) as i64))
-                        .is_some_and(|f| f.name().ends_with("_test.go"));
-                    let is_global =
-                        pkg_scope.is_some() && obj.parent(objects) == pkg_scope;
-                    if declared_in_test && is_global {
+                    if is_test_sink(objects, pkg_scope, fset, *obj) {
                         return;
                     }
                 }
@@ -1271,12 +1738,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let host_layout = (0..n_fields).any(|i| {
             st.field(i)
                 .typ(&artifacts.objects)
-                .and_then(|t| named_origin_obj(&artifacts.types, t))
-                .is_some_and(|o| {
-                    o.name(&artifacts.objects) == "HostLayout"
-                        && o.pkg(&artifacts.objects).is_some_and(|p| {
-                            artifacts.packages.get(p).path() == "structs"
-                        })
+                .is_some_and(|t| {
+                    is_host_layout(&artifacts.types, &artifacts.objects, &artifacts.packages, t)
                 })
         });
         for i in 0..n_fields {
@@ -1595,7 +2058,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // `normalize.py` stripped off upstream's side to match — one of the six
         // rows COMPAT-HARDENING §5 carried as "unexamined".
         let kind = object_kind(&artifacts.objects, &artifacts.types, obj);
-        pending.push((pos, format!("{kind} {display} is unused")));
+        pending.push((obj, pos, format!("{kind} {display} is unused")));
     }
 
     // honnef reports a field only when its owner type is used. When the type
@@ -1617,10 +2080,27 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if ignores.covers(&fset, pos) {
             continue;
         }
-        pending.push((pos, format!("field {} is unused", obj.name(&artifacts.objects))));
+        pending.push((obj, pos, format!("field {} is unused", obj.name(&artifacts.objects))));
     }
 
-    for (pos, message) in pending {
+    if pending.len() > 1 {
+        let wanted: HashSet<ObjectId> = pending.iter().map(|(obj, ..)| *obj).collect();
+        let met = FirstMet {
+            info,
+            types: &artifacts.types,
+            objects: &artifacts.objects,
+            scopes: &artifacts.scopes,
+            packages: &artifacts.packages,
+            pkg_scope,
+            fset: &fset,
+            opts: &opts,
+            wanted,
+            order: HashMap::default(),
+        }
+        .walk(pass.files());
+        pending.sort_by_key(|(obj, pos, _)| (met.get(obj).copied().unwrap_or(usize::MAX), *pos));
+    }
+    for (_, pos, message) in pending {
         pass.reportf(pos, message);
     }
     Ok(None)

@@ -33,8 +33,20 @@ enum DeclKind {
     Constant,
     Parameter,
     NamedReturn,
-    Receiver,
     TypeParam,
+}
+
+impl DeclKind {
+    /// The order `run` checks them in: `checkVariables`, `checkParams`,
+    /// `checkReturns`, `checkTypeParams`.
+    fn rank(self) -> u8 {
+        match self {
+            DeclKind::Variable | DeclKind::Constant => 0,
+            DeclKind::Parameter => 1,
+            DeclKind::NamedReturn => 2,
+            DeclKind::TypeParam => 3,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +54,7 @@ struct DeclInfo {
     name: String,
     typ: String,
     kind: DeclKind,
+    name_pos: u32,
     report_pos: u32,
     decl_line: i64,
     /// Present when declared via `:=` / `=` AssignStmt (for `ok` heuristics).
@@ -244,6 +257,7 @@ fn register_field_names(
                 name: name.name.clone(),
                 typ: typ.clone(),
                 kind,
+                name_pos: name.pos().0 as u32,
                 report_pos: field.pos().0 as u32,
                 decl_line: line_of(fset, field.pos()),
                 assign_ok: None,
@@ -294,7 +308,8 @@ fn collect_decls(
                                 pass,
                                 fset,
                                 recv,
-                                DeclKind::Receiver,
+                                // A receiver is one of `paramIdents`.
+                                DeclKind::Parameter,
                                 &mut decls,
                             );
                         }
@@ -353,6 +368,7 @@ fn collect_decls(
                                 name: name.name.clone(),
                                 typ,
                                 kind,
+                                name_pos: name.pos().0 as u32,
                                 report_pos: name.pos().0 as u32,
                                 decl_line: line_of(fset, name.pos()),
                                 assign_ok: None,
@@ -380,6 +396,7 @@ fn collect_decls(
                             name: ident.name.clone(),
                             typ,
                             kind: DeclKind::Variable,
+                            name_pos: ident.pos().0 as u32,
                             // `pass.Reportf(variable.assign.Pos(), …)` — the
                             // AssignStmt's first LHS operand, i.e. the name
                             // being complained about, not the `:=` after it.
@@ -478,8 +495,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let composite_lits = collect_composite_lits(pass);
     let distances = compute_distances(pass, &fset, &decls, &composite_lits);
 
+    // The order decides which finding of a line `uniq-by-line` keeps, and which
+    // three of a text `max-same-issues` does. Upstream finishes one kind before
+    // the next; inside a kind it ranges over a map, and here it is the source
+    // order.
+    let mut ordered: Vec<(&ObjectId, &DeclInfo)> = decls.iter().collect();
+    ordered.sort_unstable_by_key(|(_, d)| (d.kind.rank(), d.name_pos));
+
     let mut pending: Vec<(u32, String)> = Vec::new();
-    for (obj, decl) in &decls {
+    for (obj, decl) in ordered {
         let dist = distances.get(obj).copied().unwrap_or(0);
         if ignore_names.contains(&decl.name) {
             continue;
@@ -523,12 +547,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             DeclKind::NamedReturn => {
                 format!(
                     "return value name '{}' is too short for the scope of its usage",
-                    decl.name
-                )
-            }
-            DeclKind::Receiver => {
-                format!(
-                    "method receiver name '{}' is too short for the scope of its usage",
                     decl.name
                 )
             }

@@ -1,0 +1,30 @@
+# Golden case: which tagliatelle finding of a field is kept.
+#
+# `uniq-by-line` stays at its default (on). Upstream's `analyze` goes through
+# `extended-rules` before `rules`, so the yaml finding is the one that stays.
+# Two keys of the same table have no order upstream — it ranges over a map — so
+# there is one of each here.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - tagliatelle
+  settings:
+    tagliatelle:
+      case:
+        rules:
+          json: camel
+          header: ""
+        extended-rules:
+          yaml:
+            case: snake
+            extra-initialisms: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
+  tests: true

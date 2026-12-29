@@ -9802,6 +9802,10 @@ fn atomictypes_has_kv_key_use(pass: &Pass<'_>, obj: ObjectId) -> bool {
     hit
 }
 
+fn atomictypes_obj_pos(pass: &Pass<'_>, obj: ObjectId) -> u32 {
+    pass.pkg().type_artifacts.as_ref().map_or(0, |a| obj.pos(&a.objects))
+}
+
 fn atomictypes_use_count(pass: &Pass<'_>, obj: ObjectId) -> usize {
     let Some(info) = pass.types_info() else {
         return 0;
@@ -9902,6 +9906,9 @@ fn check_atomictypes(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
     // the atomic type. Such a literal names no field, so the field's uses
     // never show it.
     let unkeyed_fields = atomictypes_unkeyed_fields(pass);
+    // `for v, funcName := range vars`, a map: in source order here.
+    let mut cands: Vec<(ObjectId, AtomicCand<'_>)> = cands.into_iter().collect();
+    cands.sort_by_cached_key(|(obj, _)| atomictypes_obj_pos(pass, *obj));
     for (obj, cand) in cands {
         if unkeyed_fields.contains(&obj) {
             continue;

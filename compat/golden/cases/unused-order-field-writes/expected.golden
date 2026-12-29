@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unused-order-field-writes
+# Produced by running golangci-lint on compat/golden/cases/unused-order-field-writes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+order.go:6:17:unused::field mu is unused
+order.go:7:17:unused::field mu is unused
+order.go:8:17:unused::field mu is unused
+order.go:14:17:unused::field key is unused
+order.go:15:17:unused::field key is unused
+order.go:16:17:unused::field key is unused
+order.go:20:6:unused::func dead is unused
+order.go:22:17:unused::field read is unused
+order.go:23:17:unused::field read is unused
+order.go:25:17:unused::field read is unused
+order.go:28:6:unused::func deadPath is unused
+order.go:30:17:unused::field path is unused
+order.go:31:17:unused::field path is unused
+order.go:33:17:unused::field path is unused
+order.go:35:16:unused::field n is unused

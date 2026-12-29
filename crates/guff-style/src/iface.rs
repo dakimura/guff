@@ -268,6 +268,13 @@ fn diag(pos: Pos, message: String) -> Diagnostic {
     }
 }
 
+/// Each check ranges over a map upstream, so the order of its findings, and with
+/// it what golangci's limits keep, varies between runs. Here it is the source
+/// order.
+fn in_source_order(found: &mut [Diagnostic]) {
+    found.sort_by_key(|d| d.pos);
+}
+
 fn remove_fix(message: &str, start: Pos, end: Pos) -> SuggestedFix {
     SuggestedFix {
         message: message.to_string(),
@@ -349,6 +356,7 @@ fn check_identical(pass: &Pass<'_>, cm: &Comments, out: &mut Vec<Diagnostic>) {
         }
     }
 
+    let first = out.len();
     for (name, mut others) in identicals {
         others.sort();
         let other_names = others.join(", ");
@@ -360,6 +368,7 @@ fn check_identical(pass: &Pass<'_>, cm: &Comments, out: &mut Vec<Diagnostic>) {
             ),
         ));
     }
+    in_source_order(&mut out[first..]);
 }
 
 // ---------------------------------------------------------------------------
@@ -434,6 +443,7 @@ fn check_unused(pass: &Pass<'_>, cm: &Comments, exclude: &str, out: &mut Vec<Dia
         });
     }
 
+    let first = out.len();
     for entry in ifaces.into_values() {
         let (start, end) = if entry.single_spec {
             let start = cm
@@ -460,6 +470,7 @@ fn check_unused(pass: &Pass<'_>, cm: &Comments, exclude: &str, out: &mut Vec<Dia
         }
         out.push(d);
     }
+    in_source_order(&mut out[first..]);
 }
 
 // ---------------------------------------------------------------------------
@@ -545,6 +556,7 @@ fn check_unusedmethod(pass: &Pass<'_>, cm: &Comments, exclude: &str, out: &mut V
         }
     }
 
+    let first = out.len();
     for (obj, entry) in unused_methods {
         let ObjectData::Func(f) = artifacts.objects.get(obj) else {
             continue;
@@ -569,6 +581,7 @@ fn check_unusedmethod(pass: &Pass<'_>, cm: &Comments, exclude: &str, out: &mut V
         }
         out.push(d);
     }
+    in_source_order(&mut out[first..]);
 }
 
 // ---------------------------------------------------------------------------

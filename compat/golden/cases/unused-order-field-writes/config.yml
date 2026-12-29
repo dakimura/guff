@@ -1,0 +1,21 @@
+# Golden case: which three findings are kept when a write is not a use.
+#
+# `max-same-issues` is 3, its default. Findings of one text are fields
+# and methods of the same name, and locals of different functions.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unused
+  settings:
+    unused:
+      field-writes-are-uses: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 3
+
+run:
+  timeout: 5m
+  tests: true

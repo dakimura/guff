@@ -120,6 +120,10 @@ pub(crate) fn collect_g602(
     let mut reports: HashMap<(FuncId, InstrId), &'static str> = HashMap::new();
     collect_reports(prog, src_funcs, &mut reports);
 
+    // Upstream ranges over a map here, so which finding of a line, or which
+    // three of a text, golangci keeps is different from run to run. Source
+    // order is one of the orders it can produce, and the same one every time.
+    let first = pending.len();
     for ((fid, iid), msg) in reports {
         let func = prog.functions.get(fid);
         let pos = func.pos(iid);
@@ -127,6 +131,7 @@ pub(crate) fn collect_g602(
             pending.push((pos.0 as u32, pos.0 as u32, msg.to_string()));
         }
     }
+    pending[first..].sort_unstable();
 }
 
 fn collect_reports(

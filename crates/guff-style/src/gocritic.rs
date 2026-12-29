@@ -68,7 +68,7 @@
 //! redundantSprint true `fmt.Stringer` Implements (method-name heuristic).
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -5023,10 +5023,12 @@ fn check_builtin_shadow_decl(decl: &Decl, pending: &mut Pending) {
 }
 
 fn check_dup_import(pass: &Pass<'_>, file: &File, pending: &mut Pending) {
-    let mut by_path: HashMap<String, Vec<&guff::ast::ImportSpec>> = HashMap::new();
+    let mut by_path: BTreeMap<String, Vec<&guff::ast::ImportSpec>> = BTreeMap::new();
     for imp in &file.imports {
         by_path.entry(imp.path.value.clone()).or_default().push(imp);
     }
+    // The findings are sorted by line at the end, which leaves those of one line
+    // as they come: by path here, where upstream ranges over a map.
     for import_list in by_path.values() {
         if import_list.len() < 2 {
             continue;

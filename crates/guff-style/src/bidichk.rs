@@ -4,7 +4,7 @@
 //! characters (Trojan Source). Unlike AST-based linters, this inspects comments
 //! and string literals too.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fs;
 use std::sync::OnceLock;
 
@@ -33,8 +33,8 @@ const RUNE_NAME_RLI: &str = "RIGHT-TO-LEFT-ISOLATE";
 const RUNE_NAME_FSI: &str = "FIRST-STRONG-ISOLATE";
 const RUNE_NAME_PDI: &str = "POP-DIRECTIONAL-ISOLATE";
 
-fn default_disallowed() -> HashMap<&'static str, char> {
-    HashMap::from([
+fn default_disallowed() -> BTreeMap<&'static str, char> {
+    BTreeMap::from([
         (RUNE_NAME_LRE, RUNE_LRE),
         (RUNE_NAME_RLE, RUNE_RLE),
         (RUNE_NAME_PDF, RUNE_PDF),
@@ -47,12 +47,12 @@ fn default_disallowed() -> HashMap<&'static str, char> {
     ])
 }
 
-fn resolve_disallowed(opts: &BidichkOptions) -> HashMap<&'static str, char> {
+fn resolve_disallowed(opts: &BidichkOptions) -> BTreeMap<&'static str, char> {
     if opts.disallowed_runes.is_empty() {
         return default_disallowed();
     }
     let defaults = default_disallowed();
-    let mut out = HashMap::new();
+    let mut out = BTreeMap::new();
     for name in &opts.disallowed_runes {
         if let Some((&key, &r)) = defaults.iter().find(|(k, _)| *k == name) {
             out.insert(key, r);
@@ -61,11 +61,12 @@ fn resolve_disallowed(opts: &BidichkOptions) -> HashMap<&'static str, char> {
     out
 }
 
-fn check_body(body: &[u8], base_pos: u32, disallowed: &HashMap<&str, char>, pending: &mut Vec<(u32, String)>) {
+fn check_body(body: &[u8], base_pos: u32, disallowed: &BTreeMap<&str, char>, pending: &mut Vec<(u32, String)>) {
     let body_str = match std::str::from_utf8(body) {
         Ok(s) => s,
         Err(_) => return,
     };
+    // By name: upstream ranges over a map here, one name after the other.
     for (&name, &r) in disallowed {
         let mut start = 0usize;
         while let Some(idx) = body_str[start..].find(r) {
