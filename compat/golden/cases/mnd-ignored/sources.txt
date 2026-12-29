@@ -1,0 +1,6 @@
+mnd.go         crates/guff-lint/tests/testdata/configregex/mnd/mnd.go
+gen/gen.go     crates/guff-lint/tests/testdata/configregex/mnd/gen/gen.go
+magic1.go      crates/guff-lint/tests/testdata/configregex/mnd/magic1.go
+magic1_x.go    crates/guff-lint/tests/testdata/configregex/mnd/magic1_x.go
+lines.go       crates/guff-lint/tests/testdata/configregex/mnd/lines.go
+my_testxgo.go  crates/guff-lint/tests/testdata/configregex/mnd/my_testxgo.go

@@ -41870,4 +41870,20 @@ go.mod に知らないディレクティブがある、`go` 行が 2 つある�
 
 テスト: golden `revive-string-format`（29 件。直す前は 3 件だけ一致）、`revive-imports-blocklist-glob`（11 件。前は 5 件）、`revive-file-header`（7 件。前は 6 件一致、余分 6 件）、`gostd_regexp.rs` の `to_rust_*`。
 
-残り: (1) 同じ scope を 2 回書くと（`f, f`）、上流は `uniq-by-line: false` で同じ指摘を 2 件出す。guff は 1 件。(2) `string-format` の 2 文字のパターン `!a` で上流は panic して exit 3 になる。guff はその引数を無視する。(3) revive 以外の linter の設定の正規表現は、まだ `regex` crate の読み方のまま。`to_rust` を通せば直る。(4) `regex` crate の上限（大きさ 10 MiB、入れ子 250）を超えるパターンは、何も言わずに無視する。`to_rust` の出力は元より括弧が多いので、入れ子は 60 段あたりで超える。
+残り: (1) 同じ scope を 2 回書くと（`f, f`）、上流は `uniq-by-line: false` で同じ指摘を 2 件出す。guff は 1 件。(2) `string-format` の 2 文字のパターン `!a` で上流は panic して exit 3 になる。guff はその引数を無視する。(3) `regex` crate の上限（大きさ 10 MiB、入れ子 250）を超えるパターンは、何も言わずに無視する。`to_rust` の出力は元より括弧が多いので、入れ子は 60 段あたりで超える。
+
+### 2026-12-29 — 設定の正規表現を全部 Go の意味で読む（`exclusions`・各 linter・importas・forbidigo・mnd）
+
+revive だけだった前の項の続き。設定に書く正規表現は、Go と `regex` crate で意味の違う形がある（`\w`・`\d`・`\s`・`\b` の範囲、`\<`、`\Q…\E`、`a{,2}`、`\141`、`[[]`、`[a&&b]`）。Go だけの書き方だと、guff は警告を出して除外ルールを捨てていた。
+
+- **共通**: `guff_analysis::regex_cache::cached_go_regex`。受け付ける形・意味・エラー文言が Go のもの。`linters.exclusions`・`severity.rules`・`formatters.exclusions.paths`・v1 の `issues.exclude*` と、asasalint・exhaustive・exhaustruct（v4・v5）・forbidigo・goconst・godot・goheader・gosec（G101・G111・G117）・ireturn・reassign・spancheck・testifylint・testpackage・unqueryvet・wrapcheck が通る。変換後が入れ子の上限（元のパターンで 60 段あたり）を超えたときは、元のパターンを `regex` crate で読む。`as_str()` は変換後の文字列なので、文言には元の文字列を出す。
+- **mnd**: `ignored-functions` と `ignored-files` を正規表現として読んでいなかった（末尾の一致と部分一致）。golangci-lint のリファレンスにある `^math\.`・`^http\.StatusText$`・`magic1_.+\.go$` が、どれも効いていなかった。ファイルは名前だけでなく絶対パスで照合し、`//line` の後は書き換え後の名前になる。リストは `,` で繋いで渡るので、`,` を含むパターンは 2 つに割れる。既定の `_test.go`・`time.Date` なども部分一致。`checks: []` は既定に戻る（全部止めていた）。
+- **importas**: 別名の展開を `Regexp.ReplaceAllString` に合わせた（`guff_gostd::regexp::Template`）。`$1pkg` は `1pkg` という名前のグループで、空になる。guff は `${1}pkg` と読み替えていた（コメントの前提が逆だった）。パターンは `^pkg$` なので `fmt|net/http` は全体を囲まない。`(?P<1a>…)` と、同じ名前の 2 つのグループも扱う。
+- **forbidigo**: パターンに書いた理由 `(# use log)?` を、構文木から上流と同じ手順で取り出す（`Regexp.String` を移植）。`$` が後ろにある形（`^fmt\.Println(# use log)?$`）を読めていなかった。理由は `msg` より優先し、`.` のような文字でない所で切れる（`(# use log.Print)?` は `use log`）。`package` 句の名前も照合する。
+- **Windows**: パターンの `/` を `[/\\]` に書き換えるのをやめた。照合するパスは Windows でも `/` 区切りにしてあるので不要で、`[^/]+` の中に入ると Go の読み方では壊れる。
+
+**測定**: 2.16.0 と、パターン 54 通り × 設定の場所 10 通り（540 組、上流の指摘は延べ 12,833 件）で比べた。直す前は 398 組、直した後は 535 組が一致。残り 5 組は、上流が設定を拒む形。importas の別名は 81 通りで 50 → 81、forbidigo の理由は 18 通りで 5 → 18。`Regexp.String` と別名の展開は、乱数 25 万件で Go と比べて差は同名グループの 1 件だけで、それを直してから別の乱数 14 万件で差 0。corpus 125 repo を repo の設定で main と比べ、124 が一致（23 は両側 0 件）。残る grafana の 1 件は gosec の G602 で、main でも実行ごとに列が変わる。
+
+テスト: golden `config-regex-linters`・`config-regex-exclusions`・`importas-templates`・`mnd-ignored`・`forbidigo-comment`（main では 5 件とも赤）、`gostd_regexp.rs` の `patterns_and_templates_print_as_in_go`（`compat/oracles/regen.sh goregexp-string`）。
+
+残り: (1) Go が拒むパターンで、上流は exit 3 になる（使っていない linter の設定でも、asasalint などは止まる）。guff はそのパターンを無視して続ける。`exclusions`・`severity` は以前から拒む。(2) forbidigo は、ラベル（`goto end`・`break loop`）と、左が識別子でないセレクタの右の名前（`s.Builder.Len` の `Len`）を照合しない。`(*S).Meth` は `*S.Meth` と出す（どれも以前から）。(3) gomodguard の `match-type: regex`、gomoddirectives の `toolchain-pattern`・`go-version-pattern`、unqueryvet の `ignored-functions` は未実装。(4) gosec の G602 は、同じ行に候補が 2 つあると、guff がどちらを出すかが実行ごとに変わる（grafana の `cipher_aesgcm.go:110`）。

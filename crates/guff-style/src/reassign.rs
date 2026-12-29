@@ -26,7 +26,7 @@ fn compile_pattern(opts: &ReassignOptions) -> Option<Regex> {
     } else {
         format!("^({})$", opts.patterns.join("|"))
     };
-    guff_analysis::regex_cache::cached_regex(&source).ok()
+    guff_analysis::regex_cache::cached_go_regex(&source).ok()
 }
 
 fn report_imported(

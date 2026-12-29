@@ -5,7 +5,9 @@
 //!
 //! Regenerate with `compat/oracles/regen.sh goregexp`.
 
-use guff_staticcheck::gostd::regexp::{compile_bytes, to_rust, CompileResult};
+use guff_staticcheck::gostd::regexp::{
+    compile_bytes, to_rust, CompileResult, NodeId, Regexp, Template,
+};
 
 const GROUND_TRUTH: &str = include_str!("testdata/gostd/regexp_compile.tsv");
 
@@ -198,6 +200,48 @@ fn to_rust_matches_what_go_matches() {
         }
     }
     assert!(rows > 1000, "{rows} rows");
+    assert!(wrong.is_empty(), "{} wrong: {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
+}
+
+/// `Regexp::string` against `syntax.Regexp.String` of every subexpression, and
+/// `Template` against `Regexp.ReplaceAllString`.
+///
+/// Regenerate with `compat/oracles/regen.sh goregexp-string`.
+#[test]
+fn patterns_and_templates_print_as_in_go() {
+    fn strings(re: &Regexp<'_>, node: NodeId, out: &mut Vec<String>) {
+        out.push(re.string(node));
+        for &sub in re.sub(node) {
+            strings(re, sub, out);
+        }
+    }
+    let (mut patterns, mut templates) = (0, 0);
+    let mut wrong = Vec::new();
+    for line in include_str!("testdata/gostd/regexp_string.tsv").lines() {
+        let fields: Vec<String> = line
+            .trim_end()
+            .split('\t')
+            .map(|f| String::from_utf8(unhex(f.trim_end_matches('.'))).expect("UTF-8"))
+            .collect();
+        let pattern = &fields[0];
+        let (got, want) = if let [_, template, want] = fields.as_slice() {
+            templates += 1;
+            let re = regex::Regex::new(&to_rust(pattern).unwrap()).unwrap();
+            let template = Template::new(pattern, template).unwrap();
+            let expand = |c: &regex::Captures<'_>| template.expand(|i| c.get(i).map(|m| m.as_str()));
+            (re.replace_all("aab b", expand).into_owned(), want)
+        } else {
+            patterns += 1;
+            let re = Regexp::parse(pattern).unwrap_or_else(|| panic!("{pattern:?} compiles in Go"));
+            let mut all = Vec::new();
+            strings(&re, re.root(), &mut all);
+            (all.join("\0"), &fields[1])
+        };
+        if got != *want {
+            wrong.push(format!("{fields:?}: {got:?}"));
+        }
+    }
+    assert!(patterns > 1000 && templates > 400, "{patterns} {templates}");
     assert!(wrong.is_empty(), "{} wrong: {:#?}", wrong.len(), &wrong[..wrong.len().min(20)]);
 }
 

@@ -1,0 +1,48 @@
+# Golden case: the patterns of `linters.exclusions` and `severity.rules` are Go
+# regular expressions (see config-regex-linters).
+version: "2"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - gochecknoglobals
+    - godot
+    - mnd
+    - testpackage
+  settings:
+    godot:
+      scope: all
+  exclusions:
+    generated: disable
+    rules:
+      # `ſs` starts with no word character, `x٣` holds no digit.
+      - linters: [gochecknoglobals]
+        text: '^\w+ is|\bs|\d is'
+      - linters: [mnd]
+        source: '\bF\W\('
+      - linters: [godot]
+        source: '\<b\\>|\Qa{,2}\E'
+      - linters: [mnd]
+        source: 'x a{,2}|\<StatusText'
+      - linters: [testpackage]
+        path: '\Q-y\E'
+      - linters: [testpackage]
+        path-except: '[[a]b_\w+\.go$'
+    paths: ['\<p2', '\Qp2/\E[a&&p]2\.go$']
+
+severity:
+  default: low
+  rules:
+    - severity: ascii
+      linters: [mnd]
+      text: '\b\d\b'
+    - severity: global
+      text: '\bg|é\b'

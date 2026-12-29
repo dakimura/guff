@@ -31,6 +31,9 @@
 // The -match flag emits what the patterns match, for to_rust in the same file,
 // which rewrites a Go pattern for Rust's regex crate.
 //
+// The -string flag emits how Go prints the parsed patterns, and what its
+// replacement templates expand to, for Regexp and Template there.
+//
 // Regenerate with ../regen.sh; never hand-edit the output.
 package main
 
@@ -392,9 +395,53 @@ func emitMatches(w *bufio.Writer) {
 	}
 }
 
+// subStrings is String of re and of every subexpression, parents first.
+func subStrings(re *syntax.Regexp) []string {
+	all := []string{re.String()}
+	for _, sub := range re.Sub {
+		all = append(all, subStrings(sub)...)
+	}
+	return all
+}
+
+// templates are replacements for the groups of templatePatterns.
+var templates = []string{
+	"", "x", "$", "$$", "$$1", "$$$1", "$1", "$2", "$3", "$0", "$01", "$00", "$1x", "$1_", "$1.x", "$1-$2",
+	"${1}x", "${1", "${1 }", "${}", "${", "$}", "$ 1", "a$", "a$b$", "$n", "${n}$1", "$n1", "$n.1", "$n$n",
+	"$\u00e9", "x$1\u00e9", "$1\u0663", "$1\u65e5", "$1\u3000", "$1\u2160", "${1\u00e9}", "$1a", "${1a}", "$_", "$99999999999",
+	"$100000000", "\\1", "$1$", "$1$$2", "$-1", "${-1}", "$+1", "$n\u0301",
+}
+
+var templatePatterns = []string{
+	"(a)(b)?", "(?P<n>a)|(b)", "a", "(?P<1a>a)", "(?P<01>b)", "(?P<_>.)", "((a)b)+", "", "(b*)", "(?i)(?P<n>A)(?P<n1>B)",
+	"(?P<n>b)|(?P<n>a)",
+}
+
+func emitStrings(w *bufio.Writer) {
+	for _, s := range corpus() {
+		re, err := syntax.Parse(s, syntax.Perl)
+		if err != nil {
+			continue
+		}
+		all := strings.Join(subStrings(re), "\x00")
+		if len(all) > 1000 {
+			// The big Unicode classes, whose ranges -match covers.
+			continue
+		}
+		fmt.Fprintf(w, "%x.\t%x.\n", s, all)
+	}
+	for _, p := range templatePatterns {
+		re := regexp.MustCompile(p)
+		for _, t := range templates {
+			fmt.Fprintf(w, "%x.\t%x.\t%x.\n", p, t, re.ReplaceAllString("aab b", t))
+		}
+	}
+}
+
 func main() {
 	rustTables := flag.Bool("rust", false, "emit the Unicode tables as a Rust source file")
 	matches := flag.Bool("match", false, "emit what each pattern matches")
+	printed := flag.Bool("string", false, "emit how each pattern and template prints")
 	flag.Parse()
 
 	w := bufio.NewWriter(os.Stdout)
@@ -405,6 +452,10 @@ func main() {
 	}
 	if *matches {
 		emitMatches(w)
+		return
+	}
+	if *printed {
+		emitStrings(w)
 		return
 	}
 	checkMaxRunesRows()

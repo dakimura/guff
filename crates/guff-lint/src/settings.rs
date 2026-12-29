@@ -4108,20 +4108,20 @@ impl WhitespaceSettings {
 
 impl MndSettings {
     pub fn to_guff_mnd(&self) -> guff_style::MndOptions {
-        let defaults = guff_style::MndOptions::default();
+        // `valueToString`: a list reaches the analyzer as a comma-separated flag.
+        let split = |list: &[String]| -> Vec<String> {
+            let flag = list.join(",");
+            flag.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect()
+        };
         guff_style::MndOptions {
-            checks: self.checks.clone().unwrap_or(defaults.checks),
-            ignored_numbers: if self.ignored_numbers.is_empty() {
-                defaults.ignored_numbers
-            } else {
-                self.ignored_numbers.clone()
+            // An empty list leaves the flag at its default.
+            checks: match self.checks.as_deref() {
+                None | Some([]) => guff_style::MndOptions::default().checks,
+                Some(checks) => split(checks),
             },
-            ignored_files: self.ignored_files.clone(),
-            ignored_functions: if self.ignored_functions.is_empty() {
-                defaults.ignored_functions
-            } else {
-                self.ignored_functions.clone()
-            },
+            ignored_numbers: split(&self.ignored_numbers),
+            ignored_files: split(&self.ignored_files),
+            ignored_functions: split(&self.ignored_functions),
         }
     }
 }

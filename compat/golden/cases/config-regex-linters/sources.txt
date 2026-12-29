@@ -1,0 +1,5 @@
+# Shared by config-regex-linters and config-regex-exclusions.
+a.go         crates/guff-lint/tests/testdata/configregex/a.go
+p2/p2.go     crates/guff-lint/tests/testdata/configregex/p2/p2.go
+ab_test.go   crates/guff-lint/tests/testdata/configregex/ab_test.go
+x-y_test.go  crates/guff-lint/tests/testdata/configregex/x-y_test.go

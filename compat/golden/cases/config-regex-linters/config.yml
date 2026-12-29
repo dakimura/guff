@@ -1,0 +1,73 @@
+# Golden case: the patterns in the linters' settings are Go regular
+# expressions. `\w`, `\d`, `\s` and `\b` are ASCII, `\<` is a character, and
+# `\Q…\E`, `a{,2}`, `\141` and `[[]` are Go's own; each linter gets a pattern
+# that the `regex` crate reads differently.
+version: "2"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - asasalint
+    - exhaustive
+    - exhaustruct
+    - forbidigo
+    - goconst
+    - godot
+    - goheader
+    - gosec
+    - ireturn
+    - mnd
+    - reassign
+    - testpackage
+    - unqueryvet
+    - wrapcheck
+  settings:
+    asasalint:
+      use-builtin-exclusions: false
+      exclude: ['\w\.\w+f$', 'F\W$']
+    exhaustive:
+      ignore-enum-members: '\w$'
+    exhaustruct:
+      exclude: ['.*\.\w+$']
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^\w+\.\w+$'
+          pkg: '\Q.com/m/\E'
+        - pattern: '\bsprintf|\141bs'
+    goconst:
+      min-len: 1
+      ignore-string-values: ['^\w+$', 'a{,2}', '\s']
+    godot:
+      exclude: ['\Qa{,2}\E', '\<b', 'é\b']
+    goheader:
+      values:
+        regexp:
+          what: '\Q[&&]\E'
+      template: '{{ WHAT }}.'
+    gosec:
+      includes: [G101]
+      config:
+        G101:
+          pattern: '(?i)\bpassw\w+$'
+          ignore_entropy: true
+    ireturn:
+      allow: ['\.\w+$']
+    mnd:
+      ignored-functions: ['^\w+$', '\.\w+$']
+    reassign:
+      patterns: ['Err\w+', 'Err[[_]9']
+    testpackage:
+      skip-regexp: '/\w+_test\.go$'
+    unqueryvet:
+      allowed-patterns: ['\w$']
+    wrapcheck:
+      ignore-interface-regexps: ['\.\w+$']

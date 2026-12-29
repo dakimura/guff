@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh forbidigo-comment
+# Produced by running golangci-lint on compat/golden/cases/forbidigo-comment/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+forbid.go:2:9:forbidigo::use of `forbid` forbidden by pattern `^forbid$`
+forbid.go:20:2:forbidigo::use of `f01` forbidden because "use log"
+forbid.go:21:2:forbidigo::use of `f02` forbidden because "use log"
+forbid.go:22:2:forbidigo::use of `f03` forbidden because "use log\\\\.Print, (not) fmt!"
+forbid.go:23:2:forbidigo::use of `f04` forbidden because "from the pattern"
+forbid.go:24:2:forbidigo::use of `f05` forbidden because "from msg"
+forbid.go:25:2:forbidigo::use of `f06` forbidden because "?"
+forbid.go:26:2:forbidigo::use of `f07` forbidden because "x y"
+forbid.go:27:2:forbidigo::use of `f08` forbidden because "[xy]"
+forbid.go:28:2:forbidigo::use of `f09` forbidden by pattern `(?i)F09(# folded)?`
+forbid.go:29:2:forbidigo::use of `f10` forbidden because "dont [esu]"
+forbid.go:30:2:forbidigo::use of `f11` forbidden because "日本\\\\x{3000}é \\"q\\" \\\\\\\\"
+forbid.go:31:2:forbidigo::use of `f12` forbidden because "in front"
+forbid.go:32:2:forbidigo::use of `f13` forbidden because "named"
+forbid.go:33:2:forbidigo::use of `f14` forbidden because "日本\\u3000é\\u00a0"

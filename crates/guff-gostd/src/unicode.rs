@@ -31,6 +31,12 @@ pub fn simple_fold(r: i32) -> i32 {
     }
 }
 
+/// The runes of `lo..=hi` that [`simple_fold`] does not map to themselves.
+pub(crate) fn folding_runes(lo: i32, hi: i32) -> impl Iterator<Item = i32> {
+    let from = SIMPLE_FOLD.partition_point(|&(r, _)| i64::from(r) < i64::from(lo));
+    SIMPLE_FOLD[from..].iter().map(|&(r, _)| r as i32).take_while(move |&r| r <= hi)
+}
+
 /// `strings.EqualFold`: whether `s` and `t` are equal under simple Unicode
 /// case folding.
 ///

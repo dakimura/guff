@@ -1,0 +1,76 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh importas-templates
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/importas-templates/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/imp.go
++++ b/imp.go
+@@ -2,37 +2,37 @@
+ package imp
+ 
+ import (
+-	b "bufio"
+-	y "bytes"
+-	h "crypto/sha256"
+-	j "encoding/json"
+-	x "encoding/xml"
+-	f "fmt"
+-	"go/ast"
+-	t "go/token"
+-	a "math/big"
+-	w "net/http"
+-	u "net/url"
+-	"os"
++	"bufio"
++	bpkg "bytes"
++	"crypto/sha256"
++	jsonjson "encoding/json"
++	zxm "encoding/xml"
++	web "fmt"
++	$1 "go/ast"
++	tok "go/token"
++	mbig "math/big"
++	web "net/http"
++	${1 "net/url"
++	shadowed "os"
+ 	p "path/filepath"
+ 	s "strings"
+-	c "unicode/utf8"
++	8 "unicode/utf8"
+ )
+ 
+ var (
+-	_ = b.NewReader
+-	_ = y.ToUpper
+-	_ = h.New
+-	_ = j.Marshal
+-	_ = x.Marshal
+-	_ = f.Sprint
+-	_ = ast.Print
+-	_ = t.NewFileSet
+-	_ = a.NewInt
+-	_ = w.StatusText
+-	_ = u.Parse
+-	_ = os.Args
++	_ = bufio.NewReader
++	_ = bpkg.ToUpper
++	_ = sha256.New
++	_ = jsonjson.Marshal
++	_ = zxm.Marshal
++	_ = web.Sprint
++	_ = $1.Print
++	_ = tok.NewFileSet
++	_ = mbig.NewInt
++	_ = web.StatusText
++	_ = ${1.Parse
++	_ = shadowed.Args
+ 	_ = p.Join
+ 	_ = s.ToUpper
+-	_ = c.RuneLen
++	_ = 8.RuneLen
+ )

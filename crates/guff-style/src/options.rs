@@ -183,7 +183,9 @@ impl Default for WhitespaceOptions {
 pub struct MndOptions {
     pub checks: Vec<String>,
     pub ignored_numbers: Vec<String>,
+    /// Patterns, already split at their commas.
     pub ignored_files: Vec<String>,
+    /// As `ignored_files`.
     pub ignored_functions: Vec<String>,
 }
 

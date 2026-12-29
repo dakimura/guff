@@ -865,7 +865,7 @@ fn cached_pattern(pat: &str, fallback: &'static str) -> std::sync::Arc<Regex> {
             return hit.clone();
         }
         let re = std::sync::Arc::new(
-            Regex::new(pat)
+            guff_analysis::regex_cache::cached_go_regex(pat)
                 .unwrap_or_else(|_| Regex::new(fallback).expect("default testifylint pattern")),
         );
         c.borrow_mut().insert(pat.to_string(), re.clone());
@@ -3956,7 +3956,7 @@ impl<'a> RequireError<'a> {
         let fn_pat = opts
             .require_error_fn_pattern
             .as_deref()
-            .and_then(|p| guff_analysis::regex_cache::cached_regex(p).ok());
+            .and_then(|p| guff_analysis::regex_cache::cached_go_regex(p).ok());
 
         let mut calls_by_block: HashMap<u32, Vec<usize>> = HashMap::new();
         for (i, c) in calls.iter().enumerate() {

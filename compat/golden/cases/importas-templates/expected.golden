@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh importas-templates
+# Produced by running golangci-lint on compat/golden/cases/importas-templates/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+imp.go:5:2:importas::import "bufio" imported as "b" but must be "" according to config
+imp.go:6:2:importas::import "bytes" imported as "y" but must be "bpkg" according to config
+imp.go:7:2:importas::import "crypto/sha256" imported as "h" but must be "" according to config
+imp.go:8:2:importas::import "encoding/json" imported as "j" but must be "jsonjson" according to config
+imp.go:9:2:importas::import "encoding/xml" imported as "x" but must be "zxm" according to config
+imp.go:10:2:importas::import "fmt" imported as "f" but must be "web" according to config
+imp.go:11:2:importas::import "go/ast" imported without alias but must be with alias "$1" according to config
+imp.go:12:2:importas::import "go/token" imported as "t" but must be "tok" according to config
+imp.go:13:2:importas::import "math/big" imported as "a" but must be "mbig" according to config
+imp.go:14:2:importas::import "net/http" imported as "w" but must be "web" according to config
+imp.go:15:2:importas::import "net/url" imported as "u" but must be "${1" according to config
+imp.go:16:2:importas::import "os" imported without alias but must be with alias "shadowed" according to config
+imp.go:19:2:importas::import "unicode/utf8" imported as "c" but must be "8" according to config
