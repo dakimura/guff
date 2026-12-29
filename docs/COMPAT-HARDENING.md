@@ -41966,8 +41966,29 @@ go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・
 
 **測定**: 直した版は、全 linter を有効にした既定の設定で 31 repo が 3 回とも同じ（ほかに型エラーで typecheck しか出ない 5 repo も回したが、順序の証拠にはならない）。gosec だけの設定でも、揺れていた k9s・loki・minio が 10 回とも同じ。上限を外した集合は 12 repo で main と同じ。`unused` だけの既定の設定を 16 repo で 2.16.0 と比べると、gitea（50 件）の食い違いが 62 行から 0 行になり、ほかは前から一致。
 
-`unused` の順は、65 の形と乱数の package でも `field-writes-are-uses`・`post-statements-are-reads` の 4 通りで 2.16.0 と比べた。1 行に指摘が 2 件以上あって集合が一致する行のうち、残る指摘が違ったのは 0 行（乱数 500 package。最初の版では、そのうち 250 package で 102 行）。乱数では、順ではなく集合の差が 3 つ見つかり、まだ直していない（どれも guff の誤報で、前からある）: `T{deep: 1}`（Go 1.27 の昇格フィールドのキー）で途中の埋め込みフィールドを使用に数えない（その型ごと未使用と誤ると、上流が出すフィールドの指摘のほうは消える）。`unsafe.Pointer` との変換で、入れ子の構造体のフィールドまで使用に数えない（上流は `useAllFieldsRecursively`）。`[]*T{{f: 1}}` の内側は上流では構造体のリテラルとして扱われず、キーは読みになる（`field-writes-are-uses: false` で差が出る）。
+`unused` の順は、65 の形と乱数の package でも `field-writes-are-uses`・`post-statements-are-reads` の 4 通りで 2.16.0 と比べた。1 行に指摘が 2 件以上あって集合が一致する行のうち、残る指摘が違ったのは 0 行（乱数 500 package。最初の版では、そのうち 250 package で 102 行）。乱数では、順ではなく集合の差が 3 つ見つかった（どれも guff の誤報で、前からある。次の項で直した）: `T{deep: 1}`（Go 1.27 の昇格フィールドのキー）で途中の埋め込みフィールドを使用に数えない（その型ごと未使用と誤ると、上流が出すフィールドの指摘のほうは消える）。`unsafe.Pointer` との変換で、入れ子の構造体のフィールドまで使用に数えない（上流は `useAllFieldsRecursively`）。`[]*T{{f: 1}}` の内側は上流では構造体のリテラルとして扱われず、キーは読みになる（`field-writes-are-uses: false` で差が出る）。
 
 テスト: golden `varnamelen-order`・`tagliatelle-order`・`unused-order`（どれも `uniq-by-line` は既定のまま）・`unused-order-limits`（`max-same-issues: 3`）・`unused-order-field-writes`（`field-writes-are-uses: false`）。2.16.0 は 6〜10 回とも同じ結果。上流も揺れる check は golden にできないので、単体テスト `findings_come_in_source_order` ほか 5 本が順序を見る。`src` だけ main に戻すと、見ている check は全部落ちる。
 
 **新しい check を書くとき**: ハッシュの map や set を走査しながら `report` しない。上流が map を走査していても、並べ替えてから報告する。
+
+### 2026-12-30 — `unused`: 名前の書かれていないフィールドの使用を、式の型から決める
+
+`unused` は、リテラルや変換で使われるフィールドを「その named type が宣言したフィールドの表」から引いていた。上流は named type を見ない。式の型の core type が構造体なら、その構造体のフィールドのオブジェクトをそのまま使う。guff も同じにした（`Shapes`。報告順を決める `FirstMet` と同じ関数を使う）。
+
+**直った差**（既定の設定。どれも 2.16.0 で測った）:
+- **昇格キー**（Go 1.27 の `T{deep: 1}`）: 途中の埋め込みフィールドも使用になる。これまでは埋め込みフィールドとその型を未使用と誤報していた。
+- **`unsafe.Pointer` との変換**: 値で持つ構造体と配列の中まで使用になる（ポインタ・スライス・map の先は見ない）。無名の構造体、`*T` の別名、型パラメータでも同じ。`structs.HostLayout` を持つ構造体も同じ関数で中まで見る。
+- **構造体どうしの変換**: 片側が無名の構造体、`type B A`、型パラメータでも、フィールドどうしが結び付く。
+- **`[]*T{{1, 2}}`**: 内側のリテラルの型は `*T` で、上流はこれを構造体と見なさない。フィールドは使用にならない（guff の見落とし）。`field-writes-are-uses: false` の `[]*T{{f: 1}}` は、同じ理由でキーが読みになる（guff の誤報）。
+- **`type S = struct{…}`**: エイリアスもフィールドを所有する。読まれないフィールドは指摘になる（guff の見落とし）。
+- **パッケージ変数の初期化子の中（関数リテラル）で宣言した構造体**: フィールドの型は、変数ではなくフィールドが使う。これまでは、使われないフィールドだけが参照する型を見落としていた。
+- **`//lint:ignore U1000` を付けた `type B A`**: `A` が宣言したフィールドも無視の対象になる。逆に `type B *A` では対象にならない。
+
+型パラメータの制約が型 1 つ（`[P T]`）で、関数がどこからも呼ばれないと、型検査器は制約をインタフェースで包んでいない（`cached_typeset()` を引く前に、制約そのものがインタフェースかを見る）。手で書いた形では関数を呼んでいて気付かず、乱数で見つかった。
+
+**測定**: 手で書いた形 124 個 と、乱数の 1,400 package（構造体の入れ子・配列・無名・エイリアス・defined type・generic・昇格キー・変換）を `field-writes-are-uses` の 2 通りで 2.16.0 と比べ、下の「残り」(2) に当たる 2 形を除いて差は 0 件（直す前の版は、乱数のうち 400 package の既定の設定で 1,165 件）。corpus の 124 repo（consul・grafana・containerd を除く）を既定の設定で回し、2,593 件が main と全部一致。直した形は corpus には無い。
+
+テスト: golden `unused-field-paths`（154 件）・`unused-field-paths-nowrite`（193 件）、`unused_reports_the_fields_of_an_alias_of_a_struct` ほか 3 本。
+
+残り: (1) golangci-lint は、同じ行に同じ名前の使われているオブジェクトがあると指摘を捨てる（`pkg/golinters/unused` の `used[key]`、キーはファイル・行・名前）。guff には無い。`type t0 struct{ a int }; type t1 struct{ t0 }` のように 1 行に並べたときだけ差が出る。(2) パッケージ変数の初期化子の中で宣言した型と定数は、使われていなくても guff は報告しない（`FuncDecl` の中だけを候補にしている）。

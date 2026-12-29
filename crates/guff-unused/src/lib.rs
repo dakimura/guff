@@ -149,7 +149,11 @@ struct FirstMet<'a> {
     order: HashMap<ObjectId, usize>,
 }
 
-impl FirstMet<'_> {
+impl<'a> FirstMet<'a> {
+    fn shapes(&self) -> Shapes<'a> {
+        Shapes { types: self.types, objects: self.objects, packages: self.packages }
+    }
+
     fn walk(mut self, files: &[guff::ast::File]) -> HashMap<ObjectId, usize> {
         for file in files {
             for decl in &file.decls {
@@ -192,17 +196,6 @@ impl FirstMet<'_> {
             if let Some(obj) = scope.lookup_local(&name) {
                 self.object(obj);
             }
-        }
-    }
-
-    fn type_of(&self, e: &Expr) -> Option<TypeId> {
-        self.info.types.get(&e.id()).map(|tv| tv.typ)
-    }
-
-    fn struct_fields(&self, st: TypeId) -> Vec<ObjectId> {
-        match self.types.get(st) {
-            TypeData::Struct(st) => (0..st.num_fields()).map(|i| st.field(i)).collect(),
-            _ => Vec::new(),
         }
     }
 
@@ -365,7 +358,7 @@ impl FirstMet<'_> {
             .info
             .types
             .get(&lit.id)
-            .and_then(|tv| core_struct(self.types, tv.typ));
+            .and_then(|tv| self.shapes().core_struct(tv.typ));
         let Some(st) = st else {
             for elt in &lit.elts {
                 self.read(expr_ref(elt));
@@ -374,7 +367,7 @@ impl FirstMet<'_> {
         };
         if !matches!(lit.elts.first(), Some(Expr::KeyValueExpr(_))) {
             if self.opts.field_writes_are_uses && !lit.elts.is_empty() {
-                for f in self.struct_fields(st) {
+                for &f in struct_fields(self.types, st) {
                     self.object(f);
                 }
             }
@@ -399,86 +392,29 @@ impl FirstMet<'_> {
             let Expr::KeyValueExpr(kv) = elt else { continue };
             let Expr::Ident(key) = kv.key.as_ref() else { continue };
             let Some(field) = self.object_of(key) else { continue };
-            for f in self.path_to(st, origin_of(self.objects, field)) {
+            for f in self.shapes().path_to(st, origin_of(self.objects, field)) {
                 self.object(f);
             }
         }
     }
 
-    /// The embedded fields between the struct `st` and `field`, which a key
-    /// may name although it is promoted (Go 1.27).
-    fn path_to(&self, st: TypeId, field: ObjectId) -> Vec<ObjectId> {
-        let mut seen: HashSet<TypeId> = HashSet::default();
-        let mut level = vec![(st, Vec::new())];
-        while !level.is_empty() {
-            let mut next = Vec::new();
-            for (st, path) in level {
-                if !seen.insert(st) {
-                    continue;
-                }
-                for f in self.struct_fields(st) {
-                    if origin_of(self.objects, f) == field {
-                        return path;
-                    }
-                    let embedded =
-                        matches!(self.objects.get(f), ObjectData::Var(v) if v.embedded());
-                    let inner = f.typ(self.objects).filter(|_| embedded);
-                    if let Some(inner) = inner.and_then(|t| struct_type_of(self.types, t)) {
-                        let mut path = path.clone();
-                        path.push(f);
-                        next.push((inner, path));
-                    }
-                }
-            }
-            level = next;
-        }
-        Vec::new()
-    }
-
     /// Converting between two structs, or a struct and an `unsafe.Pointer`,
     /// uses their fields.
     fn conversion(&mut self, call: &CallExpr) {
-        let [arg] = call.args.as_slice() else {
-            return;
-        };
-        if call.ellipsis.is_valid() {
-            return;
-        }
-        let (Some(dst), Some(src)) = (self.type_of(&call.fun), self.type_of(arg)) else {
-            return;
-        };
-        let unsafe_pointer = |t: TypeId| {
-            matches!(
-                self.types.get(unalias_readonly(self.types, t).underlying(self.types)),
-                TypeData::Basic(b) if b.kind() == guff_types::BasicKind::UnsafePointer
-            )
-        };
-        match (core_struct_deref(self.types, dst), core_struct_deref(self.types, src)) {
-            (Some(dst), Some(src)) => {
-                for (d, s) in self.struct_fields(dst).into_iter().zip(self.struct_fields(src)) {
+        match self.shapes().conversion(self.info, call) {
+            Some(StructConversion::Structs(dst, src)) => {
+                for (&d, &s) in struct_fields(self.types, dst).iter().zip(struct_fields(self.types, src)) {
                     self.object(d);
                     self.object(s);
                 }
             }
-            (None, Some(src)) if unsafe_pointer(dst) => self.all_fields(src),
-            (Some(dst), None) if unsafe_pointer(src) => self.all_fields(dst),
-            _ => {}
+            Some(StructConversion::UnsafePointer(st)) => self.all_fields(st),
+            None => {}
         }
     }
 
-    /// `useAllFieldsRecursively`.
     fn all_fields(&mut self, typ: TypeId) {
-        let under = unalias_readonly(self.types, typ).underlying(self.types);
-        if let TypeData::Array(a) = self.types.get(under) {
-            self.all_fields(a.elem());
-            return;
-        }
-        for f in self.struct_fields(under) {
-            self.object(f);
-            if let Some(t) = f.typ(self.objects) {
-                self.all_fields(t);
-            }
-        }
+        self.shapes().all_fields(typ, &mut |f| self.object(f));
     }
 
     /// (6.6): a named struct with a `structs.HostLayout` uses all its fields.
@@ -487,8 +423,8 @@ impl FirstMet<'_> {
             field
                 .ty
                 .as_ref()
-                .and_then(|ty| self.type_of(ty))
-                .is_some_and(|t| is_host_layout(self.types, self.objects, self.packages, t))
+                .and_then(|ty| self.info.types.get(&ty.id()))
+                .is_some_and(|tv| is_host_layout(self.types, self.objects, self.packages, tv.typ))
         });
         if marked {
             if let Some(tv) = self.info.types.get(&st.id) {
@@ -566,30 +502,137 @@ fn is_host_layout(
         })
 }
 
-/// The struct that is `typeutil.CoreType(typ)`: for a type parameter, the one
-/// every type its constraint allows has.
-fn core_struct(types: &TypeArena, typ: TypeId) -> Option<TypeId> {
-    let typ = unalias_readonly(types, typ);
-    let mut core = typ.underlying(types).underlying(types);
-    if matches!(types.get(typ), TypeData::TypeParam(_)) {
-        let TypeData::Interface(i) = types.get(core) else {
-            return None;
+/// The fields of the struct type `st`; none for any other type.
+fn struct_fields(types: &TypeArena, st: TypeId) -> &[ObjectId] {
+    match types.get(st) {
+        TypeData::Struct(st) => st.fields(),
+        _ => &[],
+    }
+}
+
+/// The one-argument calls that use the fields of a struct.
+enum StructConversion {
+    /// (5.1) `dst(src)`: field *i* of either uses field *i* of the other.
+    Structs(TypeId, TypeId),
+    /// (5.2) to or from `unsafe.Pointer`: every field is used.
+    UnsafePointer(TypeId),
+}
+
+/// The questions `read` asks about the types of an expression.
+///
+/// They are answered with structs and field *objects*, never with the named
+/// type the struct belongs to: upstream has none in hand either, and
+/// `type B A`, an anonymous struct and a type parameter all come out right.
+#[derive(Clone, Copy)]
+struct Shapes<'a> {
+    types: &'a TypeArena,
+    objects: &'a ObjectArena,
+    packages: &'a PackageArena,
+}
+
+impl Shapes<'_> {
+    /// `typeutil.CoreType(typ)`: the underlying type, or for a type parameter
+    /// the one every type its constraint allows has.
+    fn core_type(self, typ: TypeId) -> Option<TypeId> {
+        let types = self.types;
+        let typ = unalias_readonly(types, typ);
+        let TypeData::TypeParam(tp) = types.get(typ) else {
+            return Some(typ.underlying(types));
+        };
+        let bound = tp.constraint()?.underlying(types);
+        let TypeData::Interface(i) = types.get(bound) else {
+            // `[P T]`: the checker wraps the bound in an interface only once
+            // something asks, which a function nobody calls does not.
+            return Some(bound);
         };
         let terms = i.cached_typeset()?.term_types()?;
         let mut unders = terms.iter().map(|t| unalias_readonly(types, *t).underlying(types));
-        core = unders.next()?;
-        if unders.any(|u| u != core) {
+        let core = unders.next()?;
+        // Two structs written out alike are identical, but not one `TypeId`.
+        let text =
+            |t| guff_types::typestring::type_string(types, self.objects, self.packages, t, None);
+        unders.all(|u| u == core || text(u) == text(core)).then_some(core)
+    }
+
+    fn core_struct(self, typ: TypeId) -> Option<TypeId> {
+        self.core_type(typ).filter(|&t| matches!(self.types.get(t), TypeData::Struct(_)))
+    }
+
+    /// The embedded fields between the struct `st` and `field`, which a key
+    /// may name although it is promoted (Go 1.27).
+    fn path_to(self, st: TypeId, field: ObjectId) -> Vec<ObjectId> {
+        let mut seen: HashSet<TypeId> = HashSet::default();
+        let mut level = vec![(st, Vec::new())];
+        while !level.is_empty() {
+            let mut next = Vec::new();
+            for (st, path) in level {
+                if !seen.insert(st) {
+                    continue;
+                }
+                for &f in struct_fields(self.types, st) {
+                    if origin_of(self.objects, f) == field {
+                        return path;
+                    }
+                    let embedded =
+                        matches!(self.objects.get(f), ObjectData::Var(v) if v.embedded());
+                    let inner = f.typ(self.objects).filter(|_| embedded);
+                    if let Some(inner) = inner.and_then(|t| struct_type_of(self.types, t)) {
+                        let mut path = path.clone();
+                        path.push(f);
+                        next.push((inner, path));
+                    }
+                }
+            }
+            level = next;
+        }
+        Vec::new()
+    }
+
+    /// The end of `read`'s `*ast.CallExpr` arm. Only a conversion gets past it:
+    /// the type of any other callee is a signature.
+    fn conversion(self, info: &Info, call: &CallExpr) -> Option<StructConversion> {
+        let [arg] = call.args.as_slice() else {
+            return None;
+        };
+        if call.ellipsis.is_valid() {
             return None;
         }
+        let fun = info.types.get(&call.fun.id())?;
+        if fun.mode != guff_types::operand::OperandMode::TypeExpr {
+            return None;
+        }
+        // `typeutil.CoreType(typeutil.Dereference(t))`
+        let core = |t: TypeId| match self.types.get(unalias_readonly(self.types, t).underlying(self.types)) {
+            TypeData::Pointer(p) => self.core_type(p.elem()),
+            _ => self.core_type(t),
+        };
+        let (dst, src) = (core(fun.typ)?, core(info.types.get(&arg.id())?.typ)?);
+        let is_struct = |t| matches!(self.types.get(t), TypeData::Struct(_));
+        let is_unsafe_pointer = |t| {
+            matches!(self.types.get(t), TypeData::Basic(b)
+                if b.kind() == guff_types::BasicKind::UnsafePointer)
+        };
+        match (is_struct(dst), is_struct(src)) {
+            (true, true) => Some(StructConversion::Structs(dst, src)),
+            (true, false) if is_unsafe_pointer(src) => Some(StructConversion::UnsafePointer(dst)),
+            (false, true) if is_unsafe_pointer(dst) => Some(StructConversion::UnsafePointer(src)),
+            _ => None,
+        }
     }
-    matches!(types.get(core), TypeData::Struct(_)).then_some(core)
-}
 
-/// [`core_struct`] of `T` or `*T` (`typeutil.Dereference`).
-fn core_struct_deref(types: &TypeArena, typ: TypeId) -> Option<TypeId> {
-    match types.get(unalias_readonly(types, typ).underlying(types)) {
-        TypeData::Pointer(p) => core_struct(types, p.elem()),
-        _ => core_struct(types, typ),
+    /// `useAllFieldsRecursively`: through structs and arrays held by value.
+    fn all_fields(self, typ: TypeId, each: &mut impl FnMut(ObjectId)) {
+        let under = unalias_readonly(self.types, typ).underlying(self.types);
+        if let TypeData::Array(a) = self.types.get(under) {
+            self.all_fields(a.elem(), each);
+            return;
+        }
+        for &f in struct_fields(self.types, under) {
+            each(f);
+            if let Some(t) = f.typ(self.objects) {
+                self.all_fields(t, each);
+            }
+        }
     }
 }
 
@@ -613,10 +656,6 @@ struct FieldModel {
     /// a field is reported only when its owner is used, otherwise the type
     /// itself is the finding and the fields go quiet (`colorAndQuieten`).
     owner: HashMap<ObjectId, ObjectId>,
-    /// `(owner type object, field name)` → index, for composite-literal keys.
-    by_name: HashMap<(ObjectId, String), usize>,
-    /// Number of fields per owner, for unkeyed composite literals.
-    arity: HashMap<ObjectId, usize>,
 }
 
 /// `T`, `*T`, an alias of either, or an instantiation → the object of the
@@ -634,32 +673,6 @@ fn named_origin_obj(types: &TypeArena, typ: TypeId) -> Option<ObjectId> {
         }
         _ => None,
     }
-}
-
-/// The type object that *owns* the fields of `typ` — the one the field index
-/// is keyed by.
-///
-/// The index is keyed by the type that writes the struct out
-/// (`type T struct{…}`), because that is the declaration honnef's `namedType`
-/// walks. A defined type over another struct type — weaviate's
-/// `type ObjTuple tuple[Replica]`, or a plain `type Alias base` — declares no
-/// fields of its own and is absent from it.
-///
-/// Upstream never asks whose fields they are: it takes
-/// `CoreType(TypeOf(node)).Fields()` and uses the field *objects*. The struct
-/// behind the defined type is the same struct, so its fields are the same
-/// objects, and one of them names the owner.
-fn field_owner_obj(types: &TypeArena, fields: &FieldModel, typ: TypeId) -> Option<ObjectId> {
-    if let Some(o) = named_origin_obj(types, typ) {
-        if fields.arity.contains_key(&o) {
-            return Some(o);
-        }
-    }
-    let st_id = struct_type_of(types, typ)?;
-    let TypeData::Struct(st) = types.get(st_id) else {
-        return None;
-    };
-    (0..st.num_fields()).find_map(|i| fields.owner.get(&st.field(i)).copied())
 }
 
 /// The `Struct` behind `T` or `*T`, following aliases and the named type's
@@ -742,13 +755,10 @@ fn struct_field_owners<'a>(
     fields: &FieldModel,
     type_obj: ObjectId,
 ) -> Option<Vec<(guff::walk::NodeRef<'a>, Vec<ObjectId>)>> {
-    if ts.assign.0 != 0 {
-        return None;
-    }
     let Expr::StructType(st) = &ts.ty else {
         return None;
     };
-    if !fields.arity.contains_key(&type_obj) {
+    if !st.fields.list.is_empty() && !fields.by_index.contains_key(&(type_obj, 0)) {
         return None;
     }
     let mut out: Vec<(guff::walk::NodeRef<'a>, Vec<ObjectId>)> = Vec::new();
@@ -811,8 +821,8 @@ impl Default for Options {
 /// so the write positions are collected once up front and consulted there.
 fn collect_write_positions(
     files: &[guff::ast::File],
-    info: &guff_types::api::Info,
-    objects: &guff_types::arena::ObjectArena,
+    info: &Info,
+    shapes: Shapes<'_>,
     opts: &Options,
 ) -> HashSet<u32> {
     let mut out = HashSet::default();
@@ -861,21 +871,21 @@ fn collect_write_positions(
                 // only matters now that the type checker records the key in
                 // `Info.Uses` (`check.recordUse(key, fld)`), which it did not
                 // before 2026-10-05.
-                // Only a key that *is* a field: a map literal's key is an
-                // ordinary expression, and `m{k: v}` reads `k`.
-                guff::walk::NodeRef::CompositeLit(lit) => {
+                // Only the keys of a *struct* are fields: a map literal's key is
+                // an ordinary expression, and `m{k: v}` reads `k`. So is the key
+                // in `[]*T{{f: 1}}` to upstream, which finds the type of that
+                // inner literal to be `*T`, no struct.
+                guff::walk::NodeRef::CompositeLit(lit)
+                    if matches!(lit.elts.first(), Some(Expr::KeyValueExpr(_)))
+                        && info
+                            .types
+                            .get(&lit.id)
+                            .is_some_and(|tv| shapes.core_struct(tv.typ).is_some()) =>
+                {
                     for elt in &lit.elts {
                         if let Expr::KeyValueExpr(kv) = elt {
                             if let Expr::Ident(key) = kv.key.as_ref() {
-                                let is_field = info.uses.get(&key.id).is_some_and(|o| {
-                                    matches!(
-                                        objects.get(*o),
-                                        guff_types::arena::ObjectData::Var(v) if v.is_field()
-                                    )
-                                });
-                                if is_field {
-                                    out.insert(key.id);
-                                }
+                                out.insert(key.id);
                             }
                         }
                     }
@@ -913,12 +923,18 @@ fn skip_spec(n: guff::walk::NodeRef<'_>, skip: &HashSet<u32>) -> bool {
 ///
 /// - **(7.1) field accesses use fields**, and reading a *promoted* field reads
 ///   every embedded field on the path (`Selection.Index`).
-/// - **unkeyed composite literals**: `T{1, 2}` names no field, so upstream
-///   walks the struct and uses them all (`FieldWritesAreUses`, on by default).
+/// - **composite literals** (`FieldWritesAreUses`, on by default): `T{1, 2}`
+///   names no field and uses them all; `T{deep: 1}` uses the embedded fields
+///   on the way to a promoted `deep` (Go 1.27). The key itself is an
+///   identifier, which [`note_uses`] sees.
 /// - **(5.1) converting between equivalent structs** makes the two structs'
 ///   fields use *each other* — not used outright: with no other access both
 ///   sides are still reported (measured).
-/// - **(5.2) converting to or from `unsafe.Pointer`** uses every field.
+/// - **(5.2) converting to or from `unsafe.Pointer`** uses every field, those
+///   of the structs and arrays inside included.
+/// - **(11.1) anonymous struct types use all their fields.** Those are never
+///   reported, but a conversion makes the fields of a named struct depend on
+///   them.
 fn note_field_uses(
     n: guff::walk::NodeRef<'_>,
     cx: &AttributeCx<'_>,
@@ -929,31 +945,16 @@ fn note_field_uses(
         info,
         types,
         objects,
+        shapes,
         fields,
         opts,
         writes,
         ..
     } = *cx;
     let use_field = |edges: &mut HashMap<ObjectId, HashSet<ObjectId>>, f: ObjectId| {
+        let f = origin_of(objects, f);
         for owner in owners {
             edges.entry(*owner).or_default().insert(f);
-        }
-    };
-    let use_all = |edges: &mut HashMap<ObjectId, HashSet<ObjectId>>,
-                   owners: &[ObjectId],
-                   typ: TypeId| {
-        let Some(ty_obj) = field_owner_obj(types, fields, typ) else {
-            return;
-        };
-        let Some(&n) = fields.arity.get(&ty_obj) else {
-            return;
-        };
-        for i in 0..n {
-            if let Some(&f) = fields.by_index.get(&(ty_obj, i)) {
-                for owner in owners {
-                    edges.entry(*owner).or_default().insert(f);
-                }
-            }
         }
     };
     match n {
@@ -991,103 +992,59 @@ fn note_field_uses(
                 }
             }
         }
-        guff::walk::NodeRef::CompositeLit(lit) => {
-            let Some(tv) = info.types.get(&lit.id) else {
+        guff::walk::NodeRef::CompositeLit(lit) if opts.field_writes_are_uses => {
+            // The type of the literal itself: an element `{…}` of a `[]*T` has
+            // the type `*T`, which is no struct, and uses nothing here.
+            let st = info.types.get(&lit.id).and_then(|tv| shapes.core_struct(tv.typ));
+            let (Some(st), Some(first)) = (st, lit.elts.first()) else {
                 return;
             };
-            if struct_type_of(types, tv.typ).is_none() {
+            let st_fields = struct_fields(types, st);
+            if !matches!(first, Expr::KeyValueExpr(_)) {
+                for &f in st_fields {
+                    use_field(edges, f);
+                }
                 return;
             }
-            let unkeyed = !lit.elts.is_empty()
-                && !lit
-                    .elts
-                    .iter()
-                    .any(|e| matches!(e, Expr::KeyValueExpr(_)));
-            // `if g.opts.FieldWritesAreUses && unkeyed { use every field }`
-            // — with the option off an unkeyed literal uses none of them.
-            if unkeyed && opts.field_writes_are_uses {
-                use_all(edges, owners, tv.typ);
+            if !st_fields
+                .iter()
+                .any(|f| matches!(objects.get(*f), ObjectData::Var(v) if v.embedded()))
+            {
+                return;
             }
-            // A keyed literal's keys are resolved by name here, which also
-            // covers an instantiated generic, whose field object is a
-            // substituted copy. (`Info.Uses` records keys too since the
-            // type checker's `recordUse(key, fld)` was added; the write
-            // set above keeps that from counting when writes are not uses.)
-            if let Some(ty_obj) = field_owner_obj(types, fields, tv.typ) {
-                for elt in &lit.elts {
-                    if let Expr::KeyValueExpr(kv) = elt {
-                        if let Expr::Ident(key) = kv.key.as_ref() {
-                            if let Some(&i) = fields.by_name.get(&(ty_obj, key.name.clone())) {
-                                if let Some(&f) = fields.by_index.get(&(ty_obj, i)) {
-                                    // `g.write(kv.Key, by)` — the key of a
-                                    // keyed literal is a write.
-                                    if opts.field_writes_are_uses {
-                                        use_field(edges, f);
-                                    }
-                                }
-                            }
-                        }
+            for elt in &lit.elts {
+                let Expr::KeyValueExpr(kv) = elt else { continue };
+                let Expr::Ident(key) = kv.key.as_ref() else { continue };
+                let Some(&field) = info.uses.get(&key.id) else { continue };
+                for f in shapes.path_to(st, origin_of(objects, field)) {
+                    use_field(edges, f);
+                }
+            }
+        }
+        guff::walk::NodeRef::StructType(st) => {
+            // The struct a type spec declares is not walked, only its fields'
+            // types are ([`struct_field_owners`]).
+            if let Some(tv) = info.types.get(&st.id) {
+                for &f in struct_fields(types, tv.typ) {
+                    use_field(edges, f);
+                }
+            }
+        }
+        guff::walk::NodeRef::CallExpr(call) => match shapes.conversion(info, call) {
+            Some(StructConversion::Structs(dst, src)) => {
+                for (&d, &s) in struct_fields(types, dst).iter().zip(struct_fields(types, src)) {
+                    let (d, s) = (origin_of(objects, d), origin_of(objects, s));
+                    if d != s {
+                        edges.entry(d).or_default().insert(s);
+                        edges.entry(s).or_default().insert(d);
                     }
                 }
             }
-        }
-        guff::walk::NodeRef::CallExpr(call) => {
-            if call.args.len() != 1 {
-                return;
+            Some(StructConversion::UnsafePointer(st)) => {
+                shapes.all_fields(st, &mut |f| use_field(edges, f));
             }
-            let is_conversion = info
-                .types
-                .get(&call.fun.id())
-                .is_some_and(|tv| tv.mode == guff_types::operand::OperandMode::TypeExpr);
-            if !is_conversion {
-                return;
-            }
-            let Some(to) = info.types.get(&call.fun.id()).map(|tv| tv.typ) else {
-                return;
-            };
-            let Some(from) = info.types.get(&call.args[0].id()).map(|tv| tv.typ) else {
-                return;
-            };
-            // (5.2) unsafe.Pointer on either side uses every field of the
-            // other, because the conversion reinterprets the layout.
-            let unsafe_ptr = |t: TypeId| {
-                matches!(
-                    types.get(unalias_readonly(types, t).underlying(types)),
-                    TypeData::Basic(b) if b.kind() == guff_types::BasicKind::UnsafePointer
-                )
-            };
-            if unsafe_ptr(to) {
-                use_all(edges, owners, from);
-                return;
-            }
-            if unsafe_ptr(from) {
-                use_all(edges, owners, to);
-                return;
-            }
-            // (5.1) equivalent structs: field i of one uses field i of the
-            // other, in both directions.
-            let (Some(a), Some(b)) = (named_origin_obj(types, to), named_origin_obj(types, from))
-            else {
-                return;
-            };
-            if a == b {
-                return;
-            }
-            let (Some(&na), Some(&nb)) = (fields.arity.get(&a), fields.arity.get(&b)) else {
-                return;
-            };
-            if na != nb {
-                return;
-            }
-            for i in 0..na {
-                if let (Some(&fa), Some(&fb)) =
-                    (fields.by_index.get(&(a, i)), fields.by_index.get(&(b, i)))
-                {
-                    edges.entry(fa).or_default().insert(fb);
-                    edges.entry(fb).or_default().insert(fa);
-                }
-            }
-        }
+            None => {}
+        },
         _ => {}
     }
 }
@@ -1174,6 +1131,7 @@ struct AttributeCx<'a> {
     info: &'a guff_types::api::Info,
     types: &'a TypeArena,
     objects: &'a ObjectArena,
+    shapes: Shapes<'a>,
     local: &'a HashSet<ObjectId>,
     fields: &'a FieldModel,
     opts: &'a Options,
@@ -1202,6 +1160,18 @@ fn attribute(
     guff::walk::preorder_prune(node, |n| {
         if skip_spec(n, skip) {
             return false;
+        }
+        // A struct type declared in here (a function literal that initializes a
+        // package variable is no `FuncDecl`, so nothing skipped it) owns its
+        // fields, and those own what their types mention.
+        if let guff::walk::NodeRef::TypeSpec(ts) = n {
+            let obj = cx.info.defs.get(&ts.name.id).copied().flatten();
+            if let Some(parts) = obj.and_then(|obj| struct_field_owners(ts, cx.fields, obj)) {
+                for (part, owners) in parts {
+                    attribute(cx, part, &owners, edges, attributed, skip);
+                }
+                return false;
+            }
         }
         note_uses(n, cx, owners, edges, attributed);
         note_field_uses(n, cx, owners, edges);
@@ -1676,6 +1646,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // all their fields. we cannot deduplicate struct types, as that leads to
     // order-dependent reports." A type declared inside a function is named and
     // is tracked like any other (measured: `localStruct.dead` is a finding).
+    let shapes = Shapes {
+        types: &artifacts.types,
+        objects: &artifacts.objects,
+        packages: &artifacts.packages,
+    };
     let mut fields = FieldModel::default();
     let mut field_candidates: HashSet<ObjectId> = HashSet::default();
     let mut struct_type_objs: HashSet<ObjectId> = HashSet::default();
@@ -1697,10 +1672,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     }
     let mut named_types: Vec<(ObjectId, TypeId)> = Vec::new();
     for &(ts, generated) in &type_specs {
-        // `if !tspec.Assign.IsValid() { g.namedTypes = append(…) }`
-        if ts.assign.0 != 0 {
-            continue;
-        }
         let type_obj = match info.defs.get(&ts.name.id).copied().flatten() {
             Some(o) => o,
             None => match obj_by_pos.get(&(ts.name.pos().0 as u32)) {
@@ -1711,7 +1682,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(typ) = type_obj.typ(&artifacts.objects) else {
             continue;
         };
-        named_types.push((type_obj, typ));
+        // `if !tspec.Assign.IsValid() { g.namedTypes = append(…) }`
+        if ts.assign.0 == 0 {
+            named_types.push((type_obj, typ));
+        }
         // The struct has to be *written out here*. honnef's `namedType`
         // walks the AST field list, so `type myConn tls.Conn` — a defined
         // type whose underlying `types.Struct` is the *imported* one, field
@@ -1719,8 +1693,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // of the syntax made `crypto/tls`'s `ekm` and one of gin's
         // dependencies' `ctx` findings in caddy and gin, reported at
         // position 0 because an imported object carries none.
-        // An alias (`type S = struct{…}`) declares no named type of its
-        // own, so there is nothing to own the fields.
+        // An alias that writes one out (`type S = struct{…}`) owns the fields
+        // like a named type does: `namedType` is called for both.
         if !matches!(ts.ty, Expr::StructType(_)) {
             continue;
         }
@@ -1732,9 +1706,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         };
         struct_type_objs.insert(type_obj);
         let n_fields = st.num_fields();
-        fields.arity.insert(type_obj, n_fields);
         // (6.6) `structs.HostLayout` marks the whole struct as
-        // layout-sensitive, so every field of it is used.
+        // layout-sensitive, so every field of it is used, and so are those of
+        // the structs it holds by value.
         let host_layout = (0..n_fields).any(|i| {
             st.field(i)
                 .typ(&artifacts.objects)
@@ -1742,12 +1716,16 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     is_host_layout(&artifacts.types, &artifacts.objects, &artifacts.packages, t)
                 })
         });
+        if host_layout {
+            shapes.all_fields(typ, &mut |f| {
+                field_exempt.push((type_obj, origin_of(&artifacts.objects, f)));
+            });
+        }
         for i in 0..n_fields {
             let field = st.field(i);
             let name = field.name(&artifacts.objects).to_string();
             fields.by_index.insert((type_obj, i), field);
             fields.owner.insert(field, type_obj);
-            fields.by_name.insert((type_obj, name.clone()), i);
             if generated || host_layout || name == "_" || is_exported(&name) {
                 // (6.2) exported fields are used; a blank one cannot be
                 // referred to; a generated file's objects are all used.
@@ -1791,7 +1769,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // true`) no edge below is skipped, so the settings are inert unless the
     // target's config turns one off.
     // `opts` is read above, before the shared walk.
-    let mut writes = collect_write_positions(pass.files(), info, &artifacts.objects, &opts);
+    let mut writes = collect_write_positions(pass.files(), info, shapes, &opts);
     writes.extend(ident_writes);
     let mut edges: HashMap<ObjectId, HashSet<ObjectId>> = HashMap::default();
     for (type_obj, field) in field_exempt {
@@ -1825,6 +1803,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         info,
         types: &artifacts.types,
         objects: &artifacts.objects,
+        shapes,
         local: &local,
         fields: &fields,
         opts: &opts,
@@ -1972,6 +1951,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 let Some(typ) = obj.typ(&artifacts.objects) else {
                     continue;
                 };
+                // "use methods **and fields** of ignored types": the fields of
+                // the struct behind the type, whichever declaration wrote it
+                // out (`type B A`, an alias of a struct).
+                let under = typ.underlying(&artifacts.types);
+                for &f in struct_fields(&artifacts.types, under) {
+                    queue.push(origin_of(&artifacts.objects, f));
+                }
                 let named = unalias_readonly(&artifacts.types, typ);
                 if matches!(artifacts.types.get(named), TypeData::Named(_)) {
                     ignored_types.extend(named_origin_obj(&artifacts.types, named));
@@ -1983,15 +1969,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         for (method, recv_ty) in &method_recv_type {
             if ignored_types.contains(recv_ty) {
                 queue.push(*method);
-            }
-        }
-        // And the other half of upstream's loop: "use methods **and fields** of
-        // ignored types". A `//lint:ignore U1000` on the type covers its
-        // fields, wherever the directive is written; the sweep above only
-        // catches a field whose own line the directive covers.
-        for (field, owner) in &fields.owner {
-            if ignored_types.contains(owner) {
-                queue.push(*field);
             }
         }
     }
