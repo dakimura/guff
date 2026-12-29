@@ -91,6 +91,10 @@ pub struct CallContext<'a> {
     pub prog: &'a Program,
     pub caller: &'a Function,
     pub callee: Option<FuncId>,
+    /// The package's IR, for [`BuildIrResult::view`]; `caller` is its function
+    /// `site.0`, and the call is that function's instruction `site.1`.
+    pub ir: &'a BuildIrResult,
+    pub site: (FuncId, InstrId),
     /// Import path of the package under analysis (e.g. `"example.com/foo"`).
     pub pkg_path: &'a str,
     /// Target platform sizes (`pass.types_sizes()`).
@@ -263,6 +267,8 @@ pub fn run(pass: &mut Pass<'_>, rules: &HashMap<&str, CheckFn>) {
                 prog: &ir.prog,
                 caller,
                 callee: static_callee(common),
+                ir: &ir,
+                site: (site.func, iid),
                 pkg_path: pass.pkg().pkg_path.as_str(),
                 sizes: pass.types_sizes(),
             };

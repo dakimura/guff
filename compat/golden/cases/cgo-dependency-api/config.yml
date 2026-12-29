@@ -21,9 +21,7 @@ linters:
     - staticcheck
   settings:
     staticcheck:
-      # guff has only the argument-count half of SA5009 (`sa5009.rs`); govet's
-      # `printf` reports the same types here.
-      checks: ["all", "-SA5009"]
+      checks: ["all"]
 
 issues:
   max-issues-per-linter: 0

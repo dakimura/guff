@@ -41226,7 +41226,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **corpus**（127 repo、ST・QF 以外の全 check）: 13 repo で変化。差が出たパッケージだけを上流 2.16.0 に渡し、変わった行は全部一致した。consul の SA9008 2 件は誤報だったので消えた。warm と cold は 5 repo で一致。
 - **残差**（変更前からある）
   - ~~S1033 の不足: `if _, ok := t.m[k]; ok { delete(t.m, k) }` のように map か key が識別子でない形を全部落とす。~~ 次項で解消。
-  - SA5012 は簡易な移植で、`strings.NewReplacer` しか見ず、引数 1 個のときも黙る。SA5005 は `x := new(int)` を finalizer が捕まえる形で余分に出す。SA5009 は引数の型を確かめない。
+  - SA5012 は簡易な移植で、`strings.NewReplacer` しか見ず、引数 1 個のときも黙る。SA5005 は `x := new(int)` を finalizer が捕まえる形で余分に出す。~~SA5009 は引数の型を確かめない~~（2026-12-29 に移植）。
   - 定数は guff-ssa では共有されるので、SA9007 などが「どの行の定数か」を選ぶとき、ソースで直前にあるものを取る（`irsource.rs` の DEFERRED）。`a, c = c, a` の入れ替えや、`var u *E = nil; if b { u = nil }` のように同じ定数が合流する形で、SA4023 の関連行が別の代入を指す。
   - SA4008 は `for i := 0; i < 10; i++ { break }` を報告しない。
   - 型エラーの文言: go1.25 のモジュールで `new(5)` を書くと、上流は `new(5) requires go1.26 or later`、guff は `new(expr) requires …`。`switch` の外の `.(type)` では `invalid syntax tree: ` が付かない。
@@ -41790,3 +41790,20 @@ vitess の `./go/...` は、`dupl` だけでも `--preset all` でも最後ま�
 テスト: golden `dupl-hash-last-node`・`dupl-long-literal`（どちらも main で不一致）、`guff-dupl` の単体テスト（上流の `TestFindingDupl`、再帰版との乱数比較、256 KiB のスタックでの 1 万回の繰り返し）。
 
 残り: 開始位置の違う 2 つの重複が同じ行範囲になると、上流は同じ文言を 2 件出す。guff の runner は同じ位置・同じ文言の診断を 1 件に畳むので、1 件になる（以前から）。`uniq-by-line: false` のときだけ見える。上流で畳まれないのは `WithIssuesReporter` で報告する linter なので、`dupl` だけの話ではないかもしれない（ほかの linter は未確認）。
+
+### 2026-12-29 — SA5009: 引数の型と `*` の検査を移植する
+
+guff の SA5009 は引数の個数だけを数えていて、`fmt.Printf("%d", "x")` では黙っていた。上流 `checkImpl` の残り半分を移植した。
+
+- **型**: 動詞ごとの表と `checkType`。struct・map・slice・array は中まで見る。`Stringer`・`error`・`Format` メソッドを持つ型は対象外。`Dereference` の後の上流は、`T.Underlying()` ではなく `T` そのもので分岐する。そのため `*any` に `%s` は報告され、`*interface{}` では報告されない。この癖も同じにした。
+- **`*`**: 整数でない値を幅・精度に渡すと報告し、そのまま検査を続ける（1 つの呼び出しに複数件出うる）。
+- **`args...`**: 今までは必ず黙っていた。上流は `[]any{}...`・`nil...`・`make([]any, 3)...`・`arr[:]...`・`[]any{2: "x"}...` の中身を読み（`irutil.Vararg`）、`[]any{"x"}...` は読めない（go/ir では 1 つの値として格納されるため）。
+- 変数の値は go/ir の view（`guff_ssa::irview`）で見る。オペランドが変数の load か φ、または `args...` のときだけ作る（その先に何が流れ込むかは条件にしない。φ の φ、load の代入、代入の無い変数を取りこぼす）。書式文字列の `string(v)` は、上流と同じく定数とみなさない。
+- `golang.org/x/xerrors.Errorf` も対象に加えた。
+- **shared IR**: 既存の変数への `x = []T{2: v}` で、配列を 0 で埋める store を出すようにした（go/ir と同じ。空の `x = []T{}` では以前から出していた）。
+
+**測定**（2.16.0）: 上流の testdata と自作の形で 332 件（golden `staticcheck-sa5009`）。乱数で作った型 × 動詞の 120 package で 19,687 件、差 0。乱数で作った制御の流れ（代入・ループ・クロージャ・`args...`）の 16,000 関数で 27,346 件、差 0。実コードの動詞を無作為に書き換えた gin・cobra・restic・nats-server・traefik・helm・k9s で 2,852 件、差 0。元の corpus では、読めた repo のどこでも SA5009 は 0 件（`go vet` の printf が同じ誤りを先に止めるためと見られる）。
+
+`cgo-dependency-api` の `-SA5009` を外し、`dotimport` に SA5009 を足した。
+
+残り: (1) 上流は `fmt.Printf("%[2]d %[1]s", 1, 2)` で panic し、golangci-lint は何も報告せずに exit 3 になる（型は添字の引数で調べ、文言は「次の引数」で作るため、次の引数が無いと範囲外になる）。guff はその呼び出しだけ黙る。(2) `switch y := x.(type)` の、型が 1 つでない節の `y` は、go/ir では中身の分からない値、guff では `x` そのもの。`x` が決まった値を包んでいると分かるとき（`var x any = "s"`）だけ、guff が余分に報告する。(3) `x := [2]any{}; x[0] = v` と、名前付きの配列型の `x := Pair{}` では、`x[:]...` の中身が guff には分からず黙る。

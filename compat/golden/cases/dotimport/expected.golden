@@ -6,5 +6,6 @@
 
 # golangci-lint: 2.16.0
 
+two.go:13:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
 two.go:13:14:govet::printf: fmt.Printf format %d has arg Farewell() of wrong type string
 two.go:30:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
