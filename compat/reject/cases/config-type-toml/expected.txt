@@ -1,0 +1,11 @@
+can't load config: can't unmarshal config by viper (flags, file): 9 error(s) decoding:
+
+* 'linters.enable[0]' expected type 'string', got unconvertible type 'toml.LocalDate', value: '2020-01-01'
+* 'linters.enable[1]' expected type 'string', got unconvertible type 'time.Time', value: '2020-01-01 01:02:03.5 +0930 +0930'
+* 'linters.enable[2]' expected type 'string', got unconvertible type 'time.Time', value: '2020-01-01 00:00:00 +0000 UTC'
+* 'linters.enable[3]' expected type 'string', got unconvertible type 'toml.LocalDateTime', value: '2020-01-01T01:02:03.25'
+* 'linters.enable[4]' expected type 'string', got unconvertible type 'toml.LocalTime', value: '01:02:03'
+* 'linters.settings.cyclop.package-average' expected type 'float64', got unconvertible type '[]interface {}', value: '[1 2.5 1e+30 +Inf NaN 31 1000]'
+* 'linters.settings.errcheck.verbose' expected type 'bool', got unconvertible type 'map[string]interface {}', value: 'map[a:1]'
+* 'linters.settings.funlen' expected a map, got 'float64'
+* 'linters.settings.lll.line-length' expected type 'int', got unconvertible type 'toml.LocalDate', value: '2020-01-01'

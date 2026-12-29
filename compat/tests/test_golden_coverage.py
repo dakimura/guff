@@ -68,14 +68,20 @@ def declared_linters() -> list[str]:
 
 
 def cases() -> list[Path]:
-    return sorted(p for p in CASES.iterdir() if (p / "config.yml").is_file())
+    """Every case, whichever format its config is in."""
+    return sorted(p for p in CASES.iterdir() if any(p.glob("config.*")))
+
+
+def config_of(case: Path) -> Path:
+    """config.yml, config.toml or config.json; run.sh refuses a case with two."""
+    return next(case.glob("config.*"))
 
 
 class CoverageTests(unittest.TestCase):
     def test_every_declared_linter_has_a_golden_case(self):
         covered: set[str] = set()
-        for c in cases():
-            covered |= enabled_linters((c / "config.yml").read_text(encoding="utf-8"))
+        for config in CASES.glob("*/config.yml"):
+            covered |= enabled_linters(config.read_text(encoding="utf-8"))
         missing = sorted(set(declared_linters()) - covered)
         self.assertEqual(
             missing,
@@ -104,7 +110,7 @@ class GoldenShapeTests(unittest.TestCase):
             ]
             if body:
                 continue
-            if EMPTY_OK_MARKER in (c / "config.yml").read_text(encoding="utf-8"):
+            if EMPTY_OK_MARKER in config_of(c).read_text(encoding="utf-8"):
                 continue
             empty.append(c.name)
         self.assertEqual(
@@ -119,9 +125,9 @@ class GoldenShapeTests(unittest.TestCase):
         """Both tools default to 50/3; a truncated golden compares less than it
         claims to. run.sh enforces this too — here so it fails in the fast job."""
         for c in cases():
-            cfg = (c / "config.yml").read_text(encoding="utf-8")
+            cfg = config_of(c).read_text(encoding="utf-8")
             for key in ("max-issues-per-linter", "max-same-issues"):
-                self.assertRegex(cfg, rf"(?m)^\s*{key}:", f"{c.name}: {key}")
+                self.assertRegex(cfg, rf'(?m)(^|[{{,])[\s{{]*"?(issues\.)?{key}"?\s*[:=]', f"{c.name}: {key}")
 
     def test_every_case_source_exists(self):
         """sources.txt points into the repo; a stale path fails the run late and

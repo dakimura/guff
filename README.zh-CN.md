@@ -139,8 +139,10 @@ guff run ./...
 guff 会自动读取：
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```
@@ -337,8 +339,10 @@ guff 支持现有的 `golangci-lint` 配置文件。
 搜索顺序：
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```

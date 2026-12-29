@@ -23,8 +23,10 @@ guff run ./...
 guff searches, in order:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```

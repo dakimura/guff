@@ -139,8 +139,10 @@ guff run ./...
 guff अपने आप ये फ़ाइलें पढ़ लेता है:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```
@@ -334,8 +336,10 @@ guff मौजूदा `golangci-lint` कॉन्फ़िगरेशन फ
 खोज का क्रम:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```
