@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-config-blacklist
+# Produced by running golangci-lint on compat/golden/cases/revive-config-blacklist/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+entries/entries.go:3:8:revive:error:imports-blocklist: should not use the following blocklisted import: "os"

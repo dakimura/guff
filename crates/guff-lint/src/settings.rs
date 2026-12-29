@@ -348,6 +348,8 @@ pub struct ReviveDirectiveSetting {
 /// One revive rule entry from golangci-lint YAML.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct ReviveRuleSetting {
+    /// Without a name the rule is one revive does not know, and refuses.
+    #[serde(default)]
     pub name: String,
     #[serde(default, deserialize_with = "crate::weak::any_list")]
     pub arguments: Vec<serde_yaml::Value>,
@@ -2855,8 +2857,8 @@ fn gocritic_param<'a>(
 }
 
 /// An integer where upstream wants an `int` in an `any`. Every number of a JSON
-/// config is a `float64` there: go-critic panics on it and revive refuses to
-/// start. guff takes the number as it was written.
+/// config is a `float64` there: go-critic panics on it, and revive refuses it
+/// (see [`crate::revive_config`]). guff takes the number as it was written.
 fn whole_number(v: &serde_yaml::Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 1e15).map(|f| f as i64))
 }
@@ -3874,9 +3876,12 @@ impl ReviveSettings {
 
     pub fn to_guff_revive(&self) -> guff_revive::Settings {
         let mapped_rules = self.rules.as_ref().map(|rules| {
-            rules
+            // Upstream copies the list into a map: the last entry of a name wins.
+            let rules: Vec<_> = rules
                 .iter()
-                .map(|rule| guff_revive::RuleSetting {
+                .enumerate()
+                .filter(|(i, rule)| rules[i + 1..].iter().all(|r| r.name != rule.name))
+                .map(|(_, rule)| guff_revive::RuleSetting {
                     name: rule.name.clone(),
                     arguments: rule
                         .arguments
@@ -3887,7 +3892,8 @@ impl ReviveSettings {
                     severity: rule.severity.clone(),
                     exclude: rule.exclude.clone(),
                 })
-                .collect()
+                .collect();
+            resolve_imports_blacklist(rules, self.enable_all_rules)
         });
         // golangci-lint: any non-zero revive settings without
         // `enable-default-rules` / `enable-all-rules` / explicit `rules`
@@ -3914,6 +3920,7 @@ impl ReviveSettings {
                 .iter()
                 .map(|d| (d.name.clone(), d.severity.clone()))
                 .collect(),
+            config_error: self.rules.as_deref().and_then(crate::revive_config::error),
         }
     }
 }
@@ -5058,6 +5065,41 @@ fn merge_gomodguard_v2(out: &mut GomodguardSettings, value: &serde_yaml::Value) 
     }
 }
 
+/// `actualRuleName`: `imports-blacklist` runs `imports-blocklist`, with its own
+/// arguments. The severity and the excludes are looked up by the rule's real
+/// name, so the ones next to the old name have no effect.
+fn resolve_imports_blacklist(
+    mut rules: Vec<guff_revive::RuleSetting>,
+    enable_all_rules: bool,
+) -> Vec<guff_revive::RuleSetting> {
+    let Some(i) = rules.iter().position(|r| r.name == "imports-blacklist") else {
+        return rules;
+    };
+    let old = rules.remove(i);
+    if old.disabled {
+        return rules;
+    }
+    match rules.iter_mut().find(|r| r.name == "imports-blocklist") {
+        // With both enabled, upstream leaves it to the order of a map which
+        // arguments count.
+        Some(rule) if !rule.disabled => {}
+        Some(rule) => {
+            rule.disabled = false;
+            rule.arguments = old.arguments;
+        }
+        None => rules.push(guff_revive::RuleSetting {
+            name: "imports-blocklist".to_string(),
+            arguments: old.arguments,
+            disabled: false,
+            // Not even `revive.severity` reaches it, unless `enable-all-rules`
+            // adds an entry under the real name.
+            severity: (!enable_all_rules).then(|| "warning".to_string()),
+            exclude: Vec::new(),
+        }),
+    }
+    rules
+}
+
 fn convert_revive_argument(value: &serde_yaml::Value) -> guff_revive::RuleArgument {
     match value {
         serde_yaml::Value::Number(n) => {
@@ -5073,7 +5115,8 @@ fn convert_revive_argument(value: &serde_yaml::Value) -> guff_revive::RuleArgume
         }
         serde_yaml::Value::Mapping(map) => {
             let mut out = std::collections::HashMap::new();
-            for (k, v) in map {
+            // Upstream writes the arguments as TOML, where a null sets nothing.
+            for (k, v) in map.iter().filter(|(_, v)| !v.is_null()) {
                 let key = match k {
                     serde_yaml::Value::String(s) => s.clone(),
                     serde_yaml::Value::Number(n) => n.to_string(),
@@ -5411,6 +5454,24 @@ revive:
         assert!(revive.rule("enforce-map-style").is_some());
         assert_eq!(revive.rule_severity("comments-density"), Some("error"));
         assert_eq!(revive.rule_severity("enforce-map-style"), Some("warning"));
+    }
+
+    /// `imports-blacklist` is looked up as `imports-blocklist`, which has the
+    /// severity of the block only where `Normalize` gave it an entry.
+    #[test]
+    fn revive_imports_blacklist_severity() {
+        for (block, want) in [
+            ("severity: error", "warning"),
+            ("severity: error, enable-all-rules: true", "error"),
+        ] {
+            let yaml = format!(
+                "revive: {{{block}, rules: [{{name: imports-blacklist, severity: error, arguments: [os]}}]}}"
+            );
+            let settings = LinterSettings::from_yaml(&serde_yaml::from_str(&yaml).unwrap());
+            let revive = settings.revive.to_guff_revive();
+            assert_eq!(revive.rule_severity("imports-blocklist"), Some(want), "{block}");
+            assert_eq!(revive.rule_arguments("imports-blocklist").len(), 1, "{block}");
+        }
     }
 
     #[test]

@@ -487,6 +487,7 @@ pub fn extended_test_settings() -> Settings {
         // one too (revive v1.17.0).
         go: Some("1.25".to_string()),
         directives: Vec::new(),
+        config_error: None,
     }
 }
 

@@ -1,0 +1,1 @@
+setup revive: error in config of rule "exported": invalid file filter [a**b], invalid glob pattern

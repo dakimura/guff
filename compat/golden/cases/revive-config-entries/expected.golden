@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-config-entries
+# Produced by running golangci-lint on compat/golden/cases/revive-config-entries/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+entries/entries.go:1:9:revive:error:filename-format: Filename entries.go is not of the format ^ok_.
+entries/entries.go:3:8:revive:warning:imports-blocklist: should not use the following blocklisted import: "os"
+entries/entries.go:5:1:revive:error:argument-limit: maximum number of arguments per function exceeded; max 2 but got 3
+entries/entries.go:5:15:revive:error:unused-parameter: parameter 'b' seems to be unused, consider removing or renaming it as _
+entries/entries.go:5:18:revive:error:unused-parameter: parameter 'c' seems to be unused, consider removing or renaming it as _
+entries/ok_name.go:3:8:revive:warning:imports-blocklist: should not use the following blocklisted import: "os"

@@ -3128,3 +3128,62 @@ fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
         );
     }
 }
+
+/// A revive rule that refuses its configuration stops revive, not the run:
+/// golangci-lint logs `setup revive: …`, revive reports nothing, the other
+/// linters do, and with nothing reported the exit code is 7.
+#[test]
+fn cli_run_goes_on_without_a_misconfigured_revive() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let module = tmp.path().join("m");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        module.join("m.go"),
+        "package m\n\nfunc F(a, b, c int) error { return nil }\n\nfunc G() { F(1, 2, 3) }\n",
+    )
+    .unwrap();
+    let setup = "level=error msg=\"[linters_context] setup revive: cannot configure rule: \\\"argument-limit\\\": \
+invalid value passed as argument number to the \\\"argument-limit\\\" rule\"\n";
+    let errcheck = "m.go:5:13: Error return value is not checked (errcheck)";
+    let revive = "m.go:3:1: argument-limit: maximum number of arguments per function exceeded; max 2 but got 3 (revive)";
+    // (enabled linters, arguments, extra flags, exit code, stderr, findings)
+    let cases: &[(&str, &str, &[&str], i32, &str, &[&str])] = &[
+        ("revive", "['2']", &[], 7, setup, &[]),
+        ("revive, errcheck", "['2']", &[], 1, setup, &[errcheck]),
+        ("revive, errcheck", "['2']", &["--issues-exit-code", "0"], 7, setup, &[errcheck]),
+        ("revive, errcheck", "[2]", &[], 1, "", &[revive, errcheck]),
+        // A linter that is not enabled is not set up.
+        ("errcheck", "['2']", &[], 1, "", &[errcheck]),
+    ];
+    let cache = tmp.path().join("cache");
+    for (enable, arguments, flags, code, stderr, findings) in cases {
+        std::fs::write(
+            module.join(".golangci.yml"),
+            format!(
+                "version: \"2\"\nlinters:\n  default: none\n  enable: [{enable}]\n  settings:\n    revive:\n      rules:\n        - {{name: argument-limit, arguments: {arguments}}}\n"
+            ),
+        )
+        .unwrap();
+        // The second run answers from the cache and says the same.
+        for run in ["cold", "warm"] {
+            let out = Command::new(env!("CARGO_BIN_EXE_guff"))
+                .arg("run")
+                .args(*flags)
+                .env("GUFF_CACHE", &cache)
+                .env("XDG_CACHE_HOME", &cache)
+                .current_dir(&module)
+                .output()
+                .unwrap();
+            let what = format!("{enable} {arguments} {flags:?} {run}");
+            assert_eq!(out.status.code(), Some(*code), "{what}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), *stderr, "{what}");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let mut got: Vec<_> = stdout.lines().filter(|l| l.starts_with("m.go:")).collect();
+            let mut want = findings.to_vec();
+            got.sort_unstable();
+            want.sort_unstable();
+            assert_eq!(got, want, "{what}");
+        }
+    }
+}

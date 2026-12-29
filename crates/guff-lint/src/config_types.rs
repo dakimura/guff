@@ -289,7 +289,7 @@ pub(crate) fn go_number(n: &serde_yaml::Number) -> String {
 
 /// `%v` of a `float64`: the shortest digits, with an exponent from 1e21 up and
 /// below 1e-4.
-fn go_float(f: f64) -> String {
+pub(crate) fn go_float(f: f64) -> String {
     if f.is_nan() {
         return "NaN".to_string();
     }

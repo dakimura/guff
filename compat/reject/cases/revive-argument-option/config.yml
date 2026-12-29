@@ -1,0 +1,9 @@
+# `exported` takes a fixed set of flags.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - {name: exported, arguments: [checkPrivateReceivers, nope]}

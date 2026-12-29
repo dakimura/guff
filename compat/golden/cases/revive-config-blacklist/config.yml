@@ -1,0 +1,17 @@
+# `imports-blacklist` runs the rule `imports-blocklist` is disabled for, with the
+# severity and the excludes of the latter.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      severity: error
+      rules:
+        - {name: imports-blocklist, disabled: true, exclude: ["**/ok_name.go"]}
+        - {name: imports-blacklist, arguments: [os]}
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

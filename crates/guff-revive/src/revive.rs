@@ -29,6 +29,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "revive requires inspect analyzer".to_string())?;
 
+    // `setup revive: …`: golangci-lint leaves the analyzer a `DummyRun`.
+    if config::effective_settings(pass).config_error.is_some() {
+        return Ok(None);
+    }
+
     // revive reads the files golangci-lint names, not the pass's syntax; in a
     // cgo package those are the original sources (see `source_view`).
     let Some(view) = crate::source_view::build(pass) else {

@@ -53,7 +53,9 @@ mod settings;
 mod typecheck;
 mod util;
 
-pub use config::{DEFAULT_RULES, EXTENDED_RULES, extended_test_settings, with_extended_rules, with_settings};
+pub use config::{
+    all_rules, is_rule_option, AHEAD_OF_PIN_RULES, DEFAULT_RULES, EXTENDED_RULES, extended_test_settings, with_extended_rules, with_settings,
+};
 pub use revive::analyzer as revive;
 pub use settings::{RuleArgument, RuleSetting, Settings};
 

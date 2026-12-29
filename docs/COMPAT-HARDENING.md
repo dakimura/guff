@@ -41840,4 +41840,18 @@ go.mod に知らないディレクティブがある、`go` 行が 2 つある�
 
 テスト: golden `config-format-toml`・`config-format-json`、reject `config-type-toml`・`config-type-json`、`crates/guff-lint/tests/config_format_test.rs`。
 
-残り: (1) viper が読むほかの形式（`properties`・`hcl`・`tfvars`・`dotenv`・`env`・`ini` など）は読まない。見つけたら、既定の設定で走らずに exit 3 で断る。(2) JSON で書いた revive の整数の引数と gocritic の数値の設定では、上流は起動しない（revive は `float64` を拒み、go-critic は panic する）。guff は書かれた整数を使う。どの形式でも、revive の引数の型の検査はまだ無い（`arguments: ["3"]` など。以前から）。(3) `version` が無いか `"2"` でない設定は、YAML と同じく v1 として読む（上流は拒む）。(4) 構文エラーの文言は、接頭辞の後が上流と違う。(5) JSON の片方だけのサロゲートと、128 段を超える入れ子と、不正な UTF-8 は、上流では通り、guff は拒む。TOML の先頭の BOM は逆に、上流が拒む。(6) TOML の日付を map の欄（`depguard.rules`）やリストの欄（`exclusions.rules`）に書くと、上流は拒み、guff は無視する。
+残り: (1) viper が読むほかの形式（`properties`・`hcl`・`tfvars`・`dotenv`・`env`・`ini` など）は読まない。見つけたら、既定の設定で走らずに exit 3 で断る。(2) JSON で書いた gocritic の数値の設定では、上流は起動しない（go-critic が panic する）。guff は書かれた整数を使う。revive の引数の型は、次の項で検査するようにした。(3) `version` が無いか `"2"` でない設定は、YAML と同じく v1 として読む（上流は拒む）。(4) 構文エラーの文言は、接頭辞の後が上流と違う。(5) JSON の片方だけのサロゲートと、128 段を超える入れ子と、不正な UTF-8 は、上流では通り、guff は拒む。TOML の先頭の BOM は逆に、上流が拒む。(6) TOML の日付を map の欄（`depguard.rules`）やリストの欄（`exclusions.rules`）に書くと、上流は拒み、guff は無視する。
+
+### 2026-12-29 — revive の設定が不正なとき、上流と同じく revive だけを止める
+
+上流は、revive のルールが引数を受け付けないと `level=error msg="[linters_context] setup revive: …"` を出し、revive は何も報告しない。他の linter はそのまま動き、指摘が 1 件も無ければ exit 7 になる。guff は何も言わずに既定値で続け、利用者の書いた設定と違う条件で revive の指摘を出していた。
+
+- **検査**（`crates/guff-lint/src/revive_config.rs`）: `getConfig` の TOML の往復（整数は `int64`、JSON の数は `float64` のまま、null の要素と文字列でないキーは拒む、map だけのリストは `[]map[string]any` になる）、`exclude` の検査、知らないルール名、`Configure` を持つ 40 ルールの引数の検査。文言まで上流と同じにした。`disabled: true` のルールは、引数は見ないが、名前と `exclude` と null は見る。
+- **ログと終了コード**: 名前順で先に来る `exhaustive`・`nilnil` の事前設定が失敗すると、revive の行は出ない。
+- 一緒に直した、設定の読み方の違い: 同じ名前のルールが 2 つあれば後のものが勝つ（前のものを使っていた）。古い名前 `imports-blacklist` が効く（無視していた。隣に書いた `severity` と `exclude` は、上流では効かない）。`filename-format` の引数を読む（既定の形しか見ていなかった）。`allowRegex: ~` は未設定（空の正規表現として全部を許していた）。`name` の無いルールは拒む（設定全体を捨てて既定のルールで走っていた）。
+
+**測定**（2.16.0）: ルール × 値の型 × オプションの 1,549 通り（うち 1,171 通りを上流が拒む）で、終了コード・エラー・指摘の一致は 1,542 通り。ほかに JSON・TOML・linter の組み合わせの 32 通り。golden と corpus の revive の設定 145 個のうち、revive を止めたものは両側とも 0。
+
+テスト: `revive_config.rs` の単体テスト（上流の答え 926 行 `tests/testdata/revive-config-errors.txt` と照合）、cli_test `cli_run_goes_on_without_a_misconfigured_revive`、reject `revive-*` 7 件、golden `revive-config-entries`・`revive-config-blacklist`。
+
+残り: (1) 不正な箇所が 2 つ以上あると、上流は map の順なので実行ごとに文言が変わる。guff は設定に書いた順（map の中はキーの順）の最初を出す。`allowRegex` と知らないキーを一緒に書くと、上流は拒むかどうかも変わる。guff は拒まない。(2) `1_000` や `0644` は `serde_yaml` が文字列として読むので、拒まないが、値も効かず既定値になる。(3) `int64` に収まらない整数の文言に、TOML の行番号が無い。(4) `string-format` は、文言の無い 2 要素の引数と、`,` で並べた scope を扱わない（以前から。引数の検査は通る）。(5) `file-header` の指摘で、text 出力のソース表示が上流はファイル全体、guff は 1 行（以前から）。(6) `string-format` の否定は、上流は `!/re/`、guff は `/!re/` と読む（以前から）。(7) `imports-blocklist` の `**` は、上流では `/?\*\*/?` のどの形でも効くが、guff は `/**/` だけ（`crypto/**` が効かない。以前から）。(8) `filename-format` のパターンは Rust の `regex` で照合するので、`\w` が ASCII 以外にも当たる。Go だけが受け付ける構文なら、何も報告しない。(9) 引用符の無い日付（`arguments: [2024-01-01]`）を、上流は時刻として拒むはずだが、guff は文字列として通す（未測定）。

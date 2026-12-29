@@ -1,0 +1,927 @@
+# <rule>	<arguments>	<what golangci-lint 2.16.0 logs after "setup revive: ", or ok>
+add-constant	["x"]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting a k,v map. Got string
+add-constant	[3]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting a k,v map. Got int64
+add-constant	[1.5]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting a k,v map. Got float64
+add-constant	[true]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting a k,v map. Got bool
+add-constant	[[]]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting a k,v map. Got []interface {}
+add-constant	[{}]	ok
+add-constant	[{a: 1}]	ok
+add-constant	[{a: ~}]	ok
+add-constant	[~]	failed to encode configuration: toml: cannot encode array with nil element
+add-constant	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+add-constant	[{a: [{b: c}]}]	ok
+argument-limit	["x"]	cannot configure rule: "argument-limit": invalid value passed as argument number to the "argument-limit" rule
+argument-limit	[3]	ok
+argument-limit	[-1]	ok
+argument-limit	[~]	failed to encode configuration: toml: cannot encode array with nil element
+argument-limit	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+banned-characters	["x"]	ok
+banned-characters	[3]	cannot configure rule: "banned-characters": invalid argument for the banned-characters rule: expecting a string, got int64
+banned-characters	[1.5]	cannot configure rule: "banned-characters": invalid argument for the banned-characters rule: expecting a string, got float64
+banned-characters	[true]	cannot configure rule: "banned-characters": invalid argument for the banned-characters rule: expecting a string, got bool
+banned-characters	[[]]	cannot configure rule: "banned-characters": invalid argument for the banned-characters rule: expecting a string, got []interface {}
+banned-characters	[{}]	cannot configure rule: "banned-characters": invalid argument for the banned-characters rule: expecting a string, got map[string]interface {}
+banned-characters	[~]	failed to encode configuration: toml: cannot encode array with nil element
+banned-characters	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+banned-characters	[""]	ok
+cognitive-complexity	["x"]	cannot configure rule: "cognitive-complexity": invalid argument type for cognitive-complexity, expected int64, got string
+cognitive-complexity	[3]	ok
+cognitive-complexity	[-1]	ok
+cognitive-complexity	[1.5]	cannot configure rule: "cognitive-complexity": invalid argument type for cognitive-complexity, expected int64, got float64
+cognitive-complexity	[true]	cannot configure rule: "cognitive-complexity": invalid argument type for cognitive-complexity, expected int64, got bool
+cognitive-complexity	[[]]	cannot configure rule: "cognitive-complexity": invalid argument type for cognitive-complexity, expected int64, got []interface {}
+cognitive-complexity	[{}]	cannot configure rule: "cognitive-complexity": invalid argument type for cognitive-complexity, expected int64, got map[string]interface {}
+cognitive-complexity	[~]	failed to encode configuration: toml: cannot encode array with nil element
+cognitive-complexity	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+comment-spacings	["x"]	ok
+comment-spacings	[3]	cannot configure rule: "comment-spacings": invalid argument 3 for comment-spacings; expected string but got int64
+comment-spacings	[-1]	cannot configure rule: "comment-spacings": invalid argument -1 for comment-spacings; expected string but got int64
+comment-spacings	[1.5]	cannot configure rule: "comment-spacings": invalid argument 1.5 for comment-spacings; expected string but got float64
+comment-spacings	[2.0]	cannot configure rule: "comment-spacings": invalid argument 2 for comment-spacings; expected string but got float64
+comment-spacings	[true]	cannot configure rule: "comment-spacings": invalid argument true for comment-spacings; expected string but got bool
+comment-spacings	[[]]	cannot configure rule: "comment-spacings": invalid argument [] for comment-spacings; expected string but got []interface {}
+comment-spacings	[["a"]]	cannot configure rule: "comment-spacings": invalid argument [a] for comment-spacings; expected string but got []interface {}
+comment-spacings	[[1]]	cannot configure rule: "comment-spacings": invalid argument [1] for comment-spacings; expected string but got []interface {}
+comment-spacings	[{}]	cannot configure rule: "comment-spacings": invalid argument map[] for comment-spacings; expected string but got map[string]interface {}
+comment-spacings	[{a: 1}]	cannot configure rule: "comment-spacings": invalid argument map[a:1] for comment-spacings; expected string but got map[string]interface {}
+comment-spacings	[~]	failed to encode configuration: toml: cannot encode array with nil element
+comment-spacings	[[{a: b}]]	cannot configure rule: "comment-spacings": invalid argument [map[a:b]] for comment-spacings; expected string but got []interface {}
+comment-spacings	[[[1.5, x], {k: [2]}]]	cannot configure rule: "comment-spacings": invalid argument [[1.5 x] map[k:[2]]] for comment-spacings; expected string but got []interface {}
+comment-spacings	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+comment-spacings	[{a: [{b: c}]}]	cannot configure rule: "comment-spacings": invalid argument map[a:[map[b:c]]] for comment-spacings; expected string but got map[string]interface {}
+comment-spacings	[""]	ok
+comment-spacings	[1e30]	cannot configure rule: "comment-spacings": invalid argument 1e+30 for comment-spacings; expected string but got float64
+comments-density	["x"]	cannot configure rule: "comments-density": invalid argument for "comments-density" rule: argument should be an int, got string
+comments-density	[3]	ok
+comments-density	[-1]	ok
+comments-density	[1.5]	cannot configure rule: "comments-density": invalid argument for "comments-density" rule: argument should be an int, got float64
+comments-density	[true]	cannot configure rule: "comments-density": invalid argument for "comments-density" rule: argument should be an int, got bool
+comments-density	[[]]	cannot configure rule: "comments-density": invalid argument for "comments-density" rule: argument should be an int, got []interface {}
+comments-density	[{}]	cannot configure rule: "comments-density": invalid argument for "comments-density" rule: argument should be an int, got map[string]interface {}
+comments-density	[~]	failed to encode configuration: toml: cannot encode array with nil element
+comments-density	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+context-as-argument	["x"]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument rule. Expecting a k,v map, got string
+context-as-argument	[3]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument rule. Expecting a k,v map, got int64
+context-as-argument	[1.5]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument rule. Expecting a k,v map, got float64
+context-as-argument	[true]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument rule. Expecting a k,v map, got bool
+context-as-argument	[[]]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument rule. Expecting a k,v map, got []interface {}
+context-as-argument	[{}]	ok
+context-as-argument	[{a: 1}]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument rule. Unrecognized key a
+context-as-argument	[{a: ~}]	ok
+context-as-argument	[~]	failed to encode configuration: toml: cannot encode array with nil element
+context-as-argument	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+cyclomatic	["x"]	cannot configure rule: "cyclomatic": invalid argument for cyclomatic complexity; expected int but got string
+cyclomatic	[3]	ok
+cyclomatic	[-1]	ok
+cyclomatic	[1.5]	cannot configure rule: "cyclomatic": invalid argument for cyclomatic complexity; expected int but got float64
+cyclomatic	[true]	cannot configure rule: "cyclomatic": invalid argument for cyclomatic complexity; expected int but got bool
+cyclomatic	[[]]	cannot configure rule: "cyclomatic": invalid argument for cyclomatic complexity; expected int but got []interface {}
+cyclomatic	[{}]	cannot configure rule: "cyclomatic": invalid argument for cyclomatic complexity; expected int but got map[string]interface {}
+cyclomatic	[~]	failed to encode configuration: toml: cannot encode array with nil element
+cyclomatic	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+defer	["x"]	cannot configure rule: "defer": invalid argument 'x' for 'defer' rule. Expecting []string, got string
+defer	[3]	cannot configure rule: "defer": invalid argument '3' for 'defer' rule. Expecting []string, got int64
+defer	[-1]	cannot configure rule: "defer": invalid argument '-1' for 'defer' rule. Expecting []string, got int64
+defer	[1.5]	cannot configure rule: "defer": invalid argument '1.5' for 'defer' rule. Expecting []string, got float64
+defer	[2.0]	cannot configure rule: "defer": invalid argument '2' for 'defer' rule. Expecting []string, got float64
+defer	[true]	cannot configure rule: "defer": invalid argument 'true' for 'defer' rule. Expecting []string, got bool
+defer	[[]]	ok
+defer	[["a"]]	ok
+defer	[[1]]	cannot configure rule: "defer": invalid argument '1' for 'defer' rule. Expecting string, got int64
+defer	[{}]	cannot configure rule: "defer": invalid argument 'map[]' for 'defer' rule. Expecting []string, got map[string]interface {}
+defer	[{a: 1}]	cannot configure rule: "defer": invalid argument 'map[a:1]' for 'defer' rule. Expecting []string, got map[string]interface {}
+defer	[~]	failed to encode configuration: toml: cannot encode array with nil element
+defer	[[{a: b}]]	cannot configure rule: "defer": invalid argument 'map[a:b]' for 'defer' rule. Expecting string, got map[string]interface {}
+defer	[[[1.5, x], {k: [2]}]]	cannot configure rule: "defer": invalid argument '[1.5 x]' for 'defer' rule. Expecting string, got []interface {}
+defer	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+defer	[{a: [{b: c}]}]	cannot configure rule: "defer": invalid argument 'map[a:[map[b:c]]]' for 'defer' rule. Expecting []string, got map[string]interface {}
+defer	[""]	cannot configure rule: "defer": invalid argument '' for 'defer' rule. Expecting []string, got string
+defer	[1e30]	cannot configure rule: "defer": invalid argument '1e+30' for 'defer' rule. Expecting []string, got float64
+dot-imports	["x"]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule. Expecting a k,v map, got string
+dot-imports	[3]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule. Expecting a k,v map, got int64
+dot-imports	[1.5]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule. Expecting a k,v map, got float64
+dot-imports	[true]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule. Expecting a k,v map, got bool
+dot-imports	[[]]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule. Expecting a k,v map, got []interface {}
+dot-imports	[{}]	ok
+dot-imports	[{a: 1}]	ok
+dot-imports	[{a: ~}]	ok
+dot-imports	[~]	failed to encode configuration: toml: cannot encode array with nil element
+dot-imports	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+dot-imports	[{a: [{b: c}]}]	ok
+early-return	["x"]	ok
+early-return	[3]	ok
+early-return	[-1]	ok
+early-return	[1.5]	ok
+early-return	[2.0]	ok
+early-return	[true]	ok
+early-return	[[]]	ok
+early-return	[["a"]]	ok
+early-return	[[1]]	ok
+early-return	[{}]	ok
+early-return	[{a: 1}]	ok
+early-return	[{a: ~}]	ok
+early-return	[~]	failed to encode configuration: toml: cannot encode array with nil element
+early-return	[[{a: b}]]	ok
+early-return	[[[1.5, x], {k: [2]}]]	ok
+early-return	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+early-return	[{a: [{b: c}]}]	ok
+early-return	[""]	ok
+early-return	[1e30]	ok
+enforce-map-style	["x"]	cannot configure rule: "enforce-map-style": invalid argument to the enforce-map-style rule: invalid map style: x (expecting one of [any make literal])
+enforce-map-style	[3]	cannot configure rule: "enforce-map-style": invalid argument '3' for 'enforce-map-style' rule. Expecting string, got int64
+enforce-map-style	[-1]	cannot configure rule: "enforce-map-style": invalid argument '-1' for 'enforce-map-style' rule. Expecting string, got int64
+enforce-map-style	[1.5]	cannot configure rule: "enforce-map-style": invalid argument '1.5' for 'enforce-map-style' rule. Expecting string, got float64
+enforce-map-style	[2.0]	cannot configure rule: "enforce-map-style": invalid argument '2' for 'enforce-map-style' rule. Expecting string, got float64
+enforce-map-style	[true]	cannot configure rule: "enforce-map-style": invalid argument 'true' for 'enforce-map-style' rule. Expecting string, got bool
+enforce-map-style	[[]]	cannot configure rule: "enforce-map-style": invalid argument '[]' for 'enforce-map-style' rule. Expecting string, got []interface {}
+enforce-map-style	[["a"]]	cannot configure rule: "enforce-map-style": invalid argument '[a]' for 'enforce-map-style' rule. Expecting string, got []interface {}
+enforce-map-style	[[1]]	cannot configure rule: "enforce-map-style": invalid argument '[1]' for 'enforce-map-style' rule. Expecting string, got []interface {}
+enforce-map-style	[{}]	cannot configure rule: "enforce-map-style": invalid argument 'map[]' for 'enforce-map-style' rule. Expecting string, got map[string]interface {}
+enforce-map-style	[{a: 1}]	cannot configure rule: "enforce-map-style": invalid argument 'map[a:1]' for 'enforce-map-style' rule. Expecting string, got map[string]interface {}
+enforce-map-style	[~]	failed to encode configuration: toml: cannot encode array with nil element
+enforce-map-style	[[{a: b}]]	cannot configure rule: "enforce-map-style": invalid argument '[map[a:b]]' for 'enforce-map-style' rule. Expecting string, got []interface {}
+enforce-map-style	[[[1.5, x], {k: [2]}]]	cannot configure rule: "enforce-map-style": invalid argument '[[1.5 x] map[k:[2]]]' for 'enforce-map-style' rule. Expecting string, got []interface {}
+enforce-map-style	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+enforce-map-style	[{a: [{b: c}]}]	cannot configure rule: "enforce-map-style": invalid argument 'map[a:[map[b:c]]]' for 'enforce-map-style' rule. Expecting string, got map[string]interface {}
+enforce-map-style	[""]	ok
+enforce-map-style	[1e30]	cannot configure rule: "enforce-map-style": invalid argument '1e+30' for 'enforce-map-style' rule. Expecting string, got float64
+enforce-repeated-arg-type-style	["x"]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: x (expecting one of [any short full])
+enforce-repeated-arg-type-style	[3]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '3' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got int64
+enforce-repeated-arg-type-style	[-1]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '-1' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got int64
+enforce-repeated-arg-type-style	[1.5]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '1.5' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got float64
+enforce-repeated-arg-type-style	[2.0]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '2' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got float64
+enforce-repeated-arg-type-style	[true]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument 'true' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got bool
+enforce-repeated-arg-type-style	[[]]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '[]' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got []interface {}
+enforce-repeated-arg-type-style	[["a"]]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '[a]' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got []interface {}
+enforce-repeated-arg-type-style	[[1]]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '[1]' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got []interface {}
+enforce-repeated-arg-type-style	[{}]	ok
+enforce-repeated-arg-type-style	[{a: 1}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map key for 'enforce-repeated-arg-type-style' rule. Expecting 'funcArgStyle' or 'funcRetValStyle', got a
+enforce-repeated-arg-type-style	[{a: ~}]	ok
+enforce-repeated-arg-type-style	[~]	failed to encode configuration: toml: cannot encode array with nil element
+enforce-repeated-arg-type-style	[[{a: b}]]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '[map[a:b]]' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got []interface {}
+enforce-repeated-arg-type-style	[[[1.5, x], {k: [2]}]]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '[[1.5 x] map[k:[2]]]' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got []interface {}
+enforce-repeated-arg-type-style	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+enforce-repeated-arg-type-style	[""]	ok
+enforce-repeated-arg-type-style	[1e30]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument '1e+30' for 'enforce-repeated-arg-type-style' rule. Expecting string or map[string]string, got float64
+enforce-slice-style	["x"]	cannot configure rule: "enforce-slice-style": invalid argument to the enforce-slice-style rule: invalid slice style: x (expecting one of [any make literal nil])
+enforce-slice-style	[3]	cannot configure rule: "enforce-slice-style": invalid argument '3' for 'enforce-slice-style' rule. Expecting string, got int64
+enforce-slice-style	[-1]	cannot configure rule: "enforce-slice-style": invalid argument '-1' for 'enforce-slice-style' rule. Expecting string, got int64
+enforce-slice-style	[1.5]	cannot configure rule: "enforce-slice-style": invalid argument '1.5' for 'enforce-slice-style' rule. Expecting string, got float64
+enforce-slice-style	[2.0]	cannot configure rule: "enforce-slice-style": invalid argument '2' for 'enforce-slice-style' rule. Expecting string, got float64
+enforce-slice-style	[true]	cannot configure rule: "enforce-slice-style": invalid argument 'true' for 'enforce-slice-style' rule. Expecting string, got bool
+enforce-slice-style	[[]]	cannot configure rule: "enforce-slice-style": invalid argument '[]' for 'enforce-slice-style' rule. Expecting string, got []interface {}
+enforce-slice-style	[["a"]]	cannot configure rule: "enforce-slice-style": invalid argument '[a]' for 'enforce-slice-style' rule. Expecting string, got []interface {}
+enforce-slice-style	[[1]]	cannot configure rule: "enforce-slice-style": invalid argument '[1]' for 'enforce-slice-style' rule. Expecting string, got []interface {}
+enforce-slice-style	[{}]	cannot configure rule: "enforce-slice-style": invalid argument 'map[]' for 'enforce-slice-style' rule. Expecting string, got map[string]interface {}
+enforce-slice-style	[{a: 1}]	cannot configure rule: "enforce-slice-style": invalid argument 'map[a:1]' for 'enforce-slice-style' rule. Expecting string, got map[string]interface {}
+enforce-slice-style	[~]	failed to encode configuration: toml: cannot encode array with nil element
+enforce-slice-style	[[{a: b}]]	cannot configure rule: "enforce-slice-style": invalid argument '[map[a:b]]' for 'enforce-slice-style' rule. Expecting string, got []interface {}
+enforce-slice-style	[[[1.5, x], {k: [2]}]]	cannot configure rule: "enforce-slice-style": invalid argument '[[1.5 x] map[k:[2]]]' for 'enforce-slice-style' rule. Expecting string, got []interface {}
+enforce-slice-style	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+enforce-slice-style	[{a: [{b: c}]}]	cannot configure rule: "enforce-slice-style": invalid argument 'map[a:[map[b:c]]]' for 'enforce-slice-style' rule. Expecting string, got map[string]interface {}
+enforce-slice-style	[""]	ok
+enforce-slice-style	[1e30]	cannot configure rule: "enforce-slice-style": invalid argument '1e+30' for 'enforce-slice-style' rule. Expecting string, got float64
+enforce-switch-style	["x"]	cannot configure rule: "enforce-switch-style": invalid argument "x" for rule enforce-switch-style; expected "allowNoDefault" or "allowDefaultNotLast"
+enforce-switch-style	[3]	cannot configure rule: "enforce-switch-style": invalid argument for rule enforce-switch-style; expected string but got int64
+enforce-switch-style	[1.5]	cannot configure rule: "enforce-switch-style": invalid argument for rule enforce-switch-style; expected string but got float64
+enforce-switch-style	[true]	cannot configure rule: "enforce-switch-style": invalid argument for rule enforce-switch-style; expected string but got bool
+enforce-switch-style	[[]]	cannot configure rule: "enforce-switch-style": invalid argument for rule enforce-switch-style; expected string but got []interface {}
+enforce-switch-style	[{}]	cannot configure rule: "enforce-switch-style": invalid argument for rule enforce-switch-style; expected string but got map[string]interface {}
+enforce-switch-style	[~]	failed to encode configuration: toml: cannot encode array with nil element
+enforce-switch-style	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+enforce-switch-style	[""]	cannot configure rule: "enforce-switch-style": invalid argument "" for rule enforce-switch-style; expected "allowNoDefault" or "allowDefaultNotLast"
+error-strings	["x"]	cannot configure rule: "error-strings": found invalid custom function: x
+error-strings	[3]	ok
+error-strings	[-1]	ok
+error-strings	[1.5]	ok
+error-strings	[2.0]	ok
+error-strings	[true]	ok
+error-strings	[[]]	ok
+error-strings	[["a"]]	ok
+error-strings	[[1]]	ok
+error-strings	[{}]	ok
+error-strings	[{a: 1}]	ok
+error-strings	[{a: ~}]	ok
+error-strings	[~]	failed to encode configuration: toml: cannot encode array with nil element
+error-strings	[[{a: b}]]	ok
+error-strings	[[[1.5, x], {k: [2]}]]	ok
+error-strings	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+error-strings	[{a: [{b: c}]}]	ok
+error-strings	[""]	cannot configure rule: "error-strings": found invalid custom function: 
+error-strings	[1e30]	ok
+exported	["x"]	cannot configure rule: "exported": unknown configuration flag x for exported rule
+exported	[3]	cannot configure rule: "exported": invalid argument for the exported rule: expecting a string, got int64
+exported	[1.5]	cannot configure rule: "exported": invalid argument for the exported rule: expecting a string, got float64
+exported	[true]	cannot configure rule: "exported": invalid argument for the exported rule: expecting a string, got bool
+exported	[[]]	cannot configure rule: "exported": invalid argument for the exported rule: expecting a string, got []interface {}
+exported	[{}]	cannot configure rule: "exported": invalid argument for the exported rule: expecting a string, got map[string]interface {}
+exported	[~]	failed to encode configuration: toml: cannot encode array with nil element
+exported	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+exported	[""]	cannot configure rule: "exported": unknown configuration flag  for exported rule
+file-header	["x"]	ok
+file-header	[3]	cannot configure rule: "file-header": invalid argument for "file-header" rule: argument should be a string, got int64
+file-header	[1.5]	cannot configure rule: "file-header": invalid argument for "file-header" rule: argument should be a string, got float64
+file-header	[true]	cannot configure rule: "file-header": invalid argument for "file-header" rule: argument should be a string, got bool
+file-header	[[]]	cannot configure rule: "file-header": invalid argument for "file-header" rule: argument should be a string, got []interface {}
+file-header	[{}]	cannot configure rule: "file-header": invalid argument for "file-header" rule: argument should be a string, got map[string]interface {}
+file-header	[~]	failed to encode configuration: toml: cannot encode array with nil element
+file-header	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+file-header	[""]	ok
+file-length-limit	["x"]	cannot configure rule: "file-length-limit": invalid argument to the "file-length-limit" rule. Expecting a k,v map, got string
+file-length-limit	[3]	cannot configure rule: "file-length-limit": invalid argument to the "file-length-limit" rule. Expecting a k,v map, got int64
+file-length-limit	[1.5]	cannot configure rule: "file-length-limit": invalid argument to the "file-length-limit" rule. Expecting a k,v map, got float64
+file-length-limit	[true]	cannot configure rule: "file-length-limit": invalid argument to the "file-length-limit" rule. Expecting a k,v map, got bool
+file-length-limit	[[]]	cannot configure rule: "file-length-limit": invalid argument to the "file-length-limit" rule. Expecting a k,v map, got []interface {}
+file-length-limit	[{}]	ok
+file-length-limit	[{a: 1}]	ok
+file-length-limit	[{a: ~}]	ok
+file-length-limit	[~]	failed to encode configuration: toml: cannot encode array with nil element
+file-length-limit	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+file-length-limit	[{a: [{b: c}]}]	ok
+filename-format	["x"]	ok
+filename-format	[3]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got 3 of type int64
+filename-format	[-1]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got -1 of type int64
+filename-format	[1.5]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got 1.5 of type float64
+filename-format	[2.0]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got 2 of type float64
+filename-format	[true]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got true of type bool
+filename-format	[[]]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got [] of type []interface {}
+filename-format	[["a"]]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got [a] of type []interface {}
+filename-format	[[1]]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got [1] of type []interface {}
+filename-format	[{}]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got map[] of type map[string]interface {}
+filename-format	[{a: 1}]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got map[a:1] of type map[string]interface {}
+filename-format	[~]	failed to encode configuration: toml: cannot encode array with nil element
+filename-format	[[{a: b}]]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got [map[a:b]] of type []interface {}
+filename-format	[[[1.5, x], {k: [2]}]]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got [[1.5 x] map[k:[2]]] of type []interface {}
+filename-format	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+filename-format	[{a: [{b: c}]}]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got map[a:[map[b:c]]] of type map[string]interface {}
+filename-format	[""]	ok
+filename-format	[1e30]	cannot configure rule: "filename-format": rule "filename-format" expects a string argument, got 1e+30 of type float64
+function-length	["x"]	cannot configure rule: "function-length": invalid configuration for "function-length" rule, expected 2 arguments but got 1
+function-length	[~]	failed to encode configuration: toml: cannot encode array with nil element
+function-length	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+function-result-limit	["x"]	cannot configure rule: "function-result-limit": invalid value passed as return results number to the "function-result-limit" rule; need int64 but got string
+function-result-limit	[3]	ok
+function-result-limit	[-1]	cannot configure rule: "function-result-limit": the value passed as return results number to the "function-result-limit" rule cannot be negative
+function-result-limit	[1.5]	cannot configure rule: "function-result-limit": invalid value passed as return results number to the "function-result-limit" rule; need int64 but got float64
+function-result-limit	[true]	cannot configure rule: "function-result-limit": invalid value passed as return results number to the "function-result-limit" rule; need int64 but got bool
+function-result-limit	[[]]	cannot configure rule: "function-result-limit": invalid value passed as return results number to the "function-result-limit" rule; need int64 but got []interface {}
+function-result-limit	[{}]	cannot configure rule: "function-result-limit": invalid value passed as return results number to the "function-result-limit" rule; need int64 but got map[string]interface {}
+function-result-limit	[~]	failed to encode configuration: toml: cannot encode array with nil element
+function-result-limit	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+identical-switch-branches	["x"]	cannot configure rule: "identical-switch-branches": invalid argument to the identical-switch-branches rule. Expecting a k,v map, got string
+identical-switch-branches	[3]	cannot configure rule: "identical-switch-branches": invalid argument to the identical-switch-branches rule. Expecting a k,v map, got int64
+identical-switch-branches	[1.5]	cannot configure rule: "identical-switch-branches": invalid argument to the identical-switch-branches rule. Expecting a k,v map, got float64
+identical-switch-branches	[true]	cannot configure rule: "identical-switch-branches": invalid argument to the identical-switch-branches rule. Expecting a k,v map, got bool
+identical-switch-branches	[[]]	cannot configure rule: "identical-switch-branches": invalid argument to the identical-switch-branches rule. Expecting a k,v map, got []interface {}
+identical-switch-branches	[{}]	ok
+identical-switch-branches	[{a: 1}]	cannot configure rule: "identical-switch-branches": invalid argument "a" for rule identical-switch-branches; expected "allow-identical-default"
+identical-switch-branches	[{a: ~}]	ok
+identical-switch-branches	[~]	failed to encode configuration: toml: cannot encode array with nil element
+identical-switch-branches	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+import-alias-naming	["x"]	ok
+import-alias-naming	[3]	cannot configure rule: "import-alias-naming": invalid argument '3' for 'import-alias-naming' rule. Expecting string or map[string]string, got int64
+import-alias-naming	[-1]	cannot configure rule: "import-alias-naming": invalid argument '-1' for 'import-alias-naming' rule. Expecting string or map[string]string, got int64
+import-alias-naming	[1.5]	cannot configure rule: "import-alias-naming": invalid argument '1.5' for 'import-alias-naming' rule. Expecting string or map[string]string, got float64
+import-alias-naming	[2.0]	cannot configure rule: "import-alias-naming": invalid argument '2' for 'import-alias-naming' rule. Expecting string or map[string]string, got float64
+import-alias-naming	[true]	cannot configure rule: "import-alias-naming": invalid argument 'true' for 'import-alias-naming' rule. Expecting string or map[string]string, got bool
+import-alias-naming	[[]]	cannot configure rule: "import-alias-naming": invalid argument '[]' for 'import-alias-naming' rule. Expecting string or map[string]string, got []interface {}
+import-alias-naming	[["a"]]	cannot configure rule: "import-alias-naming": invalid argument '[a]' for 'import-alias-naming' rule. Expecting string or map[string]string, got []interface {}
+import-alias-naming	[[1]]	cannot configure rule: "import-alias-naming": invalid argument '[1]' for 'import-alias-naming' rule. Expecting string or map[string]string, got []interface {}
+import-alias-naming	[{}]	ok
+import-alias-naming	[{a: 1}]	cannot configure rule: "import-alias-naming": invalid map key for 'import-alias-naming' rule. Expecting 'allowRegex' or 'denyRegex', got a
+import-alias-naming	[{a: ~}]	ok
+import-alias-naming	[~]	failed to encode configuration: toml: cannot encode array with nil element
+import-alias-naming	[[{a: b}]]	cannot configure rule: "import-alias-naming": invalid argument '[map[a:b]]' for 'import-alias-naming' rule. Expecting string or map[string]string, got []interface {}
+import-alias-naming	[[[1.5, x], {k: [2]}]]	cannot configure rule: "import-alias-naming": invalid argument '[[1.5 x] map[k:[2]]]' for 'import-alias-naming' rule. Expecting string or map[string]string, got []interface {}
+import-alias-naming	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+import-alias-naming	[""]	ok
+import-alias-naming	[1e30]	cannot configure rule: "import-alias-naming": invalid argument '1e+30' for 'import-alias-naming' rule. Expecting string or map[string]string, got float64
+imports-blocklist	["x"]	ok
+imports-blocklist	[3]	cannot configure rule: "imports-blocklist": invalid argument to the imports-blocklist rule. Expecting a string, got int64
+imports-blocklist	[1.5]	cannot configure rule: "imports-blocklist": invalid argument to the imports-blocklist rule. Expecting a string, got float64
+imports-blocklist	[true]	cannot configure rule: "imports-blocklist": invalid argument to the imports-blocklist rule. Expecting a string, got bool
+imports-blocklist	[[]]	cannot configure rule: "imports-blocklist": invalid argument to the imports-blocklist rule. Expecting a string, got []interface {}
+imports-blocklist	[{}]	cannot configure rule: "imports-blocklist": invalid argument to the imports-blocklist rule. Expecting a string, got map[string]interface {}
+imports-blocklist	[~]	failed to encode configuration: toml: cannot encode array with nil element
+imports-blocklist	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+imports-blocklist	[""]	ok
+imports-blacklist	["x"]	ok
+imports-blacklist	[3]	cannot configure rule: "imports-blacklist": invalid argument to the imports-blocklist rule. Expecting a string, got int64
+imports-blacklist	[1.5]	cannot configure rule: "imports-blacklist": invalid argument to the imports-blocklist rule. Expecting a string, got float64
+imports-blacklist	[true]	cannot configure rule: "imports-blacklist": invalid argument to the imports-blocklist rule. Expecting a string, got bool
+imports-blacklist	[[]]	cannot configure rule: "imports-blacklist": invalid argument to the imports-blocklist rule. Expecting a string, got []interface {}
+imports-blacklist	[{}]	cannot configure rule: "imports-blacklist": invalid argument to the imports-blocklist rule. Expecting a string, got map[string]interface {}
+imports-blacklist	[~]	failed to encode configuration: toml: cannot encode array with nil element
+imports-blacklist	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+imports-blacklist	[""]	ok
+indent-error-flow	["x"]	ok
+indent-error-flow	[3]	ok
+indent-error-flow	[-1]	ok
+indent-error-flow	[1.5]	ok
+indent-error-flow	[2.0]	ok
+indent-error-flow	[true]	ok
+indent-error-flow	[[]]	ok
+indent-error-flow	[["a"]]	ok
+indent-error-flow	[[1]]	ok
+indent-error-flow	[{}]	ok
+indent-error-flow	[{a: 1}]	ok
+indent-error-flow	[{a: ~}]	ok
+indent-error-flow	[~]	failed to encode configuration: toml: cannot encode array with nil element
+indent-error-flow	[[{a: b}]]	ok
+indent-error-flow	[[[1.5, x], {k: [2]}]]	ok
+indent-error-flow	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+indent-error-flow	[{a: [{b: c}]}]	ok
+indent-error-flow	[""]	ok
+indent-error-flow	[1e30]	ok
+line-length-limit	["x"]	cannot configure rule: "line-length-limit": invalid argument to the "line-length-limit" rule: expecting an integer or an options map, got string
+line-length-limit	[3]	ok
+line-length-limit	[-1]	cannot configure rule: "line-length-limit": invalid value passed as argument number to the "line-length-limit" rule
+line-length-limit	[1.5]	cannot configure rule: "line-length-limit": invalid argument to the "line-length-limit" rule: expecting an integer or an options map, got float64
+line-length-limit	[true]	cannot configure rule: "line-length-limit": invalid argument to the "line-length-limit" rule: expecting an integer or an options map, got bool
+line-length-limit	[[]]	cannot configure rule: "line-length-limit": invalid argument to the "line-length-limit" rule: expecting an integer or an options map, got []interface {}
+line-length-limit	[{}]	ok
+line-length-limit	[{a: 1}]	ok
+line-length-limit	[{a: ~}]	ok
+line-length-limit	[~]	failed to encode configuration: toml: cannot encode array with nil element
+line-length-limit	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+line-length-limit	[{a: [{b: c}]}]	ok
+max-control-nesting	["x"]	cannot configure rule: "max-control-nesting": invalid value passed as argument number to the "max-control-nesting" rule
+max-control-nesting	[3]	ok
+max-control-nesting	[-1]	ok
+max-control-nesting	[~]	failed to encode configuration: toml: cannot encode array with nil element
+max-control-nesting	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+max-public-structs	["x"]	cannot configure rule: "max-public-structs": invalid value passed as argument number to the "max-public-structs" rule
+max-public-structs	[3]	ok
+max-public-structs	[-1]	ok
+max-public-structs	[~]	failed to encode configuration: toml: cannot encode array with nil element
+max-public-structs	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+package-directory-mismatch	["x"]	cannot configure rule: "package-directory-mismatch": invalid argument type: expected map[string]any, got string
+package-directory-mismatch	[3]	cannot configure rule: "package-directory-mismatch": invalid argument type: expected map[string]any, got int64
+package-directory-mismatch	[1.5]	cannot configure rule: "package-directory-mismatch": invalid argument type: expected map[string]any, got float64
+package-directory-mismatch	[true]	cannot configure rule: "package-directory-mismatch": invalid argument type: expected map[string]any, got bool
+package-directory-mismatch	[[]]	cannot configure rule: "package-directory-mismatch": invalid argument type: expected map[string]any, got []interface {}
+package-directory-mismatch	[{}]	ok
+package-directory-mismatch	[{a: 1}]	cannot configure rule: "package-directory-mismatch": unknown argument a for package-directory-mismatch rule
+package-directory-mismatch	[{a: ~}]	ok
+package-directory-mismatch	[~]	failed to encode configuration: toml: cannot encode array with nil element
+package-directory-mismatch	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+package-naming	["x"]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting a k,v map, but got string
+package-naming	[3]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting a k,v map, but got int64
+package-naming	[1.5]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting a k,v map, but got float64
+package-naming	[true]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting a k,v map, but got bool
+package-naming	[[]]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting a k,v map, but got []interface {}
+package-naming	[{}]	ok
+package-naming	[{a: 1}]	ok
+package-naming	[{a: ~}]	ok
+package-naming	[~]	failed to encode configuration: toml: cannot encode array with nil element
+package-naming	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+package-naming	[{a: [{b: c}]}]	ok
+receiver-naming	["x"]	cannot configure rule: "receiver-naming": unable to get arguments for rule receiver-naming. Expected object of key-value-pairs
+receiver-naming	[{}]	ok
+receiver-naming	[{a: 1}]	cannot configure rule: "receiver-naming": unknown argument a for receiver-naming rule
+receiver-naming	[{a: ~}]	ok
+receiver-naming	[~]	failed to encode configuration: toml: cannot encode array with nil element
+receiver-naming	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+string-format	["x"]	cannot configure rule: "string-format": invalid configuration for string-format: argument is not a slice [argument 0, option 0]
+string-format	[[]]	cannot configure rule: "string-format": invalid configuration for string-format: less than two slices found in argument, scope and regex are required [argument 0, option -1]
+string-format	[["a"]]	cannot configure rule: "string-format": invalid configuration for string-format: less than two slices found in argument, scope and regex are required [argument 0, option 0]
+string-format	[~]	failed to encode configuration: toml: cannot encode array with nil element
+string-format	[[[1.5, x], {k: [2]}]]	cannot configure rule: "string-format": invalid configuration for string-format: unexpected value, string was expected [argument 0, option 0]
+string-format	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+struct-tag	["x"]	ok
+struct-tag	[3]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got 3 (of type int64)
+struct-tag	[-1]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got -1 (of type int64)
+struct-tag	[1.5]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got 1.5 (of type float64)
+struct-tag	[2.0]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got 2 (of type float64)
+struct-tag	[true]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got true (of type bool)
+struct-tag	[[]]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got [] (of type []interface {})
+struct-tag	[["a"]]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got [a] (of type []interface {})
+struct-tag	[[1]]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got [1] (of type []interface {})
+struct-tag	[{}]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got map[] (of type map[string]interface {})
+struct-tag	[{a: 1}]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got map[a:1] (of type map[string]interface {})
+struct-tag	[~]	failed to encode configuration: toml: cannot encode array with nil element
+struct-tag	[[{a: b}]]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got [map[a:b]] (of type []interface {})
+struct-tag	[[[1.5, x], {k: [2]}]]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got [[1.5 x] map[k:[2]]] (of type []interface {})
+struct-tag	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+struct-tag	[{a: [{b: c}]}]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got map[a:[map[b:c]]] (of type map[string]interface {})
+struct-tag	[""]	ok
+struct-tag	[1e30]	cannot configure rule: "struct-tag": invalid argument to the struct-tag rule. Expecting a string, got 1e+30 (of type float64)
+superfluous-else	["x"]	ok
+superfluous-else	[3]	ok
+superfluous-else	[-1]	ok
+superfluous-else	[1.5]	ok
+superfluous-else	[2.0]	ok
+superfluous-else	[true]	ok
+superfluous-else	[[]]	ok
+superfluous-else	[["a"]]	ok
+superfluous-else	[[1]]	ok
+superfluous-else	[{}]	ok
+superfluous-else	[{a: 1}]	ok
+superfluous-else	[{a: ~}]	ok
+superfluous-else	[~]	failed to encode configuration: toml: cannot encode array with nil element
+superfluous-else	[[{a: b}]]	ok
+superfluous-else	[[[1.5, x], {k: [2]}]]	ok
+superfluous-else	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+superfluous-else	[{a: [{b: c}]}]	ok
+superfluous-else	[""]	ok
+superfluous-else	[1e30]	ok
+unchecked-type-assertion	["x"]	cannot configure rule: "unchecked-type-assertion": unable to get arguments. Expected object of key-value-pairs
+unchecked-type-assertion	[{}]	ok
+unchecked-type-assertion	[{a: 1}]	cannot configure rule: "unchecked-type-assertion": unknown argument: a
+unchecked-type-assertion	[{a: ~}]	ok
+unchecked-type-assertion	[~]	failed to encode configuration: toml: cannot encode array with nil element
+unchecked-type-assertion	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+unhandled-error	["x"]	ok
+unhandled-error	[3]	cannot configure rule: "unhandled-error": invalid argument to the unhandled-error rule. Expecting a string, got int64
+unhandled-error	[1.5]	cannot configure rule: "unhandled-error": invalid argument to the unhandled-error rule. Expecting a string, got float64
+unhandled-error	[true]	cannot configure rule: "unhandled-error": invalid argument to the unhandled-error rule. Expecting a string, got bool
+unhandled-error	[[]]	cannot configure rule: "unhandled-error": invalid argument to the unhandled-error rule. Expecting a string, got []interface {}
+unhandled-error	[{}]	cannot configure rule: "unhandled-error": invalid argument to the unhandled-error rule. Expecting a string, got map[string]interface {}
+unhandled-error	[~]	failed to encode configuration: toml: cannot encode array with nil element
+unhandled-error	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+unhandled-error	[""]	cannot configure rule: "unhandled-error": invalid argument to the unhandled-error rule, expected regular expression must not be empty
+unused-parameter	["x"]	ok
+unused-parameter	[3]	ok
+unused-parameter	[-1]	ok
+unused-parameter	[1.5]	ok
+unused-parameter	[2.0]	ok
+unused-parameter	[true]	ok
+unused-parameter	[[]]	ok
+unused-parameter	[["a"]]	ok
+unused-parameter	[[1]]	ok
+unused-parameter	[{}]	ok
+unused-parameter	[{a: 1}]	ok
+unused-parameter	[{a: ~}]	ok
+unused-parameter	[~]	failed to encode configuration: toml: cannot encode array with nil element
+unused-parameter	[[{a: b}]]	ok
+unused-parameter	[[[1.5, x], {k: [2]}]]	ok
+unused-parameter	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+unused-parameter	[{a: [{b: c}]}]	ok
+unused-parameter	[""]	ok
+unused-parameter	[1e30]	ok
+unused-receiver	["x"]	ok
+unused-receiver	[3]	ok
+unused-receiver	[-1]	ok
+unused-receiver	[1.5]	ok
+unused-receiver	[2.0]	ok
+unused-receiver	[true]	ok
+unused-receiver	[[]]	ok
+unused-receiver	[["a"]]	ok
+unused-receiver	[[1]]	ok
+unused-receiver	[{}]	ok
+unused-receiver	[{a: 1}]	ok
+unused-receiver	[{a: ~}]	ok
+unused-receiver	[~]	failed to encode configuration: toml: cannot encode array with nil element
+unused-receiver	[[{a: b}]]	ok
+unused-receiver	[[[1.5, x], {k: [2]}]]	ok
+unused-receiver	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+unused-receiver	[{a: [{b: c}]}]	ok
+unused-receiver	[""]	ok
+unused-receiver	[1e30]	ok
+var-naming	["x"]	cannot configure rule: "var-naming": invalid argument to the var-naming rule. Expecting a allowlist of type slice with initialisms, got string
+var-naming	[3]	cannot configure rule: "var-naming": invalid argument to the var-naming rule. Expecting a allowlist of type slice with initialisms, got int64
+var-naming	[1.5]	cannot configure rule: "var-naming": invalid argument to the var-naming rule. Expecting a allowlist of type slice with initialisms, got float64
+var-naming	[true]	cannot configure rule: "var-naming": invalid argument to the var-naming rule. Expecting a allowlist of type slice with initialisms, got bool
+var-naming	[[]]	ok
+var-naming	[["a"]]	ok
+var-naming	[[1]]	cannot configure rule: "var-naming": invalid 1 values of the var-naming rule. Expecting slice of strings but got element of type []interface {}
+var-naming	[{}]	cannot configure rule: "var-naming": invalid argument to the var-naming rule. Expecting a allowlist of type slice with initialisms, got map[string]interface {}
+var-naming	[~]	failed to encode configuration: toml: cannot encode array with nil element
+var-naming	[[{a: b}]]	cannot configure rule: "var-naming": invalid map[a:b] values of the var-naming rule. Expecting slice of strings but got element of type []interface {}
+var-naming	[[[1.5, x], {k: [2]}]]	cannot configure rule: "var-naming": invalid [1.5 x] values of the var-naming rule. Expecting slice of strings but got element of type []interface {}
+var-naming	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+bare-return	["x"]	ok
+bare-return	[3]	ok
+bare-return	[-1]	ok
+bare-return	[1.5]	ok
+bare-return	[2.0]	ok
+bare-return	[true]	ok
+bare-return	[[]]	ok
+bare-return	[["a"]]	ok
+bare-return	[[1]]	ok
+bare-return	[{}]	ok
+bare-return	[{a: 1}]	ok
+bare-return	[{a: ~}]	ok
+bare-return	[~]	failed to encode configuration: toml: cannot encode array with nil element
+bare-return	[[{a: b}]]	ok
+bare-return	[[[1.5, x], {k: [2]}]]	ok
+bare-return	[{1: 2}]	failed to encode configuration: toml: cannot encode a map with non-string key type
+bare-return	[{a: [{b: c}]}]	ok
+bare-return	[""]	ok
+bare-return	[1e30]	ok
+add-constant	[{allowFloats: "x"}]	ok
+add-constant	[{allowFloats: ""}]	ok
+add-constant	[{allowFloats: "5"}]	ok
+add-constant	[{allowFloats: "("}]	ok
+add-constant	[{allowFloats: "a,,b"}]	ok
+add-constant	[{allowFloats: 4}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '4' (int64)
+add-constant	[{allowFloats: -4}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '-4' (int64)
+add-constant	[{allowFloats: 1.5}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '1.5' (float64)
+add-constant	[{allowFloats: true}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got 'true' (bool)
+add-constant	[{allowFloats: ["a"]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '[a]' ([]interface {})
+add-constant	[{allowFloats: ["("]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '[(]' ([]interface {})
+add-constant	[{allowFloats: [""]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '[]' ([]interface {})
+add-constant	[{allowFloats: [1]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '[1]' ([]interface {})
+add-constant	[{allowFloats: {a: 1}}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got 'map[a:1]' (map[string]interface {})
+add-constant	[{allowFloats: [{a: 1}]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, string expected. Got '[map[a:1]]' ([]map[string]interface {})
+add-constant	[{allowFloats: ~}]	ok
+add-constant	[{allow-ints: "x"}]	ok
+add-constant	[{allow-ints: ""}]	ok
+add-constant	[{allow-ints: "5"}]	ok
+add-constant	[{allow-ints: "("}]	ok
+add-constant	[{allow-ints: "a,,b"}]	ok
+add-constant	[{allow-ints: ~}]	ok
+add-constant	[{allowStrs: "x"}]	ok
+add-constant	[{allowStrs: ""}]	ok
+add-constant	[{allowStrs: "5"}]	ok
+add-constant	[{allowStrs: "("}]	ok
+add-constant	[{allowStrs: "a,,b"}]	ok
+add-constant	[{allowStrs: ~}]	ok
+add-constant	[{maxLitCount: "x"}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got 'x'
+add-constant	[{maxLitCount: ""}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got ''
+add-constant	[{maxLitCount: "5"}]	ok
+add-constant	[{maxLitCount: "("}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '('
+add-constant	[{maxLitCount: "a,,b"}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got 'a,,b'
+add-constant	[{maxLitCount: 4}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '4' (int64)
+add-constant	[{maxLitCount: -4}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '-4' (int64)
+add-constant	[{maxLitCount: 1.5}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '1.5' (float64)
+add-constant	[{maxLitCount: true}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got 'true' (bool)
+add-constant	[{maxLitCount: ["a"]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '[a]' ([]interface {})
+add-constant	[{maxLitCount: ["("]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '[(]' ([]interface {})
+add-constant	[{maxLitCount: [""]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '[]' ([]interface {})
+add-constant	[{maxLitCount: [1]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '[1]' ([]interface {})
+add-constant	[{maxLitCount: {a: 1}}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got 'map[a:1]' (map[string]interface {})
+add-constant	[{maxLitCount: [{a: 1}]}]	cannot configure rule: "add-constant": invalid argument to the add-constant rule, expecting string representation of an integer. Got '[map[a:1]]' ([]map[string]interface {})
+add-constant	[{maxLitCount: ~}]	ok
+add-constant	[{ignoreFuncs: "x"}]	ok
+add-constant	[{ignoreFuncs: ""}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, expected regular expression must not be empty
+add-constant	[{ignoreFuncs: "5"}]	ok
+add-constant	[{ignoreFuncs: "("}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule: regexp "(" does not compile: error parsing regexp: missing closing ): `(`
+add-constant	[{ignoreFuncs: 4}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '4' (int64)
+add-constant	[{ignoreFuncs: -4}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '-4' (int64)
+add-constant	[{ignoreFuncs: 1.5}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '1.5' (float64)
+add-constant	[{ignoreFuncs: true}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got 'true' (bool)
+add-constant	[{ignoreFuncs: ["a"]}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '[a]' ([]interface {})
+add-constant	[{ignoreFuncs: ["("]}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '[(]' ([]interface {})
+add-constant	[{ignoreFuncs: [""]}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '[]' ([]interface {})
+add-constant	[{ignoreFuncs: [1]}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '[1]' ([]interface {})
+add-constant	[{ignoreFuncs: {a: 1}}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got 'map[a:1]' (map[string]interface {})
+add-constant	[{ignoreFuncs: [{a: 1}]}]	cannot configure rule: "add-constant": invalid argument to the ignoreFuncs parameter of add-constant rule, string expected. Got '[map[a:1]]' ([]map[string]interface {})
+add-constant	[{ignoreFuncs: ~}]	ok
+context-as-argument	[{allowTypesBefore: "x"}]	ok
+context-as-argument	[{allowTypesBefore: ""}]	ok
+context-as-argument	[{allowTypesBefore: "5"}]	ok
+context-as-argument	[{allowTypesBefore: "("}]	ok
+context-as-argument	[{allowTypesBefore: "a,,b"}]	ok
+context-as-argument	[{allowTypesBefore: 4}]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument.allowTypesBefore rule. Expecting a string, got int64
+context-as-argument	[{allowTypesBefore: 1.5}]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument.allowTypesBefore rule. Expecting a string, got float64
+context-as-argument	[{allowTypesBefore: true}]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument.allowTypesBefore rule. Expecting a string, got bool
+context-as-argument	[{allowTypesBefore: ["a"]}]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument.allowTypesBefore rule. Expecting a string, got []interface {}
+context-as-argument	[{allowTypesBefore: {a: 1}}]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument.allowTypesBefore rule. Expecting a string, got map[string]interface {}
+context-as-argument	[{allowTypesBefore: [{a: 1}]}]	cannot configure rule: "context-as-argument": invalid argument to the context-as-argument.allowTypesBefore rule. Expecting a string, got []map[string]interface {}
+context-as-argument	[{allowTypesBefore: ~}]	ok
+dot-imports	[{allowedPackages: "x"}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got 'x' (string)
+dot-imports	[{allowedPackages: ""}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got '' (string)
+dot-imports	[{allowedPackages: "5"}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got '5' (string)
+dot-imports	[{allowedPackages: "("}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got '(' (string)
+dot-imports	[{allowedPackages: "a,,b"}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got 'a,,b' (string)
+dot-imports	[{allowedPackages: 4}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got '4' (int64)
+dot-imports	[{allowedPackages: -4}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got '-4' (int64)
+dot-imports	[{allowedPackages: 1.5}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got '1.5' (float64)
+dot-imports	[{allowedPackages: true}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got 'true' (bool)
+dot-imports	[{allowedPackages: ["a"]}]	ok
+dot-imports	[{allowedPackages: ["("]}]	ok
+dot-imports	[{allowedPackages: [""]}]	ok
+dot-imports	[{allowedPackages: [1]}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, string expected. Got '1' (int64)
+dot-imports	[{allowedPackages: []}]	ok
+dot-imports	[{allowedPackages: {a: 1}}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got 'map[a:1]' (map[string]interface {})
+dot-imports	[{allowedPackages: [{a: 1}]}]	cannot configure rule: "dot-imports": invalid argument to the dot-imports rule, []string expected. Got '[map[a:1]]' ([]map[string]interface {})
+dot-imports	[{allowedPackages: ~}]	ok
+enforce-repeated-arg-type-style	[{funcArgStyle: ""}]	ok
+enforce-repeated-arg-type-style	[{funcArgStyle: "5"}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: 5 (expecting one of [any short full])
+enforce-repeated-arg-type-style	[{funcArgStyle: "("}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: ( (expecting one of [any short full])
+enforce-repeated-arg-type-style	[{funcArgStyle: "a,,b"}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: a,,b (expecting one of [any short full])
+enforce-repeated-arg-type-style	[{funcArgStyle: 4}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value type for 'enforce-repeated-arg-type-style' rule. Expecting string, got int64
+enforce-repeated-arg-type-style	[{funcArgStyle: 1.5}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value type for 'enforce-repeated-arg-type-style' rule. Expecting string, got float64
+enforce-repeated-arg-type-style	[{funcArgStyle: true}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value type for 'enforce-repeated-arg-type-style' rule. Expecting string, got bool
+enforce-repeated-arg-type-style	[{funcArgStyle: ["a"]}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value type for 'enforce-repeated-arg-type-style' rule. Expecting string, got []interface {}
+enforce-repeated-arg-type-style	[{funcArgStyle: {a: 1}}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value type for 'enforce-repeated-arg-type-style' rule. Expecting string, got map[string]interface {}
+enforce-repeated-arg-type-style	[{funcArgStyle: [{a: 1}]}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value type for 'enforce-repeated-arg-type-style' rule. Expecting string, got []map[string]interface {}
+enforce-repeated-arg-type-style	[{funcArgStyle: ~}]	ok
+enforce-repeated-arg-type-style	[{func-ret-val-style: ""}]	ok
+enforce-repeated-arg-type-style	[{func-ret-val-style: 4}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '4' for 'enforce-repeated-arg-type-style' rule. Expecting string, got int64
+enforce-repeated-arg-type-style	[{func-ret-val-style: -4}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '-4' for 'enforce-repeated-arg-type-style' rule. Expecting string, got int64
+enforce-repeated-arg-type-style	[{func-ret-val-style: 1.5}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '1.5' for 'enforce-repeated-arg-type-style' rule. Expecting string, got float64
+enforce-repeated-arg-type-style	[{func-ret-val-style: true}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value 'true' for 'enforce-repeated-arg-type-style' rule. Expecting string, got bool
+enforce-repeated-arg-type-style	[{func-ret-val-style: ["a"]}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '[a]' for 'enforce-repeated-arg-type-style' rule. Expecting string, got []interface {}
+enforce-repeated-arg-type-style	[{func-ret-val-style: ["("]}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '[(]' for 'enforce-repeated-arg-type-style' rule. Expecting string, got []interface {}
+enforce-repeated-arg-type-style	[{func-ret-val-style: [""]}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '[]' for 'enforce-repeated-arg-type-style' rule. Expecting string, got []interface {}
+enforce-repeated-arg-type-style	[{func-ret-val-style: [1]}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '[1]' for 'enforce-repeated-arg-type-style' rule. Expecting string, got []interface {}
+enforce-repeated-arg-type-style	[{func-ret-val-style: {a: 1}}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value 'map[a:1]' for 'enforce-repeated-arg-type-style' rule. Expecting string, got map[string]interface {}
+enforce-repeated-arg-type-style	[{func-ret-val-style: [{a: 1}]}]	cannot configure rule: "enforce-repeated-arg-type-style": invalid map value '[map[a:1]]' for 'enforce-repeated-arg-type-style' rule. Expecting string, got []map[string]interface {}
+enforce-repeated-arg-type-style	[{func-ret-val-style: ~}]	ok
+file-length-limit	[{max: "x"}]	cannot configure rule: "file-length-limit": invalid configuration value for max lines in "file-length-limit" rule; need positive int64 but got string
+file-length-limit	[{max: 4}]	ok
+file-length-limit	[{max: -4}]	cannot configure rule: "file-length-limit": invalid configuration value for max lines in "file-length-limit" rule; need positive int64 but got int64
+file-length-limit	[{max: 1.5}]	cannot configure rule: "file-length-limit": invalid configuration value for max lines in "file-length-limit" rule; need positive int64 but got float64
+file-length-limit	[{max: true}]	cannot configure rule: "file-length-limit": invalid configuration value for max lines in "file-length-limit" rule; need positive int64 but got bool
+file-length-limit	[{max: ["a"]}]	cannot configure rule: "file-length-limit": invalid configuration value for max lines in "file-length-limit" rule; need positive int64 but got []interface {}
+file-length-limit	[{max: {a: 1}}]	cannot configure rule: "file-length-limit": invalid configuration value for max lines in "file-length-limit" rule; need positive int64 but got map[string]interface {}
+file-length-limit	[{max: [{a: 1}]}]	cannot configure rule: "file-length-limit": invalid configuration value for max lines in "file-length-limit" rule; need positive int64 but got []map[string]interface {}
+file-length-limit	[{max: ~}]	ok
+file-length-limit	[{skipComments: "x"}]	cannot configure rule: "file-length-limit": invalid configuration value for skip comments in "file-length-limit" rule; need bool but got string
+file-length-limit	[{skipComments: 4}]	cannot configure rule: "file-length-limit": invalid configuration value for skip comments in "file-length-limit" rule; need bool but got int64
+file-length-limit	[{skipComments: 1.5}]	cannot configure rule: "file-length-limit": invalid configuration value for skip comments in "file-length-limit" rule; need bool but got float64
+file-length-limit	[{skipComments: true}]	ok
+file-length-limit	[{skipComments: ["a"]}]	cannot configure rule: "file-length-limit": invalid configuration value for skip comments in "file-length-limit" rule; need bool but got []interface {}
+file-length-limit	[{skipComments: {a: 1}}]	cannot configure rule: "file-length-limit": invalid configuration value for skip comments in "file-length-limit" rule; need bool but got map[string]interface {}
+file-length-limit	[{skipComments: [{a: 1}]}]	cannot configure rule: "file-length-limit": invalid configuration value for skip comments in "file-length-limit" rule; need bool but got []map[string]interface {}
+file-length-limit	[{skipComments: ~}]	ok
+file-length-limit	[{skipBlankLines: "x"}]	cannot configure rule: "file-length-limit": invalid configuration value for skip blank lines in "file-length-limit" rule; need bool but got string
+file-length-limit	[{skipBlankLines: 4}]	cannot configure rule: "file-length-limit": invalid configuration value for skip blank lines in "file-length-limit" rule; need bool but got int64
+file-length-limit	[{skipBlankLines: 1.5}]	cannot configure rule: "file-length-limit": invalid configuration value for skip blank lines in "file-length-limit" rule; need bool but got float64
+file-length-limit	[{skipBlankLines: true}]	ok
+file-length-limit	[{skipBlankLines: ["a"]}]	cannot configure rule: "file-length-limit": invalid configuration value for skip blank lines in "file-length-limit" rule; need bool but got []interface {}
+file-length-limit	[{skipBlankLines: {a: 1}}]	cannot configure rule: "file-length-limit": invalid configuration value for skip blank lines in "file-length-limit" rule; need bool but got map[string]interface {}
+file-length-limit	[{skipBlankLines: [{a: 1}]}]	cannot configure rule: "file-length-limit": invalid configuration value for skip blank lines in "file-length-limit" rule; need bool but got []map[string]interface {}
+file-length-limit	[{skipBlankLines: ~}]	ok
+identical-switch-branches	[{allowIdenticalDefault: "x"}]	cannot configure rule: "identical-switch-branches": invalid configuration value for "allowIdenticalDefault" in identical-switch-branches rule; need bool but got string
+identical-switch-branches	[{allowIdenticalDefault: 4}]	cannot configure rule: "identical-switch-branches": invalid configuration value for "allowIdenticalDefault" in identical-switch-branches rule; need bool but got int64
+identical-switch-branches	[{allowIdenticalDefault: 1.5}]	cannot configure rule: "identical-switch-branches": invalid configuration value for "allowIdenticalDefault" in identical-switch-branches rule; need bool but got float64
+identical-switch-branches	[{allowIdenticalDefault: true}]	ok
+identical-switch-branches	[{allowIdenticalDefault: ["a"]}]	cannot configure rule: "identical-switch-branches": invalid configuration value for "allowIdenticalDefault" in identical-switch-branches rule; need bool but got []interface {}
+identical-switch-branches	[{allowIdenticalDefault: {a: 1}}]	cannot configure rule: "identical-switch-branches": invalid configuration value for "allowIdenticalDefault" in identical-switch-branches rule; need bool but got map[string]interface {}
+identical-switch-branches	[{allowIdenticalDefault: [{a: 1}]}]	cannot configure rule: "identical-switch-branches": invalid configuration value for "allowIdenticalDefault" in identical-switch-branches rule; need bool but got []map[string]interface {}
+identical-switch-branches	[{allowIdenticalDefault: ~}]	ok
+import-alias-naming	[{allowRegex: "x"}]	ok
+import-alias-naming	[{allowRegex: ""}]	ok
+import-alias-naming	[{allowRegex: "5"}]	ok
+import-alias-naming	[{allowRegex: "("}]	cannot configure rule: "import-alias-naming": invalid argument to the import-alias-naming allowRegexp rule. Expecting "(" to be a valid regular expression, got: error parsing regexp: missing closing ): `(`
+import-alias-naming	[{allowRegex: "a,,b"}]	ok
+import-alias-naming	[{allowRegex: 4}]	cannot configure rule: "import-alias-naming": invalid argument '4' for import-alias-naming allowRegexp rule. Expecting string, got int64
+import-alias-naming	[{allowRegex: -4}]	cannot configure rule: "import-alias-naming": invalid argument '-4' for import-alias-naming allowRegexp rule. Expecting string, got int64
+import-alias-naming	[{allowRegex: 1.5}]	cannot configure rule: "import-alias-naming": invalid argument '1.5' for import-alias-naming allowRegexp rule. Expecting string, got float64
+import-alias-naming	[{allowRegex: true}]	cannot configure rule: "import-alias-naming": invalid argument 'true' for import-alias-naming allowRegexp rule. Expecting string, got bool
+import-alias-naming	[{allowRegex: ["a"]}]	cannot configure rule: "import-alias-naming": invalid argument '[a]' for import-alias-naming allowRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{allowRegex: ["("]}]	cannot configure rule: "import-alias-naming": invalid argument '[(]' for import-alias-naming allowRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{allowRegex: [""]}]	cannot configure rule: "import-alias-naming": invalid argument '[]' for import-alias-naming allowRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{allowRegex: [1]}]	cannot configure rule: "import-alias-naming": invalid argument '[1]' for import-alias-naming allowRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{allowRegex: {a: 1}}]	cannot configure rule: "import-alias-naming": invalid argument 'map[a:1]' for import-alias-naming allowRegexp rule. Expecting string, got map[string]interface {}
+import-alias-naming	[{allowRegex: [{a: 1}]}]	cannot configure rule: "import-alias-naming": invalid argument '[map[a:1]]' for import-alias-naming allowRegexp rule. Expecting string, got []map[string]interface {}
+import-alias-naming	[{allowRegex: ~}]	ok
+import-alias-naming	[{denyRegex: "x"}]	ok
+import-alias-naming	[{denyRegex: ""}]	ok
+import-alias-naming	[{denyRegex: "5"}]	ok
+import-alias-naming	[{denyRegex: "("}]	cannot configure rule: "import-alias-naming": invalid argument to the import-alias-naming denyRegexp rule. Expecting "(" to be a valid regular expression, got: error parsing regexp: missing closing ): `(`
+import-alias-naming	[{denyRegex: "a,,b"}]	ok
+import-alias-naming	[{denyRegex: 4}]	cannot configure rule: "import-alias-naming": invalid argument '4' for import-alias-naming denyRegexp rule. Expecting string, got int64
+import-alias-naming	[{denyRegex: -4}]	cannot configure rule: "import-alias-naming": invalid argument '-4' for import-alias-naming denyRegexp rule. Expecting string, got int64
+import-alias-naming	[{denyRegex: 1.5}]	cannot configure rule: "import-alias-naming": invalid argument '1.5' for import-alias-naming denyRegexp rule. Expecting string, got float64
+import-alias-naming	[{denyRegex: true}]	cannot configure rule: "import-alias-naming": invalid argument 'true' for import-alias-naming denyRegexp rule. Expecting string, got bool
+import-alias-naming	[{denyRegex: ["a"]}]	cannot configure rule: "import-alias-naming": invalid argument '[a]' for import-alias-naming denyRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{denyRegex: ["("]}]	cannot configure rule: "import-alias-naming": invalid argument '[(]' for import-alias-naming denyRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{denyRegex: [""]}]	cannot configure rule: "import-alias-naming": invalid argument '[]' for import-alias-naming denyRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{denyRegex: [1]}]	cannot configure rule: "import-alias-naming": invalid argument '[1]' for import-alias-naming denyRegexp rule. Expecting string, got []interface {}
+import-alias-naming	[{denyRegex: {a: 1}}]	cannot configure rule: "import-alias-naming": invalid argument 'map[a:1]' for import-alias-naming denyRegexp rule. Expecting string, got map[string]interface {}
+import-alias-naming	[{denyRegex: [{a: 1}]}]	cannot configure rule: "import-alias-naming": invalid argument '[map[a:1]]' for import-alias-naming denyRegexp rule. Expecting string, got []map[string]interface {}
+import-alias-naming	[{denyRegex: ~}]	ok
+line-length-limit	[{max: "x"}]	cannot configure rule: "line-length-limit": invalid value for the "max" option of the "line-length-limit" rule: expecting an integer, got string
+line-length-limit	[{max: 4}]	ok
+line-length-limit	[{max: 1.5}]	cannot configure rule: "line-length-limit": invalid value for the "max" option of the "line-length-limit" rule: expecting an integer, got float64
+line-length-limit	[{max: true}]	cannot configure rule: "line-length-limit": invalid value for the "max" option of the "line-length-limit" rule: expecting an integer, got bool
+line-length-limit	[{max: ["a"]}]	cannot configure rule: "line-length-limit": invalid value for the "max" option of the "line-length-limit" rule: expecting an integer, got []interface {}
+line-length-limit	[{max: {a: 1}}]	cannot configure rule: "line-length-limit": invalid value for the "max" option of the "line-length-limit" rule: expecting an integer, got map[string]interface {}
+line-length-limit	[{max: [{a: 1}]}]	cannot configure rule: "line-length-limit": invalid value for the "max" option of the "line-length-limit" rule: expecting an integer, got []map[string]interface {}
+line-length-limit	[{max: ~}]	ok
+line-length-limit	[{excludes: "x"}]	cannot configure rule: "line-length-limit": invalid value for the "excludes" option of the "line-length-limit" rule: expecting a slice of strings, got string
+line-length-limit	[{excludes: 4}]	cannot configure rule: "line-length-limit": invalid value for the "excludes" option of the "line-length-limit" rule: expecting a slice of strings, got int64
+line-length-limit	[{excludes: 1.5}]	cannot configure rule: "line-length-limit": invalid value for the "excludes" option of the "line-length-limit" rule: expecting a slice of strings, got float64
+line-length-limit	[{excludes: true}]	cannot configure rule: "line-length-limit": invalid value for the "excludes" option of the "line-length-limit" rule: expecting a slice of strings, got bool
+line-length-limit	[{excludes: ["a"]}]	ok
+line-length-limit	[{excludes: ["("]}]	cannot configure rule: "line-length-limit": invalid value in the "excludes" option of the "line-length-limit" rule: regexp "(" does not compile: error parsing regexp: missing closing ): `(`
+line-length-limit	[{excludes: [""]}]	cannot configure rule: "line-length-limit": invalid value in the "excludes" option of the "line-length-limit" rule: regular expression must not be empty
+line-length-limit	[{excludes: [1]}]	cannot configure rule: "line-length-limit": invalid value in the "excludes" option of the "line-length-limit" rule: expecting a string, got int64
+line-length-limit	[{excludes: []}]	ok
+line-length-limit	[{excludes: {a: 1}}]	cannot configure rule: "line-length-limit": invalid value for the "excludes" option of the "line-length-limit" rule: expecting a slice of strings, got map[string]interface {}
+line-length-limit	[{excludes: [{a: 1}]}]	cannot configure rule: "line-length-limit": invalid value for the "excludes" option of the "line-length-limit" rule: expecting a slice of strings, got []map[string]interface {}
+line-length-limit	[{excludes: ~}]	ok
+package-directory-mismatch	[{ignoreDirectories: "x"}]	cannot configure rule: "package-directory-mismatch": invalid value x for argument ignoreDirectories of rule package-directory-mismatch, expected []string got string
+package-directory-mismatch	[{ignoreDirectories: ""}]	cannot configure rule: "package-directory-mismatch": invalid value  for argument ignoreDirectories of rule package-directory-mismatch, expected []string got string
+package-directory-mismatch	[{ignoreDirectories: "5"}]	cannot configure rule: "package-directory-mismatch": invalid value 5 for argument ignoreDirectories of rule package-directory-mismatch, expected []string got string
+package-directory-mismatch	[{ignoreDirectories: "("}]	cannot configure rule: "package-directory-mismatch": invalid value ( for argument ignoreDirectories of rule package-directory-mismatch, expected []string got string
+package-directory-mismatch	[{ignoreDirectories: "a,,b"}]	cannot configure rule: "package-directory-mismatch": invalid value a,,b for argument ignoreDirectories of rule package-directory-mismatch, expected []string got string
+package-directory-mismatch	[{ignoreDirectories: 4}]	cannot configure rule: "package-directory-mismatch": invalid value 4 for argument ignoreDirectories of rule package-directory-mismatch, expected []string got int64
+package-directory-mismatch	[{ignoreDirectories: -4}]	cannot configure rule: "package-directory-mismatch": invalid value -4 for argument ignoreDirectories of rule package-directory-mismatch, expected []string got int64
+package-directory-mismatch	[{ignoreDirectories: 1.5}]	cannot configure rule: "package-directory-mismatch": invalid value 1.5 for argument ignoreDirectories of rule package-directory-mismatch, expected []string got float64
+package-directory-mismatch	[{ignoreDirectories: true}]	cannot configure rule: "package-directory-mismatch": invalid value true for argument ignoreDirectories of rule package-directory-mismatch, expected []string got bool
+package-directory-mismatch	[{ignoreDirectories: ["a"]}]	ok
+package-directory-mismatch	[{ignoreDirectories: ["("]}]	ok
+package-directory-mismatch	[{ignoreDirectories: [""]}]	ok
+package-directory-mismatch	[{ignoreDirectories: [1]}]	cannot configure rule: "package-directory-mismatch": invalid value in ignoreDirectories argument of rule package-directory-mismatch: expected string, got int64
+package-directory-mismatch	[{ignoreDirectories: []}]	ok
+package-directory-mismatch	[{ignoreDirectories: {a: 1}}]	cannot configure rule: "package-directory-mismatch": invalid value map[a:1] for argument ignoreDirectories of rule package-directory-mismatch, expected []string got map[string]interface {}
+package-directory-mismatch	[{ignoreDirectories: [{a: 1}]}]	cannot configure rule: "package-directory-mismatch": invalid value [map[a:1]] for argument ignoreDirectories of rule package-directory-mismatch, expected []string got []map[string]interface {}
+package-directory-mismatch	[{ignoreDirectories: ~}]	ok
+package-naming	[{skipConventionNameCheck: "x"}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipConventionNameCheck to be a boolean, but got string
+package-naming	[{skipConventionNameCheck: 4}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipConventionNameCheck to be a boolean, but got int64
+package-naming	[{skipConventionNameCheck: 1.5}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipConventionNameCheck to be a boolean, but got float64
+package-naming	[{skipConventionNameCheck: true}]	ok
+package-naming	[{skipConventionNameCheck: ["a"]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipConventionNameCheck to be a boolean, but got []interface {}
+package-naming	[{skipConventionNameCheck: {a: 1}}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipConventionNameCheck to be a boolean, but got map[string]interface {}
+package-naming	[{skipConventionNameCheck: [{a: 1}]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipConventionNameCheck to be a boolean, but got []map[string]interface {}
+package-naming	[{skipConventionNameCheck: ~}]	ok
+package-naming	[{conventionNameCheckRegex: "x"}]	ok
+package-naming	[{conventionNameCheckRegex: ""}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: conventionNameCheckRegex cannot be an empty string
+package-naming	[{conventionNameCheckRegex: "5"}]	ok
+package-naming	[{conventionNameCheckRegex: "("}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: invalid regex for conventionNameCheckRegex: error parsing regexp: missing closing ): `(`
+package-naming	[{conventionNameCheckRegex: "a,,b"}]	ok
+package-naming	[{conventionNameCheckRegex: 4}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting conventionNameCheckRegex to be a string, but got int64
+package-naming	[{conventionNameCheckRegex: 1.5}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting conventionNameCheckRegex to be a string, but got float64
+package-naming	[{conventionNameCheckRegex: true}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting conventionNameCheckRegex to be a string, but got bool
+package-naming	[{conventionNameCheckRegex: ["a"]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting conventionNameCheckRegex to be a string, but got []interface {}
+package-naming	[{conventionNameCheckRegex: {a: 1}}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting conventionNameCheckRegex to be a string, but got map[string]interface {}
+package-naming	[{conventionNameCheckRegex: [{a: 1}]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting conventionNameCheckRegex to be a string, but got []map[string]interface {}
+package-naming	[{conventionNameCheckRegex: ~}]	ok
+package-naming	[{skipTopLevelCheck: "x"}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipTopLevelCheck to be a boolean, but got string
+package-naming	[{skipTopLevelCheck: 4}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipTopLevelCheck to be a boolean, but got int64
+package-naming	[{skipTopLevelCheck: 1.5}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipTopLevelCheck to be a boolean, but got float64
+package-naming	[{skipTopLevelCheck: true}]	ok
+package-naming	[{skipTopLevelCheck: ["a"]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipTopLevelCheck to be a boolean, but got []interface {}
+package-naming	[{skipTopLevelCheck: {a: 1}}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipTopLevelCheck to be a boolean, but got map[string]interface {}
+package-naming	[{skipTopLevelCheck: [{a: 1}]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipTopLevelCheck to be a boolean, but got []map[string]interface {}
+package-naming	[{skipTopLevelCheck: ~}]	ok
+package-naming	[{skipDefaultBadNameCheck: "x"}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipDefaultBadNameCheck to be a boolean, but got string
+package-naming	[{skipDefaultBadNameCheck: 4}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipDefaultBadNameCheck to be a boolean, but got int64
+package-naming	[{skipDefaultBadNameCheck: 1.5}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipDefaultBadNameCheck to be a boolean, but got float64
+package-naming	[{skipDefaultBadNameCheck: true}]	ok
+package-naming	[{skipDefaultBadNameCheck: ["a"]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipDefaultBadNameCheck to be a boolean, but got []interface {}
+package-naming	[{skipDefaultBadNameCheck: {a: 1}}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipDefaultBadNameCheck to be a boolean, but got map[string]interface {}
+package-naming	[{skipDefaultBadNameCheck: [{a: 1}]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipDefaultBadNameCheck to be a boolean, but got []map[string]interface {}
+package-naming	[{skipDefaultBadNameCheck: ~}]	ok
+package-naming	[{checkExtraBadName: "x"}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting checkExtraBadName to be a boolean, but got string
+package-naming	[{checkExtraBadName: 4}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting checkExtraBadName to be a boolean, but got int64
+package-naming	[{checkExtraBadName: 1.5}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting checkExtraBadName to be a boolean, but got float64
+package-naming	[{checkExtraBadName: true}]	ok
+package-naming	[{checkExtraBadName: ["a"]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting checkExtraBadName to be a boolean, but got []interface {}
+package-naming	[{checkExtraBadName: {a: 1}}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting checkExtraBadName to be a boolean, but got map[string]interface {}
+package-naming	[{checkExtraBadName: [{a: 1}]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting checkExtraBadName to be a boolean, but got []map[string]interface {}
+package-naming	[{checkExtraBadName: ~}]	ok
+package-naming	[{userDefinedBadNames: "x"}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting userDefinedBadNames of type slice of strings, but got string
+package-naming	[{userDefinedBadNames: 4}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting userDefinedBadNames of type slice of strings, but got int64
+package-naming	[{userDefinedBadNames: 1.5}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting userDefinedBadNames of type slice of strings, but got float64
+package-naming	[{userDefinedBadNames: true}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting userDefinedBadNames of type slice of strings, but got bool
+package-naming	[{userDefinedBadNames: ["a"]}]	ok
+package-naming	[{userDefinedBadNames: ["("]}]	ok
+package-naming	[{userDefinedBadNames: [""]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: userDefinedBadNames cannot contain empty string (index 0)
+package-naming	[{userDefinedBadNames: [1]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting element 0 of userDefinedBadNames to be a string, but got 1(int64)
+package-naming	[{userDefinedBadNames: []}]	ok
+package-naming	[{userDefinedBadNames: {a: 1}}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting userDefinedBadNames of type slice of strings, but got map[string]interface {}
+package-naming	[{userDefinedBadNames: [{a: 1}]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting userDefinedBadNames of type slice of strings, but got []map[string]interface {}
+package-naming	[{userDefinedBadNames: ~}]	ok
+package-naming	[{skipCollisionWithCommonStd: "x"}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipCollisionWithCommonStd to be a boolean, but got string
+package-naming	[{skipCollisionWithCommonStd: 4}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipCollisionWithCommonStd to be a boolean, but got int64
+package-naming	[{skipCollisionWithCommonStd: 1.5}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipCollisionWithCommonStd to be a boolean, but got float64
+package-naming	[{skipCollisionWithCommonStd: true}]	ok
+package-naming	[{skipCollisionWithCommonStd: ["a"]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipCollisionWithCommonStd to be a boolean, but got []interface {}
+package-naming	[{skipCollisionWithCommonStd: {a: 1}}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipCollisionWithCommonStd to be a boolean, but got map[string]interface {}
+package-naming	[{skipCollisionWithCommonStd: [{a: 1}]}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting skipCollisionWithCommonStd to be a boolean, but got []map[string]interface {}
+package-naming	[{skipCollisionWithCommonStd: ~}]	ok
+receiver-naming	[{maxLength: "x"}]	cannot configure rule: "receiver-naming": invalid value x for argument maxLength of rule receiver-naming, expected integer value got string
+receiver-naming	[{maxLength: ""}]	cannot configure rule: "receiver-naming": invalid value  for argument maxLength of rule receiver-naming, expected integer value got string
+receiver-naming	[{maxLength: "5"}]	cannot configure rule: "receiver-naming": invalid value 5 for argument maxLength of rule receiver-naming, expected integer value got string
+receiver-naming	[{maxLength: "("}]	cannot configure rule: "receiver-naming": invalid value ( for argument maxLength of rule receiver-naming, expected integer value got string
+receiver-naming	[{maxLength: "a,,b"}]	cannot configure rule: "receiver-naming": invalid value a,,b for argument maxLength of rule receiver-naming, expected integer value got string
+receiver-naming	[{maxLength: 4}]	ok
+receiver-naming	[{maxLength: -4}]	ok
+receiver-naming	[{maxLength: 1.5}]	cannot configure rule: "receiver-naming": invalid value 1.5 for argument maxLength of rule receiver-naming, expected integer value got float64
+receiver-naming	[{maxLength: true}]	cannot configure rule: "receiver-naming": invalid value true for argument maxLength of rule receiver-naming, expected integer value got bool
+receiver-naming	[{maxLength: ["a"]}]	cannot configure rule: "receiver-naming": invalid value [a] for argument maxLength of rule receiver-naming, expected integer value got []interface {}
+receiver-naming	[{maxLength: ["("]}]	cannot configure rule: "receiver-naming": invalid value [(] for argument maxLength of rule receiver-naming, expected integer value got []interface {}
+receiver-naming	[{maxLength: [""]}]	cannot configure rule: "receiver-naming": invalid value [] for argument maxLength of rule receiver-naming, expected integer value got []interface {}
+receiver-naming	[{maxLength: [1]}]	cannot configure rule: "receiver-naming": invalid value [1] for argument maxLength of rule receiver-naming, expected integer value got []interface {}
+receiver-naming	[{maxLength: {a: 1}}]	cannot configure rule: "receiver-naming": invalid value map[a:1] for argument maxLength of rule receiver-naming, expected integer value got map[string]interface {}
+receiver-naming	[{maxLength: [{a: 1}]}]	cannot configure rule: "receiver-naming": invalid value [map[a:1]] for argument maxLength of rule receiver-naming, expected integer value got []map[string]interface {}
+receiver-naming	[{maxLength: ~}]	ok
+unchecked-type-assertion	[{acceptIgnoredAssertionResult: "x"}]	cannot configure rule: "unchecked-type-assertion": unable to parse argument 'acceptIgnoredAssertionResult'. Expected boolean
+unchecked-type-assertion	[{acceptIgnoredAssertionResult: true}]	ok
+unchecked-type-assertion	[{acceptIgnoredAssertionResult: ~}]	ok
+unused-parameter	[{allowRegex: "x"}]	ok
+unused-parameter	[{allowRegex: ""}]	ok
+unused-parameter	[{allowRegex: "5"}]	ok
+unused-parameter	[{allowRegex: "("}]	cannot configure rule: "unused-parameter": error configuring unused-parameter rule: allowRegex is not valid regex [(]: error parsing regexp: missing closing ): `(`
+unused-parameter	[{allowRegex: "a,,b"}]	ok
+unused-parameter	[{allowRegex: 4}]	cannot configure rule: "unused-parameter": error configuring unused-parameter rule: allowRegex is not string but [int64]
+unused-parameter	[{allowRegex: 1.5}]	cannot configure rule: "unused-parameter": error configuring unused-parameter rule: allowRegex is not string but [float64]
+unused-parameter	[{allowRegex: true}]	cannot configure rule: "unused-parameter": error configuring unused-parameter rule: allowRegex is not string but [bool]
+unused-parameter	[{allowRegex: ["a"]}]	cannot configure rule: "unused-parameter": error configuring unused-parameter rule: allowRegex is not string but [[]interface {}]
+unused-parameter	[{allowRegex: {a: 1}}]	cannot configure rule: "unused-parameter": error configuring unused-parameter rule: allowRegex is not string but [map[string]interface {}]
+unused-parameter	[{allowRegex: [{a: 1}]}]	cannot configure rule: "unused-parameter": error configuring unused-parameter rule: allowRegex is not string but [[]map[string]interface {}]
+unused-parameter	[{allowRegex: ~}]	ok
+unused-receiver	[{allowRegex: "x"}]	ok
+unused-receiver	[{allowRegex: ""}]	ok
+unused-receiver	[{allowRegex: "5"}]	ok
+unused-receiver	[{allowRegex: "("}]	cannot configure rule: "unused-receiver": error configuring [unused-receiver] rule: allowRegex is not valid regex [(]: error parsing regexp: missing closing ): `(`
+unused-receiver	[{allowRegex: "a,,b"}]	ok
+unused-receiver	[{allowRegex: 4}]	cannot configure rule: "unused-receiver": error configuring [unused-receiver] rule: allowRegex is not string but [int64]
+unused-receiver	[{allowRegex: 1.5}]	cannot configure rule: "unused-receiver": error configuring [unused-receiver] rule: allowRegex is not string but [float64]
+unused-receiver	[{allowRegex: true}]	cannot configure rule: "unused-receiver": error configuring [unused-receiver] rule: allowRegex is not string but [bool]
+unused-receiver	[{allowRegex: ["a"]}]	cannot configure rule: "unused-receiver": error configuring [unused-receiver] rule: allowRegex is not string but [[]interface {}]
+unused-receiver	[{allowRegex: {a: 1}}]	cannot configure rule: "unused-receiver": error configuring [unused-receiver] rule: allowRegex is not string but [map[string]interface {}]
+unused-receiver	[{allowRegex: [{a: 1}]}]	cannot configure rule: "unused-receiver": error configuring [unused-receiver] rule: allowRegex is not string but [[]map[string]interface {}]
+unused-receiver	[{allowRegex: ~}]	ok
+enforce-map-style	["any"]	ok
+enforce-slice-style	["any"]	ok
+enforce-repeated-arg-type-style	["any"]	ok
+enforce-map-style	["make"]	ok
+enforce-slice-style	["make"]	ok
+enforce-repeated-arg-type-style	["make"]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: make (expecting one of [any short full])
+enforce-map-style	["literal"]	ok
+enforce-slice-style	["literal"]	ok
+enforce-repeated-arg-type-style	["literal"]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: literal (expecting one of [any short full])
+enforce-map-style	["nil"]	cannot configure rule: "enforce-map-style": invalid argument to the enforce-map-style rule: invalid map style: nil (expecting one of [any make literal])
+enforce-slice-style	["nil"]	ok
+enforce-repeated-arg-type-style	["nil"]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: nil (expecting one of [any short full])
+enforce-map-style	["short"]	cannot configure rule: "enforce-map-style": invalid argument to the enforce-map-style rule: invalid map style: short (expecting one of [any make literal])
+enforce-slice-style	["short"]	cannot configure rule: "enforce-slice-style": invalid argument to the enforce-slice-style rule: invalid slice style: short (expecting one of [any make literal nil])
+enforce-repeated-arg-type-style	["short"]	ok
+enforce-map-style	["full"]	cannot configure rule: "enforce-map-style": invalid argument to the enforce-map-style rule: invalid map style: full (expecting one of [any make literal])
+enforce-slice-style	["full"]	cannot configure rule: "enforce-slice-style": invalid argument to the enforce-slice-style rule: invalid slice style: full (expecting one of [any make literal nil])
+enforce-repeated-arg-type-style	["full"]	ok
+enforce-map-style	["Make"]	cannot configure rule: "enforce-map-style": invalid argument to the enforce-map-style rule: invalid map style: Make (expecting one of [any make literal])
+enforce-slice-style	["Make"]	cannot configure rule: "enforce-slice-style": invalid argument to the enforce-slice-style rule: invalid slice style: Make (expecting one of [any make literal nil])
+enforce-repeated-arg-type-style	["Make"]	cannot configure rule: "enforce-repeated-arg-type-style": invalid argument to the enforce-repeated-arg-type-style rule: invalid repeated arg type style: Make (expecting one of [any short full])
+function-length	[10, 20]	ok
+function-length	[1,2,3]	cannot configure rule: "function-length": invalid configuration for "function-length" rule, expected 2 arguments but got 3
+function-length	["1", 2]	cannot configure rule: "function-length": invalid configuration value for max statements in "function-length" rule; need int64 but got string
+function-length	[1, "2"]	cannot configure rule: "function-length": invalid configuration value for max lines in "function-length" rule; need int64 but got string
+function-length	[-1, 2]	cannot configure rule: "function-length": the configuration value for max statements in "function-length" rule cannot be negative, got -1
+function-length	[1, -2]	cannot configure rule: "function-length": the configuration value for max statements in "function-length" rule cannot be negative, got -2
+function-length	[0, 0]	ok
+function-length	[1.0, 2]	cannot configure rule: "function-length": invalid configuration value for max statements in "function-length" rule; need int64 but got float64
+filename-format	["a","b"]	cannot configure rule: "filename-format": rule "filename-format" expects only one argument, got 2 [a b]
+filename-format	["("]	cannot configure rule: "filename-format": rule "filename-format" expects a valid regexp argument, got error for (: error parsing regexp: missing closing ): `(`
+filename-format	["^[a-z]+$"]	ok
+filename-format	["a", 2]	cannot configure rule: "filename-format": rule "filename-format" expects only one argument, got 2 [a 2]
+error-strings	["fmt.Errorf"]	ok
+error-strings	["Errorf"]	cannot configure rule: "error-strings": found invalid custom function: Errorf
+error-strings	["a.", ".b"]	cannot configure rule: "error-strings": found invalid custom function: a.,.b
+error-strings	[" a.b ", 3]	ok
+error-strings	["a.b.c"]	ok
+exported	[checkPrivateReceivers]	ok
+exported	[check-private-receivers, disableStutteringCheck]	ok
+exported	[checkPrivateReceivers, nope]	cannot configure rule: "exported": unknown configuration flag nope for exported rule
+enforce-switch-style	[allowNoDefault]	ok
+enforce-switch-style	["a\tb"]	cannot configure rule: "enforce-switch-style": invalid argument "a\tb" for rule enforce-switch-style; expected "allowNoDefault" or "allowDefaultNotLast"
+imports-blocklist	["a/**/b"]	ok
+imports-blacklist	["a/**/b"]	ok
+imports-blocklist	["a/(b"]	cannot configure rule: "imports-blocklist": invalid argument to the imports-blocklist rule. Expecting "a/(b" to be a valid regular expression, got: error parsing regexp: missing closing ): `(?m)"a/(b"$`
+imports-blacklist	["a/(b"]	cannot configure rule: "imports-blacklist": invalid argument to the imports-blocklist rule. Expecting "a/(b" to be a valid regular expression, got: error parsing regexp: missing closing ): `(?m)"a/(b"$`
+imports-blocklist	["**"]	ok
+imports-blacklist	["**"]	ok
+unhandled-error	["fmt.P", " a "]	ok
+unhandled-error	["a", "("]	cannot configure rule: "unhandled-error": invalid argument to the unhandled-error rule: regexp "(" does not compile: error parsing regexp: missing closing ): `(`
+comment-spacings	["-", "x"]	ok
+banned-characters	["-", "x"]	ok
+struct-tag	["-", "x"]	ok
+var-naming	[["a"],["b"]]	ok
+var-naming	[["a"], 3]	cannot configure rule: "var-naming": invalid argument to the var-naming rule. Expecting a blocklist of type slice with initialisms, got int64
+var-naming	[[],[],[{upperCaseConst: true}]]	ok
+var-naming	[[],[],{a: b}]	cannot configure rule: "var-naming": invalid third argument to the var-naming rule. Expecting a options of type slice, got map[string]interface {}
+var-naming	[[],[],[]]	cannot configure rule: "var-naming": invalid third argument to the var-naming rule. Expecting a options of type slice, of len==1, but 0
+var-naming	[[],[],[{a: 1},{b: 1}]]	cannot configure rule: "var-naming": invalid third argument to the var-naming rule. Expecting a options of type slice, of len==1, but 2
+var-naming	[[],[],["x"]]	cannot configure rule: "var-naming": invalid third argument to the var-naming rule. Expecting a options of type slice, of len==1, with map, but string
+var-naming	[[],[],"x"]	cannot configure rule: "var-naming": invalid third argument to the var-naming rule. Expecting a options of type slice, got string
+var-naming	[[],[],[{nope: 1}]]	ok
+var-naming	[[],[],[{skipPackageNameChecks: true}]]	ok
+var-naming	[[1.5]]	cannot configure rule: "var-naming": invalid 1.5 values of the var-naming rule. Expecting slice of strings but got element of type []interface {}
+var-naming	[["a", {b: 1}]]	cannot configure rule: "var-naming": invalid map[b:1] values of the var-naming rule. Expecting slice of strings but got element of type []interface {}
+string-format	[["a","/b/"]]	ok
+string-format	[["","/b/"]]	cannot configure rule: "string-format": invalid configuration for string-format: empty scope provided [argument 0, option 0]
+string-format	[["a","/"]]	cannot configure rule: "string-format": invalid configuration for string-format: regex is too small (regexes should begin and end with '/') [argument 0, option 1]
+string-format	[["a","/(/"]]	cannot configure rule: "string-format": failed to parse configuration for string-format: unable to compile /(/ as regexp [argument 0, option 1]
+string-format	[["a","!/x/","m"]]	ok
+string-format	[["a,","/b/"]]	cannot configure rule: "string-format": failed to parse configuration for string-format: empty scope in rule scopes: [argument 0, option 0, scope index 1]
+string-format	[["a, b.c[1].d","/b/"]]	ok
+string-format	[["a.b.c","/b/"]]	cannot configure rule: "string-format": failed to parse configuration for string-format: unable to parse rule scope [argument 0, option 0, scope index 0]
+string-format	[["a[99999999999999999999]","/b/"]]	cannot configure rule: "string-format": failed to parse configuration for string-format: unable to parse argument number in rule scope [argument 0, option 0, scope index 0]
+string-format	[["a",3]]	cannot configure rule: "string-format": invalid configuration for string-format: unexpected value, string was expected [argument 0, option 1]
+string-format	[["a","/b/","m","n"]]	ok
+string-format	[["a","xbx"]]	ok
+string-format	[["a","é"]]	ok
+string-format	[["a","/b/"], ["a","/b/"]]	ok
+string-format	[["a","/b/"], ["a"]]	cannot configure rule: "string-format": invalid configuration for string-format: less than two slices found in argument, scope and regex are required [argument 1, option 0]
+string-format	[["a","/b/"], ["","/b/"]]	cannot configure rule: "string-format": invalid configuration for string-format: empty scope provided [argument 1, option 0]
+string-format	[["a","/b/"], ["a","/"]]	cannot configure rule: "string-format": invalid configuration for string-format: regex is too small (regexes should begin and end with '/') [argument 1, option 1]
+package-naming	[{skipConventionNameCheck: true, conventionNameCheckRegex: "^a"}]	cannot configure rule: "package-naming": invalid configuration for package-naming rule: skipConventionNameCheck and conventionNameCheckRegex cannot be both set
+package-naming	[{skipConventionNameCheck: false, conventionNameCheckRegex: "^a"}]	ok
+package-naming	[{skipCollisionWithCommonStd: true, checkCollisionWithAllStd: true}]	cannot configure rule: "package-naming": invalid configuration for package-naming rule: skipCollisionWithCommonStd and checkCollisionWithAllStd cannot be both set
+package-naming	[{skip-collision-with-common-std: true, checkCollisionWithAllStd: false}]	ok
+package-naming	[{checkCollisionWithAllStd: 1}]	cannot configure rule: "package-naming": invalid argument to the package-naming rule: expecting checkCollisionWithAllStd to be a boolean, but got int64
+package-naming	[{}, {}]	cannot configure rule: "package-naming": invalid arguments to the package-naming rule: expected at most 1 argument, but got 2
+package-naming	[{nope: 1}]	ok
+unused-parameter	[{allow_regex: "("}]	ok
+no-such-rule	[]	cannot find rule: no-such-rule
+""	[]	cannot find rule: 
+Exported	[]	cannot find rule: Exported
+imports_blocklist	[]	cannot find rule: imports_blocklist
+"a\"b"	[]	cannot find rule: a"b

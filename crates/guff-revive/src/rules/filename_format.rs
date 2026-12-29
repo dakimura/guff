@@ -14,7 +14,16 @@ fn default_format() -> &'static Regex {
 }
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
-    let format = default_format();
+    // `Configure`: one regular expression, searched for in the base name.
+    let format = match crate::config::rule_arg_string(pass, "filename-format", 0) {
+        Some(pattern) => match guff_analysis::regex_cache::cached_regex(&pattern) {
+            Ok(format) => format,
+            // Go compiled it, or the linter would not run: a construct the
+            // regex crate does not have.
+            Err(_) => return Vec::new(),
+        },
+        None => default_format().clone(),
+    };
     let mut failures = Vec::new();
     let pkg = pass.pkg();
     for (i, file) in pass.files().iter().enumerate() {

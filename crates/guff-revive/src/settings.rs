@@ -57,6 +57,9 @@ pub struct Settings {
     /// `directives`: `(name, severity)` of each enabled directive check —
     /// `specify-disable-reason`, `specify-disable-rule`.
     pub directives: Vec<(String, Option<String>)>,
+    /// Why upstream does not set revive up with these settings. The linter
+    /// reports nothing then; whoever runs it logs the error.
+    pub config_error: Option<String>,
 }
 
 impl Settings {
@@ -87,6 +90,7 @@ impl Default for Settings {
             enable_all_rules: false,
             go: None,
             directives: Vec::new(),
+            config_error: None,
         }
     }
 }
