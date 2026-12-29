@@ -1876,6 +1876,14 @@ to download and use go 1.24:\\n\\tgo work use\\n"),
         ("go.work's directory", &[("go.mod", HEAD), ("go.work", &work_missing)], &[],
          "1: stderr: go: cannot load module nodir listed in go.work file: open nodir/go.mod: no such file or directory\\n"),
     ];
+    // `go` prints the system's own words for a path whose directory is missing.
+    let system = |want: &str| {
+        if cfg!(windows) {
+            want.replace("no such file or directory", "The system cannot find the path specified.")
+        } else {
+            want.to_string()
+        }
+    };
     let tmp = tempfile::TempDir::new().unwrap();
     let cache_dir = tmp.path().join("guff-cache");
     let run = |dir: &std::path::Path, linter: &str, env: &[(&str, &str)]| {
@@ -1899,7 +1907,7 @@ to download and use go 1.24:\\n\\tgo work use\\n"),
         for (file, text) in *files {
             std::fs::write(dir.join(file), text).unwrap();
         }
-        let failure = (Some(guff_lint::EXIT_RUN_FAILURE), String::new(), format!("{PREFIX}{want}\"\n"));
+        let failure = (Some(guff_lint::EXIT_RUN_FAILURE), String::new(), format!("{PREFIX}{}\"\n", system(want)));
         assert_eq!(run(&dir, "govet", env), failure, "{name}: govet");
         if *name == "go.work's directory" {
             let (code, _, stderr) = run(&dir, "misspell", env);
