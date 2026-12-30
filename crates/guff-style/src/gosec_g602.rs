@@ -62,6 +62,7 @@ use guff_ssa::value::Value;
 use guff_types::arena::TypeData;
 use guff_types::signature::signature_variadic;
 use guff_types::TypeId;
+use rustc_hash::FxHashMap;
 
 const MAX_DEPTH: u32 = 20;
 const MSG_INDEX: &str = "G602: slice index out of range";
@@ -117,7 +118,7 @@ pub(crate) fn collect_g602(
     src_funcs: &[FuncId],
     pending: &mut Vec<(u32, u32, String)>,
 ) {
-    let mut reports: HashMap<(FuncId, InstrId), &'static str> = HashMap::new();
+    let mut reports: FxHashMap<(FuncId, InstrId), &'static str> = FxHashMap::default();
     collect_reports(prog, src_funcs, &mut reports);
 
     // Upstream ranges over a map here, so which finding of a line, or which
@@ -137,7 +138,7 @@ pub(crate) fn collect_g602(
 fn collect_reports(
     prog: &Program,
     src_funcs: &[FuncId],
-    reports: &mut HashMap<(FuncId, InstrId), &'static str>,
+    reports: &mut FxHashMap<(FuncId, InstrId), &'static str>,
 ) {
     // Package-wide like gosec's single `ifs` map for the run.
     let mut ifs: HashMap<(FuncId, InstrId), InstrId> = HashMap::new();
@@ -328,7 +329,7 @@ fn resolve_nil_slice_accesses(
     fid: FuncId,
     accesses: &[(Value, InstrId)],
     guards: &HashMap<Value, Vec<(InstrId, InstrId, i32)>>,
-    reports: &mut HashMap<(FuncId, InstrId), &'static str>,
+    reports: &mut FxHashMap<(FuncId, InstrId), &'static str>,
 ) {
     let func = prog.functions.get(fid);
     for &(c, access) in accesses {
@@ -954,8 +955,12 @@ fn in_build_order(func: &Function, ids: &[InstrId]) -> Vec<InstrId> {
 fn suppress_via_ifs(
     prog: &Program,
     ifs: &HashMap<(FuncId, InstrId), InstrId>,
-    reports: &mut HashMap<(FuncId, InstrId), &'static str>,
+    reports: &mut FxHashMap<(FuncId, InstrId), &'static str>,
 ) {
+    // Only ever removes reports.
+    if reports.is_empty() {
+        return;
+    }
     for (&(fid, if_id), &binop_id) in ifs {
         let func = prog.functions.get(fid);
         let Some(if_block) = instr_block(func, if_id) else {
@@ -1060,14 +1065,13 @@ fn process_suppress_block(
     is_len_bound: bool,
     is_then: bool,
     asserted: i32,
-    reports: &mut HashMap<(FuncId, InstrId), &'static str>,
+    reports: &mut FxHashMap<(FuncId, InstrId), &'static str>,
 ) {
     if depth >= MAX_DEPTH {
         return;
     }
     let func = prog.functions.get(fid);
-    let instrs = func.blocks.get(block).instrs.clone();
-    for &iid in &instrs {
+    for &iid in &func.blocks.get(block).instrs {
         if reports.contains_key(&(fid, iid)) {
             match bound {
                 BoundKind::LowerUnbounded => {}

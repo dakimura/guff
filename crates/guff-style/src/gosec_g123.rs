@@ -19,6 +19,7 @@
 //! The SSA program and the `SrcFuncs` list come from [`crate::gosec_ssa`],
 //! which builds them once for every SSA-based gosec analyzer.
 
+use rustc_hash::FxHashSet;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use guff::Pos;
@@ -61,16 +62,15 @@ struct TlsConfigState {
 /// gosec analyzers, appending `(pos, message)` into `pending`.
 pub(crate) fn collect_g123(
     prog: &Program,
-    src_funcs: &[FuncId],
+    funcs: &[FuncId],
     pending: &mut Vec<(u32, u32, String)>,
 ) {
-    let funcs = collect_analyzer_functions(prog, src_funcs);
     if funcs.is_empty() {
         return;
     }
 
     let mut configs: HashMap<ConfigKey, TlsConfigState> = HashMap::new();
-    for &fid in &funcs {
+    for &fid in funcs {
         let func = prog.functions.get(fid);
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
@@ -120,7 +120,7 @@ pub(crate) fn collect_analyzer_functions(prog: &Program, src_funcs: &[FuncId]) -
     if src_funcs.is_empty() {
         return Vec::new();
     }
-    let mut seen: HashSet<FuncId> = HashSet::new();
+    let mut seen: FxHashSet<FuncId> = FxHashSet::default();
     let mut all: Vec<FuncId> = Vec::new();
     for &fid in src_funcs {
         if seen.insert(fid) {

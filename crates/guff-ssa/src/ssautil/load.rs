@@ -99,7 +99,7 @@ pub fn build_package_for_analysis(
     no_return: std::collections::HashSet<guff_types::ObjectId>,
     go_version: &str,
 ) -> Result<BuildPackageResult, BuildFromLoadedError> {
-    let mut built = create_for_analysis(artifacts, files, fset, mode, no_return, go_version, true)?;
+    let mut built = create_for_analysis(artifacts, files, fset, mode, no_return, go_version)?;
     // See comment in `build_package_from_loaded`: lazy import members.
     build_package(&mut built.prog, built.pkg, files);
     Ok(built)
@@ -113,9 +113,6 @@ pub fn build_package_for_analysis(
 /// no body, and instances and wrappers that the built bodies refer to are
 /// created but not built. No analysis over a function's own blocks can tell:
 /// a body's IR depends on other functions only through their signatures.
-/// Imported packages exist only where a built body refers to one of their
-/// members (`ensure_package_member`); every lookup answers the same for a
-/// missing package as for an empty one.
 pub fn build_functions_for_analysis(
     artifacts: TypecheckArtifacts,
     files: &[File],
@@ -125,13 +122,18 @@ pub fn build_functions_for_analysis(
     wanted: impl Fn(&FuncDecl) -> bool,
 ) -> Result<BuildPackageResult, BuildFromLoadedError> {
     let mut built =
-        create_for_analysis(artifacts, files, fset, mode, Default::default(), go_version, false)?;
+        create_for_analysis(artifacts, files, fset, mode, Default::default(), go_version)?;
     build_declared_functions(&mut built.prog, built.pkg, files, wanted);
     Ok(built)
 }
 
 /// The program with the package and its members created and no body built.
-/// `import_shells` also creates an empty package for everything it imports.
+///
+/// Imported packages are not created here. go/ssa's `buildssa` has one for
+/// everything the package imports, directly or not, but here they would all be
+/// empty: a member appears when a body refers to it (`ensure_package_member`),
+/// and that creates its package too. Every lookup answers the same for a
+/// missing package as for an empty one, and most packages import hundreds.
 fn create_for_analysis(
     artifacts: TypecheckArtifacts,
     files: &[File],
@@ -139,7 +141,6 @@ fn create_for_analysis(
     mode: BuilderMode,
     no_return: std::collections::HashSet<guff_types::ObjectId>,
     go_version: &str,
-    import_shells: bool,
 ) -> Result<BuildPackageResult, BuildFromLoadedError> {
     if files.is_empty() {
         return Err(BuildFromLoadedError::MissingSyntax);
@@ -158,10 +159,6 @@ fn create_for_analysis(
     // `ssa.NewProgram`, before `ssapkg.Build()`.)
     prog.set_no_return(no_return.into_iter().collect());
     prog.go_version = go_version.to_string();
-
-    if import_shells {
-        create_import_packages(&mut prog, type_pkg);
-    }
 
     let ssa_pkg = create_package(&mut prog, type_pkg);
     populate_package_members(&mut prog, ssa_pkg, files);

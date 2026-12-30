@@ -13,6 +13,7 @@
 //!
 //! Values are `(function, value)` pairs: guff-ssa values are function-local.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use guff::token::Token;
@@ -44,6 +45,12 @@ const TRACKED: &[(&str, usize, usize)] = &[
     ("crypto/cipher.NewCFB", 2, 1),
     ("crypto/cipher.NewCBC", 2, 1),
 ];
+
+/// Whether a function or method of this name can be one of [`TRACKED`] — asked
+/// before its full name is spelled out, which every call would otherwise pay.
+fn may_be_tracked(name: &str) -> bool {
+    TRACKED.iter().any(|(full, _, _)| full.rsplit('.').next() == Some(name))
+}
 
 const DYNAMIC_FUNCS: &[&str] = &["crypto/rand.Read", "io.ReadFull"];
 const DYNAMIC_PKGS: &[&str] = &["crypto/rand", "io"];
@@ -89,8 +96,9 @@ struct State<'a> {
     closure_cache: HashSet<V>,
     depth: u32,
     usage_cache: HashMap<V, u8>,
-    /// `callerMap`: callee name → its `*ssa.Call` sites.
-    caller_map: HashMap<String, Vec<I>>,
+    /// `callerMap`: callee name → its `*ssa.Call` sites. Filled when a nonce
+    /// turns out to be a parameter, which few packages have.
+    caller_map: OnceCell<HashMap<String, Vec<I>>>,
     /// The per-function `RangeAnalyzer`s, their byte-range caches, and
     /// `Instruction.Block()`.
     ranges: HashMap<FuncId, RangeAnalyzer<'a>>,
@@ -101,7 +109,7 @@ struct State<'a> {
 
 impl<'a> State<'a> {
     fn new(prog: &'a Program, src_funcs: &'a [FuncId]) -> Self {
-        let mut s = Self {
+        Self {
             prog,
             src_funcs,
             visited: HashSet::new(),
@@ -109,14 +117,12 @@ impl<'a> State<'a> {
             closure_cache: HashSet::new(),
             depth: 0,
             usage_cache: HashMap::new(),
-            caller_map: HashMap::new(),
+            caller_map: OnceCell::new(),
             ranges: HashMap::new(),
             byte_range_cache: HashMap::new(),
             range_depth: 0,
             block_of: HashMap::new(),
-        };
-        s.build_caller_map();
-        s
+        }
     }
 
     fn func(&self, fid: FuncId) -> &'a Function {
@@ -135,20 +141,18 @@ impl<'a> State<'a> {
     }
 
     /// `TraverseSSA` over the source functions, in block and instruction order.
-    fn each_instr(&self) -> Vec<I> {
-        let mut out = Vec::new();
-        for &fid in self.src_funcs {
-            let f = self.func(fid);
-            for (_, block) in f.live_blocks() {
-                out.extend(block.instrs.iter().map(|&i| (fid, i)));
-            }
-        }
-        out
+    fn each_instr(&self) -> impl Iterator<Item = I> + use<'a> {
+        let prog = self.prog;
+        self.src_funcs.iter().flat_map(move |&fid| {
+            let blocks = prog.functions.get(fid).live_blocks();
+            blocks.flat_map(move |(_, block)| block.instrs.iter().map(move |&i| (fid, i)))
+        })
     }
 
     /// `BuildCallerMap`: every `*ssa.Call`, keyed by `Method.FullName()` for an
     /// interface call and by `Call.Value.String()` otherwise.
-    fn build_caller_map(&mut self) {
+    fn build_caller_map(&self) -> HashMap<String, Vec<I>> {
+        let mut out: HashMap<String, Vec<I>> = HashMap::new();
         for (fid, iid) in self.each_instr() {
             let InstrData::Call(c) = self.func(fid).instrs.get(iid) else {
                 continue;
@@ -160,8 +164,14 @@ impl<'a> State<'a> {
                     _ => continue,
                 },
             };
-            self.caller_map.entry(name).or_default().push((fid, iid));
+            out.entry(name).or_default().push((fid, iid));
         }
+        out
+    }
+
+    fn callers(&self, name: &str) -> Vec<I> {
+        let map = self.caller_map.get_or_init(|| self.build_caller_map());
+        map.get(name).cloned().unwrap_or_default()
     }
 
     /// `getInitialArgs`: the nonce argument of every tracked call.
@@ -172,11 +182,10 @@ impl<'a> State<'a> {
                 continue;
             };
             if let Some(m) = c.call.method {
-                let name = method_full_name(self.prog, m);
-                // AEAD.Open decrypts: it must reuse the encryption's nonce.
-                if name.contains("AEAD") && name.ends_with("Open") {
+                if !may_be_tracked(m.name(&self.prog.object_arena)) {
                     continue;
                 }
+                let name = method_full_name(self.prog, m);
                 if let Some(&(_, n, idx)) = TRACKED.iter().find(|(t, _, _)| *t == name) {
                     if c.call.args.len() == n {
                         out.push(((fid, c.call.args[idx]), (fid, iid)));
@@ -188,6 +197,9 @@ impl<'a> State<'a> {
             let mut funcs = Vec::new();
             self.resolve_funcs((fid, c.call.value), &mut funcs);
             for f in funcs {
+                if !may_be_tracked(&self.func(f).name) {
+                    continue;
+                }
                 let mut hit = None;
                 for name in [full_name(self.prog, f), pkg_qualified_name(self.prog, f)] {
                     if let Some(&(_, n, idx)) = TRACKED.iter().find(|(t, _, _)| *t == name) {
@@ -298,7 +310,7 @@ impl<'a> State<'a> {
                     let n = self.func(parent).params.len();
                     desc.push_str(" by passing a parameter to a function and");
                     let name = full_name(self.prog, parent);
-                    let callers = self.caller_map.get(&name).cloned().unwrap_or_default();
+                    let callers = self.callers(&name);
                     for c in callers {
                         let InstrData::Call(call) = self.func(c.0).instrs.get(c.1) else {
                             continue;
@@ -434,7 +446,7 @@ impl<'a> State<'a> {
                 // never traced.
                 let name = pkg_qualified_name(self.prog, parent);
                 let mut found = false;
-                for c in self.caller_map.get(&name).cloned().unwrap_or_default() {
+                for c in self.callers(&name) {
                     let InstrData::Call(call) = self.func(c.0).instrs.get(c.1) else { continue };
                     if let Some(&arg) = call.call.args.get(idx) {
                         if self.is_hardcoded((c.0, arg)) {

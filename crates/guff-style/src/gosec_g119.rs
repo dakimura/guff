@@ -32,7 +32,6 @@ use guff_types::arena::TypeData;
 use guff_types::TypeId;
 
 use crate::gosec_g118::{call_common, unpacked_arg_count};
-use crate::gosec_g123::collect_analyzer_functions;
 
 const HTTP_PKG: &str = "net/http";
 
@@ -294,13 +293,12 @@ fn extract_string_const(prog: &Program, v: Value) -> Option<String> {
 /// gosec analyzers, appending `(pos, pos, message)` into `pending`.
 pub(crate) fn collect_g119(
     prog: &Program,
-    src_funcs: &[FuncId],
+    funcs: &[FuncId],
     pending: &mut Vec<(u32, u32, String)>,
 ) {
-    let funcs = collect_analyzer_functions(prog, src_funcs);
     // `issuesByPos`: one issue per position, first writer wins.
     let mut seen_pos: HashSet<u32> = HashSet::new();
-    for fid in funcs {
+    for &fid in funcs {
         let func = prog.functions.get(fid);
         let (Some(req), true) = find_redirect_like_params(prog, func) else {
             continue;

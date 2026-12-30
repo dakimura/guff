@@ -31,7 +31,6 @@ use crate::gosec_g118::{
     call_common, callee_pkg_and_name, func_recv_type, resolve_value_funcs, unpacked_arg_count,
 };
 use crate::gosec_g119::value_depends_on;
-use crate::gosec_g123::collect_analyzer_functions;
 
 /// gosec `MaxDepth`.
 const MAX_DEPTH: u32 = 20;
@@ -42,7 +41,7 @@ const MSG: &str = "G122: Filesystem operation in filepath.Walk/WalkDir callback 
 /// gosec analyzers, appending `(pos, pos, message)` into `pending`.
 pub(crate) fn collect_g122(
     prog: &Program,
-    src_funcs: &[FuncId],
+    funcs: &[FuncId],
     pending: &mut Vec<(u32, u32, String)>,
 ) {
     // `issuesByPos`: a callback reached from three walks is one finding.
@@ -50,7 +49,7 @@ pub(crate) fn collect_g122(
     // Upstream rescans a callback per walk and dedupes the result; the scan
     // depends on nothing but the callback, so once is enough.
     let mut scanned: HashSet<FuncId> = HashSet::new();
-    for fid in collect_analyzer_functions(prog, src_funcs) {
+    for &fid in funcs {
         let func = prog.functions.get(fid);
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
