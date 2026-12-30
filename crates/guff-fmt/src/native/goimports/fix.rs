@@ -11,17 +11,11 @@ use std::sync::{Arc, OnceLock};
 use super::absent::{is_absent, may_be_called};
 use super::names::{self, ModuleNames};
 use super::search;
+use super::siblings::{siblings, Sibling};
 use crate::context::Basis;
-use guff::ast::{ast_is_exported, Decl, Expr, File, Spec, ValueSpec};
+use guff::ast::{ast_is_exported, Expr, File};
 use guff::format::FormatError as AstFormatError;
-use guff::parser::{Mode as ParserMode, ALL_ERRORS, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
-use guff::parser_interface;
 use guff::walk::{self, NodeRef};
-use guff::FileSet;
-
-const PARSER_MODE_SIBLING: ParserMode = ParserMode(
-    PARSE_COMMENTS.0 | SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0 | ALL_ERRORS.0,
-);
 
 const C_IMPORT: &str = "\"C\"";
 
@@ -57,7 +51,7 @@ pub(crate) enum FixesResult {
     NeedsResolver,
 }
 
-type References = BTreeMap<String, BTreeSet<String>>;
+pub(super) type References = BTreeMap<String, BTreeSet<String>>;
 
 struct PackageInfo {
     name: String,
@@ -66,7 +60,7 @@ struct PackageInfo {
 
 struct Pass<'a> {
     f: &'a File,
-    other_files: Vec<File>,
+    other_files: Vec<Arc<Sibling>>,
     load_real_package_names: bool,
     /// By import path, for `load_real_package_names`.
     real_names: HashMap<String, String>,
@@ -86,7 +80,6 @@ struct Pass<'a> {
 /// is then taken from the import path rather than answered with
 /// [`FixesResult::NeedsResolver`].
 pub(crate) fn get_fixes(
-    fset: &Arc<FileSet>,
     file: &File,
     filename: &str,
     _src: &[u8],
@@ -106,7 +99,7 @@ pub(crate) fn get_fixes(
     }
 
     // Pass 2: siblings.
-    p.other_files = parse_other_files(fset, &src_dir, filename)?;
+    p.other_files = siblings(&src_dir, filename);
     if let Some(fixes) = p.load()? {
         return Ok(FixesResult::Fixes(ensure_embed_import(file, fixes), Basis::Package));
     }
@@ -147,7 +140,7 @@ fn fix_with_real_names(
     file: &File,
     filename: &str,
     src_dir: &Path,
-    other_files: Vec<File>,
+    other_files: Vec<Arc<Sibling>>,
     alone: bool,
 ) -> Result<Option<Vec<ImportFix>>, AstFormatError> {
     // Without a module there still is the standard library, whose names need
@@ -158,8 +151,9 @@ fn fix_with_real_names(
         i.name.is_empty() && !stdlib_exports().contains_key(i.import_path.as_str())
     };
     let mut p = Pass::new(file);
-    for imp in std::iter::once(file).chain(&other_files).flat_map(collect_imports) {
-        if guessed(&imp) && !p.real_names.contains_key(&imp.import_path) {
+    let own = collect_imports(file);
+    for imp in own.iter().chain(other_files.iter().flat_map(|f| &f.imports)) {
+        if guessed(imp) && !p.real_names.contains_key(&imp.import_path) {
             if let Some(name) = names.as_ref().and_then(|n| n.name_of(&imp.import_path)) {
                 p.real_names.insert(imp.import_path.clone(), name);
             }
@@ -169,15 +163,15 @@ fn fix_with_real_names(
     // goes by the name the path suggests, as here.
     let nowhere = |i: &ImportInfo| names.as_ref().is_some_and(|n| n.no_module_provides(&i.import_path));
     let unknown = |i: &ImportInfo| guessed(i) && !p.real_names.contains_key(&i.import_path) && !nowhere(i);
-    let own_unknown = collect_imports(file).iter().any(unknown);
+    let own_unknown = own.iter().any(unknown);
     if !alone && own_unknown {
         return Ok(None);
     }
     let siblings_unknown: BTreeSet<String> = other_files
         .iter()
-        .flat_map(collect_imports)
-        .filter(unknown)
-        .map(|i| i.import_path)
+        .flat_map(|f| &f.imports)
+        .filter(|i| unknown(i))
+        .map(|i| i.import_path.clone())
         .collect();
     p.other_files = other_files;
     p.load_real_package_names = true;
@@ -310,7 +304,7 @@ fn trim_quotes(v: &str) -> String {
     v.trim_matches('"').to_string()
 }
 
-fn collect_references(f: &File) -> References {
+pub(super) fn collect_references(f: &File) -> References {
     let mut refs = References::new();
     walk::inspect(NodeRef::File(f), |n| {
         let Some(NodeRef::SelectorExpr(sel)) = n else {
@@ -331,65 +325,6 @@ fn collect_references(f: &File) -> References {
         true
     });
     refs
-}
-
-fn add_globals(f: &File, globals: &mut HashSet<String>) {
-    for decl in &f.decls {
-        let Decl::GenDecl(gen) = decl else {
-            continue;
-        };
-        for spec in &gen.specs {
-            let Spec::ValueSpec(ValueSpec { names, .. }) = spec else {
-                continue;
-            };
-            // x/tools only records Names[0].
-            if let Some(n) = names.first() {
-                globals.insert(n.name.clone());
-            }
-        }
-    }
-}
-
-fn parse_other_files(
-    fset: &Arc<FileSet>,
-    src_dir: &Path,
-    filename: &str,
-) -> Result<Vec<File>, AstFormatError> {
-    let consider_tests = filename.ends_with("_test.go");
-    let file_base = Path::new(filename)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
-
-    let entries = match std::fs::read_dir(src_dir) {
-        Ok(e) => e,
-        Err(_) => return Ok(Vec::new()),
-    };
-
-    let mut files = Vec::new();
-    for ent in entries.flatten() {
-        let name = ent.file_name();
-        let name = name.to_string_lossy();
-        if name.as_ref() == file_base || !name.ends_with(".go") {
-            continue;
-        }
-        if !consider_tests && name.ends_with("_test.go") {
-            continue;
-        }
-        let path = ent.path();
-        let Ok(src) = std::fs::read(&path) else {
-            continue;
-        };
-        let path_str = path.to_string_lossy();
-        let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            parser_interface::parse_file(fset, &path_str, Some(&src), PARSER_MODE_SIBLING)
-        }));
-        match parsed {
-            Ok(Ok(f)) => files.push(f),
-            _ => continue,
-        }
-    }
-    Ok(files)
 }
 
 impl<'a> Pass<'a> {
@@ -419,10 +354,10 @@ impl<'a> Pass<'a> {
         self.candidates.clear();
         let pkg_name = self.f.name.name.clone();
         for other in &self.other_files {
-            if other.name.name == pkg_name {
-                add_globals(other, &mut globals);
+            if other.package == pkg_name {
+                globals.extend(other.globals.iter().map(String::as_str));
             }
-            self.candidates.extend(collect_imports(other));
+            self.candidates.extend(other.imports.iter().cloned());
         }
 
         let imports = collect_imports(self.f);
@@ -442,7 +377,7 @@ impl<'a> Pass<'a> {
         }
 
         for (left, rights) in &self.all_refs {
-            if globals.contains(left) {
+            if globals.contains(left.as_str()) {
                 continue;
             }
             if !self.existing_imports.contains_key(left) {
@@ -561,21 +496,19 @@ impl<'a> Pass<'a> {
     }
 
     fn assume_sibling_imports_valid(&mut self) {
-        let others: Vec<File> = self.other_files.clone();
+        let others = self.other_files.clone();
         for f in &others {
-            let refs = collect_references(f);
-            let imports = collect_imports(f);
-            let mut by_name: HashMap<String, ImportInfo> = HashMap::new();
-            for imp in &imports {
-                by_name.insert(self.import_identifier(imp), imp.clone());
+            let mut by_name: BTreeMap<String, &ImportInfo> = BTreeMap::new();
+            for imp in &f.imports {
+                by_name.insert(self.import_identifier(imp), imp);
             }
-            for (left, rights) in refs {
-                if let Some(imp) = by_name.get(&left) {
+            for (left, imp) in by_name {
+                if let Some(rights) = f.refs.get(&left) {
                     let exports: HashSet<String> =
                         if let Some(std) = stdlib_exports().get(imp.import_path.as_str()) {
                             std.clone()
                         } else {
-                            rights.into_iter().collect()
+                            rights.iter().cloned().collect()
                         };
                     self.add_candidate(
                         imp.clone(),

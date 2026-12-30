@@ -19,6 +19,7 @@ mod apply;
 mod fix;
 pub(crate) mod names;
 mod search;
+mod siblings;
 
 use std::sync::Arc;
 
@@ -33,6 +34,7 @@ use crate::native::{gofmt_again, gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
 pub(crate) use absent::forget;
+pub(crate) use siblings::SiblingMemo;
 pub use fix::{FormatOutcome, ImportFix, ImportFixType, ImportInfo};
 
 /// Parse with comments, skip full object resolution and node-id stamping.
@@ -268,7 +270,7 @@ fn analyze_parsed(
     // Cheap names-only resolve: sets Ident.obj for locals without ObjDecl AST clones.
     parser_resolver::resolve_file_names_only(file);
 
-    let (fixes, basis) = match fix::get_fixes(fset, file, file_name(opts), src, alone)? {
+    let (fixes, basis) = match fix::get_fixes(file, file_name(opts), src, alone)? {
         fix::FixesResult::Fixes(f, basis) => (f, basis),
         // Third-party resolution not ported — signal Formatter to subprocess.
         fix::FixesResult::NeedsResolver => {
@@ -332,8 +334,7 @@ pub(crate) fn analyze_shared(
 /// changes how errors are *reported*, not the tree of a file that parsed
 /// cleanly (`file` exists only if it did), and by `resolve_file_names_only`,
 /// which sets `Ident.obj` — something neither `sort_imports` nor the printer
-/// reads. The sibling files `fix::get_fixes` may have added to `fset` occupy
-/// their own position ranges. The file name differs (`""` there, the real
+/// reads. The file name differs (`""` there, the real
 /// name here), but gofmt's printer mode has no `SOURCE_POS` and looks
 /// positions up without `//line` adjustment, so the name never reaches the
 /// output. The re-parse was about 1.2% of the CPU of

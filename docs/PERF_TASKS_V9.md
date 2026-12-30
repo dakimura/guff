@@ -5134,6 +5134,41 @@ kubevirt の warm が 0.4s を一覧に使うのは、エラーのある一覧�
 - vendor を使わない workspace で、`replace` されたモジュールの `Module.Version` に置き換え先の版を入れます（`go list` は元の版。main から）。読むコードは無いので指摘は変わりません。
 - `[P.test]` の `EmbedFiles` に、native はテスト用の embed も入れます（main から）。値を読む linter は無いので指摘は変わりません。
 
+### V9-146 — goimports: 同じディレクトリのほかのファイルを、run で 1 回だけ読む（**完了 / 2026-12-31。minio の repo 設定で wall 5.46s → 1.62s、instructions −73%、peak RSS −360 MiB**）
+
+import されていない名前（同じ package の変数など）があるファイルでは、goimports は同じディレクトリの `.go` を全部パースして、変数と import を調べます。guff は上流と同じく、これを対象のファイルごとにやり直していました。費用はディレクトリのファイル数の 2 乗で、minio の `cmd`（451 ファイル）では run の大半を占めていました。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/siblings.rs`）: ほかのファイルから使うのは、package 名・変数の名前・import・`X.Sel` の形の参照の 4 つだけです。AST の代わりにこの要約を、run の間だけ `SiblingMemo` に残します。
+
+- 同じディレクトリのファイルを整形しているスレッドは、まだ誰も読んでいないファイルから分担して読みます。
+- 使うのは runner が 1 ファイルを整形している間だけ（スレッドごとの印）です。`--fix` のように runner を通らない整形は、今までどおり毎回読みます。
+- `guff fmt` は 1 ファイルずつ書き換えるので、書くたびに全部捨てます。リンクで別のディレクトリから見えていることがあるので、書いたディレクトリだけには絞りません。
+
+**実測**（開発機。`run --no-cache`・`GUFF_SEED_PERSIST=0`、repo 自身の設定、main・new・new・main・main・new の順、中央値。出力はどれも一致）:
+
+| repo | wall | CPU | instructions | peak RSS |
+|---|---|---|---|---|
+| minio | 5.46s → 1.62s | 17.6s → 5.7s | 203.6G → 54.2G（−73%） | 1,570 → 1,207 MiB |
+| milvus | 8.09s → 7.28s | 36.2s → 30.8s | 264.7G → 215.5G（−19%） | 差は揺れの範囲 |
+| cilium | 4.72s → 4.37s | 16.4s → 14.9s | 119.1G → 108.9G（−9%） | 差は揺れの範囲 |
+| opa | 1.28s → 1.17s | 6.1s → 5.8s | 52.2G → 47.7G（−9%） | 差は揺れの範囲 |
+| vitess | 5.26s → 4.95s | 28.5s → 27.1s | 203.4G → 193.7G（−5%） | 差は揺れの範囲 |
+| pipeline | 1.35s → 1.31s | 6.1s → 5.9s | 54.9G → 53.1G（−3%） | 差は揺れの範囲 |
+| prometheus | 差は揺れの範囲 | 差は揺れの範囲 | 72.4G → 70.9G（−2%） | 差は揺れの範囲 |
+
+milvus の wall は揺れが大きく、4 回ずつの撮り直しでは中央値が 6.82s → 6.68s でした（CPU は 32.5s → 28.6s）。
+
+`guff fmt --diff --no-config -E goimports ./cmd`（minio、1 回ずつ）は 9.78s → 0.33s、154.9G → 5.4G instructions です。同じ対象の gofumpt は 3.6G です。
+
+**結果が変わる形**: ほかのファイルを、`read_dir` が返した順ではなく名前順（上流の `os.ReadDir`）で調べるようにしました。同じ名前の package を別々のパスから import しているファイルが 2 つあると、先のほうが選ばれます。main は、この形で上流 2.16.0 と違う import を足していました（golden と fix の `goimports-siblings`）。整形キャッシュの schema を v12 に上げました。
+
+**同一性**: corpus 127 repo の `fmt --diff -E goimports`（空の module cache）は、33,558 行が main と全部一致。乱数の木（テスト・別の package・壊れたファイル・別名・同名の import）を x/tools v0.53.0 の `imports.Process` と比べ、外部に任せなかった 1,808 ファイルのうち 1,807 が一致（main は 1,801）。その場で書き換える `fmt` も、上流を 1 ファイルずつ順に呼んだ結果と、外部に任せなかった 211 本の木で全部一致しました（main は 210）。
+
+**残り**:
+- 合わなかった 1 ファイルは main も同じ答えです。足りない名前がほかにあって上流がツリーを探すとき、標準ライブラリで足りている `log` も一緒に探し、前にある兄弟の import `…/y/log` のほうを選びます。guff は見つかっていない名前だけを探します。
+- `html/template` と `text/template` のどちらでもよいとき、上流は map の反復順で選びます。guff も同じで、実行ごとに変わりえます。
+- `guff fmt` で大きなディレクトリの多くのファイルを書き換えるときは、書くたびに読み直すので 2 乗のままです。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

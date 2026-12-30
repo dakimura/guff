@@ -1,0 +1,32 @@
+# Golden case: goimports asking the other files of the package.
+#
+# The finding is the same whatever import is added; which one it is shows in the
+# fix tier (compat/fix/expected/goimports-siblings.diff).
+#
+# order:   two siblings import a `lib` of their own. The first by name decides,
+#          and `B.go` comes before `a.go`.
+# tests:   `m_test.go` comes before `n.go` but has no say in `t.go`, only in
+#          `u_test.go`.
+# globals: `Config` is a variable of a sibling, so nothing is missing in
+#          `use.go` and its unused import goes.
+# std:     a sibling's name for a package (`mrand`), and its choice between
+#          text/template and html/template.
+#
+# Quiet shapes: every file that imports what it uses, and `globals/quiet.go`.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -33,7 +33,8 @@ use sha2::{Digest, Sha256};
 /// v9: swaggo is native, and reports the lines upstream does.
 /// v10: golines is native.
 /// v11: goimports knows when no package has the name that is missing.
-pub const FMT_CHECK_SCHEMA: &str = "v11";
+/// v12: goimports asks the other files in the order of their names.
+pub const FMT_CHECK_SCHEMA: &str = "v12";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
