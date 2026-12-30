@@ -1830,8 +1830,8 @@ fn sigchanyzer_flags_unbuffered_notify() {
         "example.com/govet/sigchanyzer",
         &dir.join("bad.go"),
         &[
-            ("os/signal", &dir.join("stub/os/signal/signal.go")),
             ("os", &dir.join("stub/os/os.go")),
+            ("os/signal", &dir.join("stub/os/signal/signal.go")),
         ],
     );
     let messages = support::run_analyzer(sigchanyzer_analyzer(), &pkg);
@@ -1849,8 +1849,8 @@ fn sigchanyzer_allows_inline_make() {
         "example.com/govet/sigchanyzer/inlinemake",
         &dir.join("inline_make.go"),
         &[
-            ("os/signal", &dir.join("stub/os/signal/signal.go")),
             ("os", &dir.join("stub/os/os.go")),
+            ("os/signal", &dir.join("stub/os/signal/signal.go")),
         ],
     );
     assert!(support::run_analyzer(sigchanyzer_analyzer(), &pkg).is_empty());
@@ -1863,8 +1863,8 @@ fn sigchanyzer_allows_buffered_channel() {
         "example.com/govet/sigchanyzer/ok",
         &dir.join("ok.go"),
         &[
-            ("os/signal", &dir.join("stub/os/signal/signal.go")),
             ("os", &dir.join("stub/os/os.go")),
+            ("os/signal", &dir.join("stub/os/signal/signal.go")),
         ],
     );
     assert!(support::run_analyzer(sigchanyzer_analyzer(), &pkg).is_empty());

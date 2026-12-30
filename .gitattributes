@@ -62,3 +62,10 @@ crates/guff-style/tests/testdata/gochecknoglobals-embed/crlf.go -text
 # copylocks quotes multi-line function literals from the source.
 crates/guff-govet/tests/testdata/copylocks_shapes/*.go text eol=lf
 compat/golden/cases/govet-copylocks-shapes/expected.golden text eol=lf
+# Edits and quoted expressions that span lines are compared byte for byte.
+crates/guff-govet/tests/testdata/assign_shapes/*.go text eol=lf
+crates/guff-govet/tests/testdata/atomic_shapes/*.go text eol=lf
+crates/guff-govet/tests/testdata/delete_stmt/*.go text eol=lf
+crates/guff-govet/tests/testdata/sigchanyzer_shapes/*.go text eol=lf
+crates/guff-style/tests/testdata/modernize_delete_stmt/*.go text eol=lf
+compat/golden/cases/govet-assign-shapes/expected.golden text eol=lf

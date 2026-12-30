@@ -1,0 +1,111 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-assign-shapes
+# Produced by running golangci-lint on compat/golden/cases/govet-assign-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+atomicx/shapes.go:21:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:25:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:27:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:28:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:29:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:30:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:35:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:36:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:40:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:41:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:42:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:44:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:45:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:47:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:48:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:50:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:51:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:52:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:53:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:54:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:56:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:57:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:58:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:59:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:60:2:govet::atomic: direct assignment to atomic value
+atomicx/shapes.go:68:2:govet::atomic: direct assignment to atomic value
+shapes/shapes.go:22:2:govet::assign: self-assignment of a[(i)]
+shapes/shapes.go:23:2:govet::assign: self-assignment of a[(i)]
+shapes/shapes.go:25:2:govet::assign: self-assignment of *(p)
+shapes/shapes.go:27:2:govet::assign: self-assignment of (a[i])
+shapes/shapes.go:28:2:govet::assign: self-assignment of (a[i])
+shapes/shapes.go:35:2:govet::assign: self-assignment of arr[point{1, 2}.i]
+shapes/shapes.go:37:2:govet::assign: self-assignment of arr[[]int{0, 1}[0]]
+shapes/shapes.go:40:2:govet::assign: self-assignment of arr[1]
+shapes/shapes.go:44:2:govet::assign: self-assignment of s[i:j][0]
+shapes/shapes.go:46:2:govet::assign: self-assignment of s[i:j:j][0]
+shapes/shapes.go:48:2:govet::assign: self-assignment of x.(*point).i
+shapes/shapes.go:51:2:govet::assign: self-assignment of n
+shapes/shapes.go:62:2:govet::assign: self-assignment of ms[k].i
+shapes/shapes.go:63:2:govet::assign: self-assignment of arr[n[k]]
+shapes/shapes.go:67:2:govet::assign: self-assignment of m[k]
+shapes/shapes.go:68:2:govet::assign: self-assignment of n[k]
+shapes/shapes.go:69:2:govet::assign: self-assignment of s[0]
+shapes/shapes.go:76:2:govet::assign: self-assignment of a[len(a)-1]
+shapes/shapes.go:77:2:govet::assign: self-assignment of a[(len)(a)-1]
+shapes/shapes.go:78:2:govet::assign: self-assignment of a[int(x)]
+shapes/shapes.go:80:2:govet::assign: self-assignment of a[max(1, 2)]
+shapes/shapes.go:81:2:govet::assign: self-assignment of a[-1+2]
+shapes/shapes.go:82:2:govet::assign: self-assignment of a[1+2]
+shapes/shapes.go:83:2:govet::assign: self-assignment of a[^0&1]
+shapes/shapes.go:86:2:govet::assign: self-assignment of a[*new(int)]
+shapes/shapes.go:87:2:govet::assign: self-assignment of a[len([]func(){func() { f() }})]
+shapes/shapes.go:89:2:govet::assign: self-assignment of a[len([]struct{ x int }{})]
+shapes/shapes.go:91:2:govet::assign: self-assignment of a[len(struct {\n	x [2]int	// one\n}{}.x)]
+shapes/shapes.go:109:2:govet::assign: self-assignment of a[i]
+shapes/shapes.go:111:2:govet::assign: self-assignment of a[i]
+shapes/shapes.go:120:2:govet::assign: self-assignment of a[i]
+shapes/shapes.go:121:2:govet::assign: self-assignment of matrix[i][i]
+shapes/shapes.go:128:2:govet::assign: self-assignment of g
+shapes/shapes.go:129:2:govet::assign: self-assignment of h
+shapes/shapes.go:137:2:govet::assign: self-assignment of x, z
+shapes/shapes.go:138:2:govet::assign: self-assignment of x, y
+shapes/shapes.go:139:2:govet::assign: self-assignment of y, z
+shapes/shapes.go:140:2:govet::assign: self-assignment of y
+shapes/shapes.go:141:2:govet::assign: self-assignment of x, y, z
+shapes/shapes.go:142:2:govet::assign: self-assignment of x
+shapes/shapes.go:143:2:govet::assign: self-assignment of y
+shapes/shapes.go:145:2:govet::assign: self-assignment of x, z
+shapes/shapes.go:146:2:govet::assign: self-assignment of x, z
+shapes/shapes.go:151:2:govet::assign: self-assignment of (x)
+shapes/shapes.go:152:2:govet::assign: self-assignment of (y)
+shapes/shapes.go:153:2:govet::assign: self-assignment of x, y, b
+shapes/shapes.go:154:2:govet::assign: self-assignment of y, b
+shapes/shapes.go:155:2:govet::assign: self-assignment of pkgA
+shapes/shapes.go:156:2:govet::assign: self-assignment of pkgB
+sig/a.go:33:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:36:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:40:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:42:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:43:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:44:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:46:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:47:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:48:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:51:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:54:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:61:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:66:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:68:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:74:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:76:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:80:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:82:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:87:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:91:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:100:5:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:101:8:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:105:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:107:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:112:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:116:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:132:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify
+sig/a.go:133:2:govet::sigchanyzer: misuse of unbuffered os.Signal channel as argument to signal.Notify

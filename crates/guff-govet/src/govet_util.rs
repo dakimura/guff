@@ -8,7 +8,7 @@ use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::code;
 use guff_analysis::comments::{self, Reparsed};
-use guff_analysis::Pass;
+use guff_analysis::{refactor, Pass};
 use guff_types::arena::{ObjectData, TypeData};
 use guff_types::basic::BasicKind;
 use guff_types::named::named_obj;
@@ -252,6 +252,50 @@ impl ExprFormatter {
         guff::printer::fprint(&mut buf, &rep.fset, guff::printer::PrintNode::Expr(&twin?)).ok()?;
         String::from_utf8(buf).ok()
     }
+}
+
+/// `astutil.Format(x) == astutil.Format(y)`: whether go/printer writes the two
+/// expressions the same way.
+pub fn same_format(pass: &Pass<'_>, fmt: &mut ExprFormatter, x: &Expr, y: &Expr) -> bool {
+    may_format_alike(x, y) && fmt.format(pass, x) == fmt.format(pass, y)
+}
+
+/// `false` only when the two texts must differ. Nearly every pair an assignment
+/// holds does, and is settled here without printing it.
+fn may_format_alike(x: &Expr, y: &Expr) -> bool {
+    match (unparen(x), unparen(y)) {
+        (Expr::Ident(a), Expr::Ident(b)) => a.name == b.name,
+        (Expr::SelectorExpr(a), Expr::SelectorExpr(b)) => {
+            a.sel.name == b.sel.name && may_format_alike(&a.x, &b.x)
+        }
+        (Expr::IndexExpr(a), Expr::IndexExpr(b)) => {
+            may_format_alike(&a.x, &b.x) && may_format_alike(&a.index, &b.index)
+        }
+        (Expr::StarExpr(a), Expr::StarExpr(b)) => may_format_alike(&a.x, &b.x),
+        (Expr::BasicLit(a), Expr::BasicLit(b)) => a.value == b.value,
+        (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
+/// Whether the file `id` is in declares the object it uses: go/parser's
+/// `id.Obj != nil`, which only ever sees the declarations of one file.
+pub fn declared_in_own_file(pass: &Pass<'_>, id: &Ident) -> bool {
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return false;
+    };
+    let obj = info
+        .uses
+        .get(&id.id)
+        .copied()
+        .or_else(|| info.defs.get(&id.id).copied().flatten());
+    let Some(obj) = obj else {
+        return false;
+    };
+    let pos = obj.pos(&artifacts.objects);
+    pos != 0
+        && refactor::enclosing_file(pass, id.pos().0 as u32)
+            .is_some_and(|f| f.file_start.0 as u32 <= pos && pos < f.file_end.0 as u32)
 }
 
 /// The expression `n` refers to, for the kinds that can hold a function

@@ -1,0 +1,96 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-delete-stmt
+# Produced by running golangci-lint on compat/golden/cases/govet-delete-stmt/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+del/assign.go:6:2:govet::assign: self-assignment of x
+del/assign.go:7:2:govet::assign: self-assignment of x
+del/assign.go:8:16:govet::assign: self-assignment of x
+del/assign.go:9:16:govet::assign: self-assignment of x
+del/assign.go:11:2:govet::assign: self-assignment of x
+del/assign.go:12:2:govet::assign: self-assignment of x
+del/assign.go:13:9:govet::assign: self-assignment of x
+del/assign.go:14:9:govet::assign: self-assignment of x
+del/assign.go:15:17:govet::assign: self-assignment of x
+del/assign.go:16:17:govet::assign: self-assignment of x
+del/assign.go:17:2:govet::assign: self-assignment of x
+del/assign.go:18:2:govet::assign: self-assignment of x
+del/assign.go:19:2:govet::assign: self-assignment of x
+del/assign.go:19:9:govet::assign: self-assignment of y
+del/assign.go:20:4:govet::assign: self-assignment of x
+del/assign.go:21:12:govet::assign: self-assignment of x
+del/assign.go:22:4:govet::assign: self-assignment of x
+del/assign.go:25:3:govet::assign: self-assignment of x
+del/assign.go:27:11:govet::assign: self-assignment of x
+del/assign.go:29:10:govet::assign: self-assignment of x
+del/assign.go:30:2:govet::assign: self-assignment of x
+del/assign.go:32:5:govet::assign: self-assignment of x
+del/assign.go:35:13:govet::assign: self-assignment of x
+del/assign.go:38:6:govet::assign: self-assignment of x
+del/assign.go:41:6:govet::assign: self-assignment of x
+del/assign.go:41:16:govet::assign: self-assignment of x
+del/assign.go:44:10:govet::assign: self-assignment of x
+del/assign.go:47:18:govet::assign: self-assignment of x
+del/assign.go:50:6:govet::assign: self-assignment of x
+del/assign.go:53:14:govet::assign: self-assignment of x
+del/assign.go:53:56:govet::assign: self-assignment of x
+del/assign.go:56:6:govet::assign: self-assignment of x
+del/assign.go:57:3:govet::assign: self-assignment of x
+del/assign.go:61:2:govet::assign: self-assignment of x
+del/assign.go:64:9:govet::assign: self-assignment of x
+del/assign.go:66:3:govet::assign: self-assignment of x
+del/assign.go:67:11:govet::assign: self-assignment of x
+del/assign.go:68:23:govet::assign: self-assignment of x
+del/assign.go:69:15:govet::assign: self-assignment of x
+del/assign.go:70:22:govet::assign: self-assignment of x
+del/assign.go:71:15:govet::assign: self-assignment of x
+del/assign.go:72:9:govet::assign: self-assignment of x
+del/assign.go:73:12:govet::assign: self-assignment of x
+del/assign.go:75:9:govet::assign: self-assignment of x
+del/assign.go:80:17:govet::assign: self-assignment of x
+del/assign.go:81:24:govet::assign: self-assignment of x
+del/assign.go:83:3:govet::assign: self-assignment of x
+del/assign.go:84:11:govet::assign: self-assignment of x
+del/assign.go:86:22:govet::assign: self-assignment of x
+del/assign.go:87:19:govet::assign: self-assignment of x
+del/assign.go:88:27:govet::assign: self-assignment of x
+del/assign.go:90:2:govet::assign: self-assignment of x
+del/assign.go:91:4:govet::assign: self-assignment of x
+del/assign.go:94:3:govet::assign: self-assignment of x
+del/assign.go:101:3:govet::assign: self-assignment of x
+del/assign.go:102:11:govet::assign: self-assignment of x
+del/assign.go:103:9:govet::assign: self-assignment of x
+del/assign.go:103:25:govet::assign: self-assignment of x
+del/assign.go:103:37:govet::assign: self-assignment of x
+del/assign.go:104:11:govet::assign: self-assignment of x
+del/assign.go:105:14:govet::assign: self-assignment of x
+del/assign.go:107:3:govet::assign: self-assignment of x
+del/assign.go:108:2:govet::assign: self-assignment of x
+del/assign.go:110:2:govet::assign: self-assignment of x
+del/assign.go:112:9:govet::assign: self-assignment of x
+del/assign.go:114:4:govet::assign: self-assignment of x
+del/assign.go:115:5:govet::assign: self-assignment of x
+del/assign.go:116:2:govet::assign: self-assignment of x
+del/assign.go:119:29:govet::assign: self-assignment of x
+del/assign.go:121:44:govet::assign: self-assignment of x
+del/panics.go:5:2:govet::unreachable: unreachable code
+del/panics.go:44:12:govet::unreachable: unreachable code
+del/panics.go:47:23:govet::unreachable: unreachable code
+del/unreachable.go:9:3:govet::unreachable: unreachable code
+del/unreachable.go:12:13:govet::unreachable: unreachable code
+del/unreachable.go:15:13:govet::unreachable: unreachable code
+del/unreachable.go:17:19:govet::unreachable: unreachable code
+del/unreachable.go:18:27:govet::unreachable: unreachable code
+del/unreachable.go:21:11:govet::unreachable: unreachable code
+del/unreachable.go:25:3:govet::unreachable: unreachable code
+del/unreachable.go:30:3:govet::unreachable: unreachable code
+del/unreachable.go:36:3:govet::unreachable: unreachable code
+del/unreachable.go:49:20:govet::unreachable: unreachable code
+del/unreachable.go:52:3:govet::unreachable: unreachable code
+del/unreachable.go:54:23:govet::unreachable: unreachable code
+del/unreachable.go:57:3:govet::unreachable: unreachable code
+del/unreachable.go:61:3:govet::unreachable: unreachable code
+del/unreachable.go:63:2:govet::unreachable: unreachable code
