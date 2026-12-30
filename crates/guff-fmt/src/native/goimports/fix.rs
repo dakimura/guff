@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use super::absent::{is_absent, may_be_called};
 use super::names::{self, ModuleNames};
 use super::search;
 use crate::context::Basis;
@@ -172,7 +173,12 @@ fn fix_with_real_names(
     if !alone && own_unknown {
         return Ok(None);
     }
-    let sibling_unknown = other_files.iter().flat_map(collect_imports).any(|i| unknown(&i));
+    let siblings_unknown: BTreeSet<String> = other_files
+        .iter()
+        .flat_map(collect_imports)
+        .filter(unknown)
+        .map(|i| i.import_path)
+        .collect();
     p.other_files = other_files;
     p.load_real_package_names = true;
     let fixes = match p.load()? {
@@ -181,12 +187,24 @@ fn fix_with_real_names(
             add_stdlib_candidates(&mut p);
             p.assume_sibling_imports_valid();
             // A sibling's import may be the one to add, once its name is known.
-            let sure = !own_unknown && (p.missing_refs.len() == 1 || !sibling_unknown);
-            p.last_try = working && sure && p.only_c_is_missing();
+            // Not so when nothing that is missing can be that name, as for a
+            // package for another system.
+            let missing: Vec<String> = p.missing_refs.keys().cloned().collect();
+            let missing: Vec<&str> = missing.iter().map(String::as_str).collect();
+            let sibling_unknown = std::cell::LazyCell::new(|| {
+                let may_be = |path: &String| {
+                    names.as_ref().is_none_or(|n| !working || may_be_called(n, path, &missing))
+                };
+                siblings_unknown.iter().any(may_be)
+            });
+            p.last_try = working
+                && !own_unknown
+                && p.only_c_is_missing()
+                && (missing.len() == 1 || !*sibling_unknown);
             match p.fix() {
                 Some(fixes) => fixes,
                 // Then upstream searches everywhere for what is still missing.
-                None if working && !own_unknown && !sibling_unknown => {
+                None if working && !own_unknown && !*sibling_unknown => {
                     let Some(names) = names.as_ref() else { return Ok(None) };
                     if !p.add_tree_candidates(names, filename) {
                         return Ok(None);
@@ -572,7 +590,8 @@ impl<'a> Pass<'a> {
     }
 
     /// `addExternalCandidates` for the names that are still missing, where
-    /// [`search::find_in_tree`] is sure of them all.
+    /// [`search::find_in_tree`] is sure of them all, other than those that
+    /// surely no package has.
     fn add_tree_candidates(&mut self, names: &ModuleNames, filename: &str) -> bool {
         let all: Vec<&str> = self.missing_refs.keys().map(String::as_str).collect();
         let wanted: Vec<(String, BTreeSet<String>)> = self
@@ -581,9 +600,16 @@ impl<'a> Pass<'a> {
             .filter(|(left, rights)| self.find_missing_import(left, rights).is_none())
             .map(|(left, rights)| (left.clone(), rights.clone()))
             .collect();
-        let Some(found) = search::find_in_tree(names, filename, &self.f.name.name, &all, &wanted) else {
-            return false;
-        };
+        let find = |wanted: &[_]| search::find_in_tree(names, filename, &self.f.name.name, &all, wanted);
+        let found = find(&wanted).or_else(|| {
+            let there: Vec<_> =
+                wanted.iter().filter(|(name, _)| !is_absent(names, &all, name)).cloned().collect();
+            if there.is_empty() {
+                return Some(Vec::new());
+            }
+            (there.len() < wanted.len()).then(|| find(&there))?
+        });
+        let Some(found) = found else { return false };
         for found in found {
             let imp = ImportInfo { name: String::new(), import_path: found.import_path };
             self.real_names.insert(imp.import_path.clone(), found.name.clone());

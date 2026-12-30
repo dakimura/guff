@@ -187,6 +187,7 @@ impl Runner {
 
     pub fn run(&self, paths: &[PathBuf], stdout: &mut dyn Write) -> Result<RunStats, FormatError> {
         let mut stats = RunStats::default();
+        crate::native::goimports::forget();
 
         if self.opts.stdin {
             let mut input = Vec::new();
@@ -263,6 +264,7 @@ impl Runner {
 
     /// Like [`Self::check`], but with a pre-collected file list (skips the walk).
     pub fn check_files(&self, files: &[PathBuf]) -> Result<Vec<FormatFinding>, FormatError> {
+        crate::native::goimports::forget();
         // Subprocess fast path: when a single formatter exposes batch "list
         // unformatted" (`gofmt -l`, `gci list`, …), one invocation flags the
         // (usually small) subset whose formatting differs, and we run the
@@ -490,6 +492,7 @@ pub fn check_files_multi_each(
     if formatters.is_empty() {
         return out;
     }
+    crate::native::goimports::forget();
 
     let fingerprints: Vec<(&str, String)> = formatters
         .iter()

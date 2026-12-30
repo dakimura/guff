@@ -6,13 +6,15 @@
 //!
 //! What needs a module resolver, which is not ported, defers to the system
 //! `goimports` binary via [`FormatOutcome::NeedsResolver`]:
-//! - an unresolved third-party import;
+//! - a missing name that a package outside the tree may have ([`absent`] tells
+//!   when none does, [`search`] when one in the tree is nearer than any other);
 //! - imports to add and to delete at once, or a cgo file that uses an exported
 //!   C name (`C.CString`), when that hangs on the name of a package that is not
 //!   where go.mod says.
 //!
 //! Without that binary the answer is [`format_alone`]'s.
 
+mod absent;
 mod apply;
 mod fix;
 pub(crate) mod names;
@@ -30,6 +32,7 @@ use crate::context::Basis;
 use crate::native::{gofmt_again, gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
+pub(crate) use absent::forget;
 pub use fix::{FormatOutcome, ImportFix, ImportFixType, ImportInfo};
 
 /// Parse with comments, skip full object resolution and node-id stamping.

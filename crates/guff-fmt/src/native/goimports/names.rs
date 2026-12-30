@@ -25,6 +25,9 @@ pub(super) struct ModuleNames {
     /// The paths of all the modules that the build list may hold, when go.mod
     /// and go.sum tell them: see [`module_paths`].
     pub(super) modules: Option<Vec<String>>,
+    /// The modules that a `replace` puts another module of the module cache in
+    /// place of, and the directory of that one, below the cache.
+    pub(super) replaced: Vec<(String, String)>,
 }
 
 /// Where the packages below an import path are.
@@ -50,10 +53,16 @@ impl ModuleNames {
     /// `working`: whether `dir` is [`in_working_module`].
     pub(super) fn of(dir: &Path, working: bool) -> Option<Self> {
         let root = guff_build::find_module_root(dir)?;
-        let path = guff_build::parse_mod_file(&root.join("go.mod")).ok()?.module_path;
+        let go_mod = guff_build::parse_mod_file(&root.join("go.mod")).ok()?;
+        let path = go_mod.module_path;
         let deps = if working { dependencies(&root) } else { Vec::new() };
         let modules = if working { module_paths(&root, &path) } else { None };
-        Some(Self { root, path, deps, ctx: guff_build::default_context(), modules })
+        let replaced = go_mod.replaces.iter().filter(|r| !r.new_version.is_empty()).filter_map(|r| {
+            let dir = guff_golist::module_dir(Path::new(""), &r.new_path, &r.new_version)?;
+            Some((r.old_path.clone(), dir.to_string_lossy().replace('\\', "/")))
+        });
+        let replaced = replaced.collect();
+        Some(Self { root, path, deps, ctx: guff_build::default_context(), modules, replaced })
     }
 
     /// Whether no module of the build list can hold `import_path`, so that
@@ -282,8 +291,14 @@ fn module_paths(root: &Path, main: &str) -> Option<Vec<String>> {
         return None;
     }
     let go_mod = guff_build::parse_mod_contents(&text).ok()?;
-    let required = |path: &str| go_mod.requires.iter().any(|r| r.path == path);
-    if go_mod.replaces.iter().any(|r| r.new_version.is_empty() && !required(&r.old_path)) {
+    // Nor for that version, as another module in the tree may ask for more.
+    let known = |r: &guff_build::Replace| {
+        go_mod.requires.iter().any(|req| {
+            req.path == r.old_path
+                && replacement(&go_mod, &req.path, &req.version).is_some_and(|its| std::ptr::eq(its, r))
+        })
+    };
+    if go_mod.replaces.iter().any(|r| r.new_version.is_empty() && !known(r)) {
         return None;
     }
     let mut paths = vec![main.to_string()];
@@ -388,7 +403,7 @@ require (
             let root = self.root().join("m");
             let deps = dependencies_in(&root, &self.root().join("mod")).unwrap_or_default();
             let modules = module_paths(&root, "example.com/m");
-            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context(), modules }
+            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context(), modules, replaced: Vec::new() }
         }
 
         fn name(&self, go_mod: &str, import: &str) -> Option<String> {

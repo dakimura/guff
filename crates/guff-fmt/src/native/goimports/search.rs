@@ -175,7 +175,7 @@ fn has_all(exports: &HashSet<String>, symbols: &BTreeSet<String>) -> bool {
 }
 
 /// `$GOMODCACHE` as upstream has it from `go env`.
-fn module_cache() -> Option<PathBuf> {
+pub(super) fn module_cache() -> Option<PathBuf> {
     match std::env::var("GOMODCACHE") {
         Ok(v) if !v.is_empty() => Some(PathBuf::from(v)),
         // Only `go env -w` or GOPATH would say where else.
@@ -297,7 +297,7 @@ fn slash_join(base: &str, rel: &Path) -> String {
     out
 }
 
-fn skipped(base: &str) -> bool {
+pub(super) fn skipped(base: &str) -> bool {
     base.is_empty() || base.starts_with('.') || base.starts_with('_') || base == "testdata"
 }
 
@@ -336,7 +336,7 @@ fn walk_dir(path: &Path, add: &mut dyn FnMut(&Path)) -> Option<()> {
 
 /// `packageDirToName`: the package clause of the first file that is not a
 /// test, by name, other than `documentation` and `main`.
-fn package_dir_to_name(dir: &Path) -> Option<String> {
+pub(super) fn package_dir_to_name(dir: &Path) -> Option<String> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .flatten()
@@ -348,10 +348,14 @@ fn package_dir_to_name(dir: &Path) -> Option<String> {
         .collect();
     files.sort();
     for path in files {
-        let Ok(src) = std::fs::read(&path) else { return None };
+        let Ok(src) = std::fs::read(&path) else { continue };
         let fset = Arc::new(FileSet::new());
         let mode = ParserMode(PACKAGE_CLAUSE_ONLY.0 | SKIP_OBJECT_RESOLUTION.0);
-        let Ok(f) = parser_interface::parse_file(&fset, "", Some(&src), mode) else { continue };
+        // What makes the parser panic is a syntax error to upstream's.
+        let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            parser_interface::parse_file(&fset, "", Some(&src), mode)
+        }));
+        let Ok(Ok(f)) = parsed else { continue };
         if f.name.name == "documentation" || f.name.name == "main" {
             continue;
         }
@@ -437,7 +441,7 @@ fn can_use(file: &Path, dir: &Path) -> bool {
 }
 
 /// `matchesPath`.
-fn matches_path(ident: &str, path: &str) -> bool {
+pub(super) fn matches_path(ident: &str, path: &str) -> bool {
     let ident = ident.as_bytes();
     let path = path.as_bytes();
     let lower = |b: u8| b.to_ascii_lowercase();
