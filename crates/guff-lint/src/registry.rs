@@ -270,7 +270,6 @@ pub const KNOWN_PARTIAL_LINTERS: &[&str] = &[
     "nilnesserr",
     "revive",
     "unused",
-    "wsl",
 ];
 
 /// True for a linter with known gaps (see [`KNOWN_PARTIAL_LINTERS`]).

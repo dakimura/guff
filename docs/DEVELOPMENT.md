@@ -157,7 +157,7 @@ golangci-lint / staticcheck が土台にしている `go/analysis` 相当:
 | `guff-gostaticanalysis` | ✅ **6**（forcetypeassert / nilnil / makezero / mirror / nilnesserr / nilerr） | |
 | `guff-error` | ✅ **7**（errname / err113 / durationcheck / errorlint / wrapcheck / errchkjson / rowserrcheck） | 各 settings 配線済み。rowserrcheck は buildir SSA（上流どおり） |
 | `guff-context` | ✅ **5**（noctx / fatcontext / bodyclose / sqlclosecheck / contextcheck） | noctx / bodyclose / sqlclosecheck は buildir SSA（上流どおり）。contextcheck は SSA + パッケージ内 facts（cross-pkg DEFERRED） |
-| `guff-style` | ✅ **75**（copyloopvar / usetesting / usestdlibvars / perfsprint / goconst / gosec / gocritic / modernize / exptostd / testifylint / sloglint / loggercheck / exhaustive / exhaustruct / musttag / revive 系複雑度（funlen / gocyclo / gocognit / cyclop / nestif / lll / maintidx）ほか多数。全一覧はレジストリ `crates/guff-lint/src/registry.rs` 参照） | 主要 `linters.settings` キーを各 analyzer に配線済み。DEFERRED: 各 SuggestedFix 完全パリティ、コメントディレクティブ、wsl(v4) 完全パリティ、perfsprint fiximports 等 |
+| `guff-style` | ✅ **75**（copyloopvar / usetesting / usestdlibvars / perfsprint / goconst / gosec / gocritic / modernize / exptostd / testifylint / sloglint / loggercheck / exhaustive / exhaustruct / musttag / revive 系複雑度（funlen / gocyclo / gocognit / cyclop / nestif / lll / maintidx）ほか多数。全一覧はレジストリ `crates/guff-lint/src/registry.rs` 参照） | 主要 `linters.settings` キーを各 analyzer に配線済み。DEFERRED: 各 SuggestedFix 完全パリティ、コメントディレクティブ、perfsprint fiximports 等 |
 | `guff-comment` | ✅ **4**（godot / godox / dupword / godoclint） | settings 配線済み。SuggestedFix・godoclint strict/extra rules 等は DEFERRED |
 | `guff-import` | ✅ **5**（depguard / gomoddirectives / gomodguard / gomodguard_v2 / importas） | settings 配線済み。path placeholders・use-site SuggestedFix 等は DEFERRED |
 | `guff-misspell` | ✅ **1**（misspell） | `misspell` settings 配線済み（locale / ignore-words / extra-words / mode） |
@@ -455,7 +455,7 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
 
 #### R14. スタンドアロン linter 🟡 部分完了
 - **目的**: `guff-revive`（独自ルールエンジン）/ `guff-misspell` / `guff-dupl` / `guff-style` バンドル / `guff-comment` / `guff-import`。実装済みは §3.3。
-- **残**: revive の未実装 rule、`gocognit:ignore` 等のコメント除外（gocyclo は対応済み）、tagalign StrictStyle、wsl(v4) 完全パリティ、各種 SuggestedFix。
+- **残**: revive の未実装 rule、`gocognit:ignore` 等のコメント除外（gocyclo は対応済み）、tagalign StrictStyle、各種 SuggestedFix。
 
 #### R15. formatter（`guff-fmt` + `guff fmt` サブコマンド）✅ 完了 (2026-07-17)
 - 全部ネイティブ（goimports だけ、module cache を探す必要のあるファイルをシステムの `goimports` に任せる）。適用順は `enable` の並びによらず上流と同じ固定順（gofmt → gofumpt → goimports → swaggo → gci → golines）、`formatters.enable` / `settings` / `exclusions.paths` / `exclusions.generated`（`lax` 既定 / `strict` / `disable`）配線。フラグ: `-E/--enable`（`a,b` も可、`-E ""` は無し＝gofmt）/ `-d/--diff`（TTY で ANSI 色付け・`--no-color`）/ `--diff-colored`（常に色付け）/ `--stdin` / `-c` / `--no-config`。enable 空 → gofmt フォールバック。

@@ -1,0 +1,79 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-upstream-strict-append
+# Produced by running golangci-lint on compat/golden/cases/wsl-upstream-strict-append/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes/shapes.go:20:57:wsl::block should not start with a whitespace
+shapes/shapes.go:30:34:wsl::block should not start with a whitespace
+shapes/shapes.go:36:35:wsl::block should not start with a whitespace
+shapes/shapes.go:42:29:wsl::block should not start with a whitespace
+shapes/shapes.go:49:49:wsl::block should not start with a whitespace
+shapes/shapes.go:58:23:wsl::block should not start with a whitespace
+shapes/shapes.go:63:28:wsl::block should not start with a whitespace
+shapes/shapes.go:68:26:wsl::block should not start with a whitespace
+shapes/shapes.go:79:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:85:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:90:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:100:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:108:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:109:2:wsl::for statement without condition should never be cuddled
+shapes/shapes.go:113:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:117:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:126:24:wsl::block should not start with a whitespace
+shapes/shapes.go:146:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:150:12:wsl::block should not start with a whitespace
+shapes/shapes.go:152:9:wsl::block should not start with a whitespace
+shapes/shapes.go:155:32:wsl::block should not start with a whitespace
+shapes/shapes.go:162:9:wsl::block should not start with a whitespace
+shapes/shapes.go:167:9:wsl::block should not start with a whitespace
+shapes/shapes.go:178:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:181:11:wsl::block should not start with a whitespace
+shapes/shapes.go:185:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:188:12:wsl::block should not start with a whitespace
+shapes/shapes.go:191:15:wsl::block should not start with a whitespace
+shapes/shapes.go:202:20:wsl::block should not start with a whitespace
+shapes/shapes.go:207:17:wsl::block should not start with a whitespace
+shapes/shapes.go:212:25:wsl::block should not start with a whitespace
+shapes/shapes.go:217:19:wsl::block should not start with a whitespace
+shapes/shapes.go:232:3:wsl::block should not start with a whitespace
+shapes/shapes.go:239:22:wsl::block should not start with a whitespace
+shapes/shapes.go:242:10:wsl::block should not start with a whitespace
+shapes/shapes.go:255:21:wsl::block should not start with a whitespace
+shapes/shapes.go:264:2:wsl::for statement without condition should never be cuddled
+shapes/shapes.go:268:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:269:2:wsl::only one cuddle assignment allowed before switch statement
+shapes/shapes.go:274:2:wsl::switch statements should only be cuddled with variables switched
+shapes/shapes.go:280:2:wsl::only one cuddle assignment allowed before switch statement
+shapes/shapes.go:291:2:wsl::type switch statements should only be cuddled with variables switched
+shapes/shapes.go:298:2:wsl::only one cuddle assignment allowed before type switch statement
+shapes/shapes.go:304:2:wsl::go statements can only invoke functions assigned on line above
+shapes/shapes.go:317:2:wsl::only one cuddle assignment allowed before go statement
+shapes/shapes.go:321:2:wsl::defer statements should only be cuddled with expressions on same variable
+shapes/shapes.go:324:2:wsl::only cuddled expressions if assigning variable or using from line above
+shapes/shapes.go:328:2:wsl::only cuddled expressions if assigning variable or using from line above
+shapes/shapes.go:329:2:wsl::only one cuddle assignment allowed before defer statement
+shapes/shapes.go:347:2:wsl::expressions should not be cuddled with blocks
+shapes/shapes.go:352:2:wsl::expressions should not be cuddled with blocks
+shapes/shapes.go:353:2:wsl::declarations should never be cuddled
+shapes/shapes.go:354:2:wsl::expressions should not be cuddled with declarations or returns
+shapes/shapes.go:355:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:356:2:wsl::declarations should never be cuddled
+shapes/shapes.go:357:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:358:2:wsl::declarations should never be cuddled
+shapes/shapes.go:376:2:wsl::if statements should only be cuddled with assignments
+shapes/shapes.go:390:3:wsl::if statements should only be cuddled with assignments
+shapes/shapes.go:393:4:wsl::branch statements should not be cuddled if block has more than two lines
+shapes/shapes.go:396:2:wsl::return statements should not be cuddled if block has more than two lines
+shapes/shapes.go:412:2:wsl::if statements should only be cuddled with assignments
+shapes/shapes.go:419:2:wsl::only cuddled expressions if assigning variable or using from line above
+shapes/shapes.go:424:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:425:2:wsl::declarations should never be cuddled
+shapes/shapes.go:428:2:wsl::expressions should not be cuddled with declarations or returns
+shapes/shapes.go:435:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:436:2:wsl::only one cuddle assignment allowed before for statement
+shapes/shapes.go:442:2:wsl::for statement without condition should never be cuddled
+shapes/shapes.go:445:3:wsl::branch statements should not be cuddled if block has more than two lines
+shapes/shapes.go:447:2:wsl::branch statements should not be cuddled if block has more than two lines

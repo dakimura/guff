@@ -32,7 +32,7 @@ _Last reviewed against the code: 2026-12-22 (guff 0.12.0)._
 
 **Summary: all 115 linter names golangci-lint 2.16.0 accepts (112 listed by
 `golangci-lint linters`, plus the deprecated `exhaustruct`, `gomodguard` and
-`wsl`) are implemented: 103 ✅ and 12 🟡.**
+`wsl`) are implemented: 104 ✅ and 11 🟡.**
 
 The 🟡 set is also compiled into guff (`KNOWN_PARTIAL_LINTERS`); a unit test
 keeps the two in step. An interactive `guff run` mentions them once.
@@ -151,7 +151,7 @@ keeps the two in step. An interactive `guff run` mentions them once.
 | wastedassign | ✅ |  |
 | whitespace | ✅ |  |
 | wrapcheck | ✅ |  |
-| wsl | 🟡 | Deprecated (v4.7.0; use `wsl_v5`). Only the core cuddle rules and 6 of 14 settings are ported. |
+| wsl | ✅ | Deprecated (v4.7.0; use `wsl_v5`). All 14 settings; all of its upstream testdata, including `--fix`. |
 | wsl_v5 | ✅ | v5.9.0; all 45 upstream testdata files in 20 configs, including `--fix`. |
 | zerologlint | ✅ | Follows dispatch one helper deep, as upstream does. |
 

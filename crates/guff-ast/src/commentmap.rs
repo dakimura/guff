@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use crate::ast::{CommentGroup, Decl, Spec, Stmt};
 use crate::position::{FileSet, Position};
-use crate::walk::{inspect, NodeRef};
+use crate::walk::{inspect, NodeKind, NodeRef};
 
 // ====================================================================
 // Identity helpers
@@ -298,11 +298,20 @@ fn Stmt_end(s: &Stmt) -> crate::position::Pos {
 // CommentMap
 // ====================================================================
 
+/// Identity of a node as a map key. The address alone is not enough: a node
+/// held by value (`IfStmt::body`) can sit at the address of the node that
+/// holds it, and the two would share an entry.
+type NodeKey = (usize, NodeKind);
+
+fn node_key(n: NodeRef<'_>) -> NodeKey {
+    (node_ptr(n), n.kind())
+}
+
 /// Comment-to-node association map. Lifetime `'a` ties the map to the
 /// AST it indexes.
 pub struct CommentMap<'a> {
-    /// Map from node-identity (pointer-as-usize) to associated groups.
-    entries: HashMap<usize, Vec<CommentGroup>>,
+    /// Map from node identity to associated groups.
+    entries: HashMap<NodeKey, Vec<CommentGroup>>,
     /// Parallel ordering vector so iteration is deterministic.
     nodes: Vec<NodeRef<'a>>,
 }
@@ -325,7 +334,7 @@ impl<'a> CommentMap<'a> {
 
     /// Add `c` to the list associated with `n`.
     pub fn add_comment(&mut self, n: NodeRef<'a>, c: CommentGroup) {
-        let key = node_ptr(n);
+        let key = node_key(n);
         let entry = self.entries.entry(key).or_insert_with(|| {
             self.nodes.push(n);
             Vec::new()
@@ -341,21 +350,21 @@ impl<'a> CommentMap<'a> {
     pub fn iter(&self) -> impl Iterator<Item = (NodeRef<'a>, &[CommentGroup])> + '_ {
         self.nodes
             .iter()
-            .filter_map(|n| self.entries.get(&node_ptr(*n)).map(|v| (*n, v.as_slice())))
+            .filter_map(|n| self.entries.get(&node_key(*n)).map(|v| (*n, v.as_slice())))
     }
 
     /// Comments associated with `n`, if any.
     pub fn get(&self, n: NodeRef<'a>) -> Option<&[CommentGroup]> {
-        self.entries.get(&node_ptr(n)).map(|v| v.as_slice())
+        self.entries.get(&node_key(n)).map(|v| v.as_slice())
     }
 
     /// Replace `old` with `new` in the map. Comments associated with
     /// `old` are reassigned to `new`. Returns `new`.
     pub fn update(&mut self, old: NodeRef<'a>, new: NodeRef<'a>) -> NodeRef<'a> {
-        if let Some(list) = self.entries.remove(&node_ptr(old)) {
+        if let Some(list) = self.entries.remove(&node_key(old)) {
             // Drop old from `nodes` to keep ordering map clean.
-            self.nodes.retain(|n| node_ptr(*n) != node_ptr(old));
-            let key = node_ptr(new);
+            self.nodes.retain(|n| node_key(*n) != node_key(old));
+            let key = node_key(new);
             self.entries
                 .entry(key)
                 .or_insert_with(|| {
@@ -369,18 +378,18 @@ impl<'a> CommentMap<'a> {
 
     /// Keep only entries whose nodes are reachable from `root`.
     pub fn filter(&self, root: NodeRef<'a>) -> CommentMap<'a> {
-        let mut reachable: std::collections::HashSet<usize> = std::collections::HashSet::new();
+        let mut reachable: std::collections::HashSet<NodeKey> = std::collections::HashSet::new();
         inspect(root, |n| {
             if let Some(node) = n {
-                reachable.insert(node_ptr(node));
+                reachable.insert(node_key(node));
             }
             true
         });
         let mut out = CommentMap::new();
         for n in &self.nodes {
-            if reachable.contains(&node_ptr(*n)) {
-                if let Some(list) = self.entries.get(&node_ptr(*n)) {
-                    out.entries.insert(node_ptr(*n), list.clone());
+            if reachable.contains(&node_key(*n)) {
+                if let Some(list) = self.entries.get(&node_key(*n)) {
+                    out.entries.insert(node_key(*n), list.clone());
                     out.nodes.push(*n);
                 }
             }
@@ -420,7 +429,7 @@ impl<'a> std::fmt::Display for CommentMap<'a> {
         });
         writeln!(f, "CommentMap {{")?;
         for n in nodes {
-            let list = self.entries.get(&node_ptr(n)).cloned().unwrap_or_default();
+            let list = self.entries.get(&node_key(n)).cloned().unwrap_or_default();
             let label = if let NodeRef::Ident(id) = n {
                 id.name.clone()
             } else {
@@ -731,6 +740,43 @@ mod tests {
         let got = cmap.comments();
         let texts: Vec<String> = got.iter().map(|g| g.list[0].text.clone()).collect();
         assert_eq!(texts, vec!["// earlier", "// later"]);
+    }
+
+    /// These statements hold their body by value, and rustc may lay it out
+    /// first, at the statement's own address. Neither may answer for the other.
+    #[test]
+    fn a_node_held_by_value_has_its_own_entry() {
+        let group = || CommentGroup {
+            list: vec![Comment { slash: crate::position::Pos(1), text: "// c".to_string() }],
+        };
+        let select = crate::ast::SelectStmt { select_: Default::default(), body: Default::default() };
+        let switch = crate::ast::SwitchStmt {
+            switch: Default::default(),
+            init: None,
+            tag: None,
+            body: Default::default(),
+            id: 0,
+        };
+        let if_ = crate::ast::IfStmt {
+            if_: Default::default(),
+            init: None,
+            cond: crate::ast::Expr::Ident(Ident::new_ident("x")),
+            body: Default::default(),
+            else_: None,
+            id: 0,
+        };
+        for (outer, body) in [
+            (NodeRef::SelectStmt(&select), &select.body),
+            (NodeRef::SwitchStmt(&switch), &switch.body),
+            (NodeRef::IfStmt(&if_), &if_.body),
+        ] {
+            let mut cmap = CommentMap::new();
+            cmap.add_comment(NodeRef::BlockStmt(body), group());
+            assert!(cmap.get(outer).is_none());
+            assert_eq!(cmap.get(NodeRef::BlockStmt(body)).map(<[_]>::len), Some(1));
+            cmap.add_comment(outer, group());
+            assert_eq!(cmap.len(), 2);
+        }
     }
 
     #[test]

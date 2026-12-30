@@ -1909,6 +1909,54 @@ fn parse_v2_wsl_v5_settings() {
     assert!(opts.checks.contains(&guff_style::WslV5Check::If));
 }
 
+/// Every key of golangci-lint 2.16.0's `WSLv4Settings` reaches the analyzer,
+/// and the lists are decoded over their defaults element by element: a null
+/// keeps the default's, and so does everything past the end of a shorter list.
+#[test]
+fn wsl_settings_reach_the_analyzer_over_their_defaults() {
+    let options = |keys: &str| {
+        let yaml = format!("version: \"2\"\nlinters:\n  settings:\n    wsl: {{{keys}}}\n");
+        let cfg = parse_config_str(&yaml).unwrap();
+        LinterSettings::from_yaml(cfg.linter_settings_raw())
+            .to_bag()
+            .get::<guff_style::WslOptions>("wsl")
+            .expect("wsl options")
+            .clone()
+    };
+    let default = options("");
+    assert!(default.strict_append && default.allow_assign_and_call && default.allow_multiline_assign);
+    assert_eq!(default.error_variable_names, ["err"]);
+
+    let all = options(
+        "strict-append: false, allow-assign-and-call: false, allow-assign-and-anything: true, \
+         allow-multiline-assign: false, force-case-trailing-whitespace: \"3\", \
+         allow-trailing-comment: true, allow-separated-leading-comment: true, \
+         allow-cuddle-declarations: true, allow-cuddle-used-in-block: true, \
+         force-err-cuddling: true, force-short-decl-cuddling: true",
+    );
+    assert!(!all.strict_append && !all.allow_assign_and_call && !all.allow_multiline_assign);
+    assert!(all.allow_assign_and_anything && all.allow_trailing_comment);
+    assert!(all.allow_separated_leading_comment && all.allow_cuddle_declarations);
+    assert!(all.allow_cuddle_used_in_block && all.force_err_cuddling);
+    assert!(all.force_short_decl_cuddling);
+    assert_eq!(all.force_case_trailing_whitespace, 3);
+
+    for (list, want) in [
+        ("[]", &["Lock", "RLock"][..]),
+        ("~", &["Lock", "RLock"]),
+        ("\"\"", &["Lock", "RLock"]),
+        ("[~]", &["Lock", "RLock"]),
+        ("[Foo]", &["Foo", "RLock"]),
+        ("[Foo, ~]", &["Foo", "RLock"]),
+        ("[~, Foo]", &["Lock", "Foo"]),
+        ("[~, ~, ~]", &["Lock", "RLock", ""]),
+        ("\"A,B,C\"", &["A", "B", "C"]),
+    ] {
+        let got = options(&format!("allow-cuddle-with-calls: {list}")).allow_cuddle_with_calls;
+        assert_eq!(got, want, "{list}");
+    }
+}
+
 /// `exhaustruct_v5` has an analyzer of its own: every key golangci-lint's
 /// `exhaustruct.NewV5` maps reaches its options, and none of them touches v4's.
 #[test]

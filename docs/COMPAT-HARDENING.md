@@ -42229,6 +42229,34 @@ x/tools v0.53.0 と 1 行ずつ突き合わせた。4 つとも govet の既定�
 - 式を括弧で包む変異の差は、直していない。testifylint・perfsprint・prealloc などに数百件ある（上流の多くは括弧を外さず、guff は外す）。
 - revive `range` の、複数行に渡る `for` の fix。上流の fix は構文の壊れたコードを書くので、guff は出さない。
 - SA1013 の fix の範囲（適用した結果は同じ）、depguard の文言だけの `SuggestedFixes`、`//line` のあるファイルの、離れた package コメントの `LineRange`。
-- wsl（v4）の `findLeadingAndTrailingWhitespaces` はコメントを見る部分が未移植で、fix がブロック末尾のコメントを消すことがある。`go func() { … }(⏎)` も見落とす。
+- wsl（v4）の `findLeadingAndTrailingWhitespaces` はコメントを見る部分が未移植で、fix がブロック末尾のコメントを消すことがある（2026-12-31 に対応）。
 - gocritic: `dupOption` は中身の同じ関数リテラルを、`sqlQuery` は 2 値代入の片方を捨てない形を見落とす。`badRegexp` の文字クラスの重複（誤報）と `commentedOutCode`（見落とし）が 1 件ずつ。
 - QF1003 の式の書き方は、上流が map を回して選ぶので実行ごとに変わる。
+
+### 2026-12-31 — wsl（v4.7.0）を上流の関数ごとの移植に書き直した
+
+deprecated だが、設定に残している repo がある。旧実装は主な cuddle の規則だけの近似で、golden は 1 ケース 7 件しか無かった。
+
+**`--fix` がコメントを消していた**: ブロックの先頭と末尾の空白の検査がコメントを見ていなかった。`{` の次の行のコメントを空白と数えて誤報し、fix はコメントごと置き換えていた。いまの edit は、gofmt 済みのコードでは空白しか置き換えない（単体テスト `wsl_edits_replace_only_blank_space`）。例外は上流と同じ 1 つで、`case` 節の最初の文に空白なしで付いた `/* c */stmt` のコメントは、上流の fix も消す。
+
+**直したこと**
+- 設定 14 個のうち 8 個が無かった（`force-case-trailing-whitespace`・`allow-trailing-comment`・`allow-separated-leading-comment`・`allow-cuddle-declarations`・`allow-cuddle-used-in-block`・`force-err-cuddling`・`error-variable-names`・`force-short-decl-cuddling`）。`allow-assign-and-call` は読むだけで使っていなかった。
+- 規則: `go`・type switch・条件の無い `for`、`switch` の前の代入が 2 つある形、2 行上の変数を使う `defer`、`Example` 関数の末尾のコメント。
+- 歩く範囲: 呼び出しの引数・`return` の中の関数リテラル、裸のブロック、`case` 節の先頭。逆に、ラベルの下・`var` の値・複合リテラルの中は上流も見ない。
+- 名前の集め方（`findLHS` / `findRHS`）: 呼び出しは引数が先で関数が後（`append` かどうかは最後の名前で決まる）、`&x` は左辺に数えない、送信の右辺は `findLHS` で集める、など。
+- 同じ位置の 2 つ目の指摘は、edit だけが 1 つ目に足される。
+
+**上流と違う作り**: 上流はブロックごとに `ast.CommentMap` を作る。必要なのは最初と最後の文に付くコメントだけで、gofmt 済みのコードならそれは行の比較で決まるので、map は作らない。行だけで決まらない形（`{` や `}` の行にある、gofmt なら動かすコメントと、`//line` のあるファイル）でだけ、上流と同じ map を作って引く（`needs_map`）。末尾に複数のコメントがあるとき、上流は map の反復順で edit が実行ごとに変わりうる。guff はソース順にする。
+
+**リストの設定は既定値の上に重なる**: 2.16.0 で測ると、`allow-cuddle-with-calls: [Foo]` は `[Foo, RLock]`、`[]` は既定のまま、`[~, Foo]` は `[Lock, Foo]` になる（`list_over_default`）。既定値が空でないほかのリスト（decorder `dec-order`・exhaustive `check`・testpackage `allow-packages` など）が同じ規則かは確かめていない。
+
+測定（どれも json の edit の範囲まで 2.16.0 と比べた）
+- 乱数の Go プログラム 7 組を 11〜16 設定で測り、全件一致（1 組・1 設定あたり 4,000〜9,500 件）。main はほぼ全件に近い数がずれていた。
+- corpus の 32 repo では 31 で差 0（vitess 126,992 件・tailscale 39,097 件など）。kubevirt の 2,639 件は、macOS で読み込みに失敗する package を上流が落とすのに guff が見るためで、main のほかの構文 linter（wsl_v5・whitespace・nlreturn）にも同じ差がある。
+- golden と fix: `wsl-upstream`＋設定ごとの 11 ケース（上流 testdata の全ディレクトリと、コメントの形を集めた `shapes.go`）、`wsl-settings-lists`。
+
+**レビューで見つかった漏れ**: 本体が空の `default:` で終わる `switch` / `select` は、`default:` 自身が「最後に訪れたノード」なので、離れたコメントもそこに付く。guff は付けず、`allow-trailing-comment: true` で誤報し、fix が余分に空行を消していた。1 ファイルに多くの関数を並べた乱数では、後ろの関数のコメントが差を隠していた。1 ファイル 1 関数にし、改行を無作為に詰めた 2 組（4,689 関数 × 4 設定）と、`//line` を挟んだ 1 組（619 関数 × 4 設定）でも edit まで全件一致する。直したあとの corpus は 14 repo（loki 48,203 件など）で差 0。
+
+**CommentMap のキー**: guff の `CommentMap` はノードのアドレスだけをキーにしていた。値で埋め込まれた本体（`IfStmt::body` など）は外側の文と同じアドレスになりうるので、`if` と空の本体のコメントが混ざっていた。キーにノードの種別を足した。S1008・unused・gosec・ginkgolinter・revive も同じ map を使う。
+
+残り: 上の kubevirt の差。gofmt 前の `{ stmt // c` の形では、上流の edit は終わりが始まりより前になり、`--fix` は run 全体で何も書かずに 0 件と報告する。guff は同じ edit を出すが、適用せずに指摘を残し、ほかの fix は書く。

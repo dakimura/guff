@@ -258,8 +258,17 @@ pub struct WslOptions {
     pub allow_assign_and_call: bool,
     pub allow_assign_and_anything: bool,
     pub allow_multiline_assign: bool,
+    /// A clause of this many lines must be followed by an empty one; 0 is off.
+    pub force_case_trailing_whitespace: i64,
+    pub allow_trailing_comment: bool,
+    pub allow_separated_leading_comment: bool,
+    pub allow_cuddle_declarations: bool,
     pub allow_cuddle_with_calls: Vec<String>,
     pub allow_cuddle_with_rhs: Vec<String>,
+    pub allow_cuddle_used_in_block: bool,
+    pub force_err_cuddling: bool,
+    pub error_variable_names: Vec<String>,
+    pub force_short_decl_cuddling: bool,
 }
 
 impl Default for WslOptions {
@@ -269,8 +278,16 @@ impl Default for WslOptions {
             allow_assign_and_call: true,
             allow_assign_and_anything: false,
             allow_multiline_assign: true,
+            force_case_trailing_whitespace: 0,
+            allow_trailing_comment: false,
+            allow_separated_leading_comment: false,
+            allow_cuddle_declarations: false,
             allow_cuddle_with_calls: vec!["Lock".into(), "RLock".into()],
             allow_cuddle_with_rhs: vec!["Unlock".into(), "RUnlock".into()],
+            allow_cuddle_used_in_block: false,
+            force_err_cuddling: false,
+            error_variable_names: vec!["err".into()],
+            force_short_decl_cuddling: false,
         }
     }
 }

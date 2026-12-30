@@ -579,6 +579,9 @@ pub struct TagalignSettings {
 }
 
 /// `linters.settings.wsl` / `linters-settings.wsl`.
+///
+/// The three lists have non-empty defaults and are decoded over them
+/// ([`list_over_default`]).
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 pub struct WslSettings {
     #[serde(default, rename = "strict-append")]
@@ -589,10 +592,26 @@ pub struct WslSettings {
     pub allow_assign_and_anything: Option<bool>,
     #[serde(default, rename = "allow-multiline-assign")]
     pub allow_multiline_assign: Option<bool>,
-    #[serde(default, rename = "allow-cuddle-with-calls", deserialize_with = "string_or_seq")]
-    pub allow_cuddle_with_calls: Vec<String>,
-    #[serde(default, rename = "allow-cuddle-with-rhs", deserialize_with = "string_or_seq")]
-    pub allow_cuddle_with_rhs: Vec<String>,
+    #[serde(default, rename = "force-case-trailing-whitespace")]
+    pub force_case_trailing_whitespace: Option<i64>,
+    #[serde(default, rename = "allow-trailing-comment")]
+    pub allow_trailing_comment: Option<bool>,
+    #[serde(default, rename = "allow-separated-leading-comment")]
+    pub allow_separated_leading_comment: Option<bool>,
+    #[serde(default, rename = "allow-cuddle-declarations")]
+    pub allow_cuddle_declarations: Option<bool>,
+    #[serde(default, rename = "allow-cuddle-with-calls")]
+    pub allow_cuddle_with_calls: Option<Vec<Option<String>>>,
+    #[serde(default, rename = "allow-cuddle-with-rhs")]
+    pub allow_cuddle_with_rhs: Option<Vec<Option<String>>>,
+    #[serde(default, rename = "allow-cuddle-used-in-block")]
+    pub allow_cuddle_used_in_block: Option<bool>,
+    #[serde(default, rename = "force-err-cuddling")]
+    pub force_err_cuddling: Option<bool>,
+    #[serde(default, rename = "error-variable-names")]
+    pub error_variable_names: Option<Vec<Option<String>>>,
+    #[serde(default, rename = "force-short-decl-cuddling")]
+    pub force_short_decl_cuddling: Option<bool>,
 }
 
 /// `linters.settings.spancheck` (golangci `config.SpancheckSettings`). A
@@ -4323,30 +4342,51 @@ impl TagalignSettings {
     }
 }
 
+/// What golangci-lint 2.16.0 makes of a `[]string` whose default is `default`:
+/// the elements are decoded over the default's, one by one. A null element
+/// keeps the default's at its index, and so does every index past the end of
+/// the list: `[Foo]` over `[Lock, RLock]` is `[Foo, RLock]`, and `[]` changes
+/// nothing. Past the default's end a null is `""`.
+fn list_over_default(value: &Option<Vec<Option<String>>>, default: Vec<String>) -> Vec<String> {
+    let mut out = default;
+    for (i, v) in value.iter().flatten().enumerate() {
+        if i == out.len() {
+            out.push(String::new());
+        }
+        if let Some(v) = v {
+            out[i].clone_from(v);
+        }
+    }
+    out
+}
+
 impl WslSettings {
     pub fn to_guff_wsl(&self) -> guff_style::WslOptions {
-        let defaults = guff_style::WslOptions::default();
+        let d = guff_style::WslOptions::default();
         guff_style::WslOptions {
-            strict_append: self.strict_append.unwrap_or(defaults.strict_append),
-            allow_assign_and_call: self
-                .allow_assign_and_call
-                .unwrap_or(defaults.allow_assign_and_call),
-            allow_assign_and_anything: self
-                .allow_assign_and_anything
-                .unwrap_or(defaults.allow_assign_and_anything),
-            allow_multiline_assign: self
-                .allow_multiline_assign
-                .unwrap_or(defaults.allow_multiline_assign),
-            allow_cuddle_with_calls: if self.allow_cuddle_with_calls.is_empty() {
-                defaults.allow_cuddle_with_calls
-            } else {
-                self.allow_cuddle_with_calls.clone()
-            },
-            allow_cuddle_with_rhs: if self.allow_cuddle_with_rhs.is_empty() {
-                defaults.allow_cuddle_with_rhs
-            } else {
-                self.allow_cuddle_with_rhs.clone()
-            },
+            strict_append: self.strict_append.unwrap_or(d.strict_append),
+            allow_assign_and_call: self.allow_assign_and_call.unwrap_or(d.allow_assign_and_call),
+            allow_assign_and_anything: self.allow_assign_and_anything.unwrap_or(d.allow_assign_and_anything),
+            allow_multiline_assign: self.allow_multiline_assign.unwrap_or(d.allow_multiline_assign),
+            force_case_trailing_whitespace: self.force_case_trailing_whitespace.unwrap_or(d.force_case_trailing_whitespace),
+            allow_trailing_comment: self.allow_trailing_comment.unwrap_or(d.allow_trailing_comment),
+            allow_separated_leading_comment: self.allow_separated_leading_comment.unwrap_or(d.allow_separated_leading_comment),
+            allow_cuddle_declarations: self.allow_cuddle_declarations.unwrap_or(d.allow_cuddle_declarations),
+            allow_cuddle_with_calls: list_over_default(
+                &self.allow_cuddle_with_calls,
+                d.allow_cuddle_with_calls,
+            ),
+            allow_cuddle_with_rhs: list_over_default(
+                &self.allow_cuddle_with_rhs,
+                d.allow_cuddle_with_rhs,
+            ),
+            allow_cuddle_used_in_block: self.allow_cuddle_used_in_block.unwrap_or(d.allow_cuddle_used_in_block),
+            force_err_cuddling: self.force_err_cuddling.unwrap_or(d.force_err_cuddling),
+            error_variable_names: list_over_default(
+                &self.error_variable_names,
+                d.error_variable_names,
+            ),
+            force_short_decl_cuddling: self.force_short_decl_cuddling.unwrap_or(d.force_short_decl_cuddling),
         }
     }
 }
