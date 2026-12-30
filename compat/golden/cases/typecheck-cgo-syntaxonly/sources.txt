@@ -1,0 +1,2 @@
+# <dest>  <repo-relative source>
+p/p.go  crates/guff-golist/tests/testdata/importfail/cgoflag/p/p.go

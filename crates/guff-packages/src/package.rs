@@ -255,6 +255,10 @@ pub struct Package {
     /// True when the package has cgo sources (`CgoFiles`). Used by C-3e to
     /// decide which packages need a `go list -compiled=true` attach.
     pub has_cgo: bool,
+    /// The listing knew of nothing wrong with this cgo package, but there is no
+    /// cgo output for it. Either cgo failed, and the `go list` error in
+    /// [`Self::errors`] says why, or it never ran and there is no such error.
+    pub cgo_failed: bool,
     /// `CgoFiles`: the sources that import "C". They are in `go_files` as well.
     pub cgo_files: Vec<PathBuf>,
 
@@ -339,6 +343,7 @@ impl Clone for Package {
             for_test: self.for_test.clone(),
             production_deps: self.production_deps.clone(),
             has_cgo: self.has_cgo,
+            cgo_failed: self.cgo_failed,
             cgo_files: self.cgo_files.clone(),
             types: self.types,
             type_artifacts: None,

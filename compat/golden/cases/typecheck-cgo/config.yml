@@ -1,0 +1,20 @@
+# Golden case: cgo fails on a root. The error comes from `go list -compiled`, not
+# from the listing, and has to be cmd/cgo's own wording: a C compiler's would not
+# be the same on every machine.
+#
+# `other/` carries errorlint's fixture, whose findings the typecheck issue drops.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

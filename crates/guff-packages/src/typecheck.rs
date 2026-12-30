@@ -909,7 +909,8 @@ pub fn typecheck_package_with_seed(
             kind: ErrorKind::Type,
         });
     }
-    if env.compile_errors && !load_failed && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List) {
+    // Without cgo's output there is nothing `cmd/go` could compile.
+    if env.compile_errors && !load_failed && !pkg.cgo_failed && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List) {
         let hint = |filename: &str| version_error_hint(filename, &declared_versions, &lang);
         if let Some(msg) = compile_error(&pkg.id, &type_errors, &hint) {
             pkg.errors.push(Error {

@@ -1,0 +1,4 @@
+# <dest>  <repo-relative source>
+p/p.go  crates/guff-golist/tests/testdata/importfail/cgoroot/p/p.go
+p/a.go  crates/guff-golist/tests/testdata/importfail/cgoroot/p/a.go
+other/bad.go  compat/isolate/fixtures/errorlint/bad.go

@@ -1,0 +1,19 @@
+# Golden case: cgo fails on a root in a run that type-checks nothing. cgo runs in
+# every load. The message has no `# <package>` line: cmd/go refuses the flag
+# before it runs anything. The leading newline in `p.go` is a whitespace finding
+# the typecheck issue drops.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - whitespace
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

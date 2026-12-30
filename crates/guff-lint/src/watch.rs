@@ -218,6 +218,9 @@ fn classify_changes(
 ) -> Option<ChangeClass> {
     let mut content = Vec::new();
     let mut structural = false;
+    // The graph holds cgo's failure. Its cause is in a `.go` file, or in one cgo
+    // reads (a missing header).
+    let cgo_failed = graph.all_packages.iter().chain(&graph.roots).any(|p| p.cgo_failed);
     for p in paths {
         let name = p
             .file_name()
@@ -225,6 +228,10 @@ fn classify_changes(
             .unwrap_or("")
             .to_ascii_lowercase();
         if name == "go.mod" || name == "go.sum" || name == "go.work" || name == "go.work.sum" {
+            structural = true;
+            break;
+        }
+        if cgo_failed && [".go", ".h", ".hh", ".hpp", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".m"].iter().any(|e| name.ends_with(e)) {
             structural = true;
             break;
         }

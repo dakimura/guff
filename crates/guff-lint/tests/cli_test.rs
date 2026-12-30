@@ -3235,3 +3235,43 @@ invalid value passed as argument number to the \\\"argument-limit\\\" rule\"\n";
         }
     }
 }
+
+/// `.go` arguments of a cgo package: `go list` calls it `command-line-arguments`,
+/// which is not a name to ask it about. A healthy one is linted; one cgo fails on
+/// has a raw `import "C"`, as golangci-lint drops errors that name that package.
+#[cfg(unix)]
+#[test]
+fn cli_run_lints_cgo_files_given_as_arguments() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(root.join("go.mod"), "module example.com/m\n\ngo 1.22\n").unwrap();
+    std::fs::write(
+        root.join(".golangci.yml"),
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n",
+    )
+    .unwrap();
+    let source = |name: &str| {
+        format!(
+            "package p\n\n// static int f(void) {{ return 1; }}\nimport \"C\"\n\nimport \"os\"\n\n\
+func E() int {{\n\tos.Remove(\"x\")\n\treturn int(C.{name}())\n}}\n"
+        )
+    };
+    // The second time from the caches.
+    for (name, want) in [
+        ("f", "p.go:9:11: Error return value of `os.Remove` is not checked (errcheck)"),
+        ("missing_zz", "p.go:4:8: could not import C (cgo preprocessing failed) (typecheck)"),
+    ] {
+        std::fs::write(root.join("p.go"), source(name)).unwrap();
+        for _ in 0..2 {
+            let out = Command::new(env!("CARGO_BIN_EXE_guff"))
+                .args(["run", "./p.go"])
+                .current_dir(&root)
+                .env("GUFF_CACHE", root.join("guff-cache"))
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let issues: Vec<&str> = stdout.lines().filter(|l| l.starts_with("p.go:")).collect();
+            assert_eq!(issues, [want], "{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+}
