@@ -155,3 +155,21 @@ func arrays(xs [3]S, p *[2]S, h arrField, l []spin) {
 	}
 	sink(&ys, &zs, &w, &q, &r)
 }
+
+// The same lock embedded twice, once through an alias: Lock is ambiguous, so
+// the struct is not a lock itself.
+type twice struct {
+	sync.Mutex
+	mutexAlias
+}
+type twiceDeep struct{ t [2]twice }
+type once2 struct{ mutexAlias }
+type ptrAlias = *sync.Mutex
+type embedsPtrAlias struct{ ptrAlias }
+
+func p47(twice)                      {}
+func p48(twiceDeep)                  {}
+func p49(once2)                      {}
+func p50(embedsPtrAlias)             {}
+func p51[T ~[16]byte | ~[2]int](T)   {}
+func p52[T ~[2][2]S | ~[2]*S](T)     {}

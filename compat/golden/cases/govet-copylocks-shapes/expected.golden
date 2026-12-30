@@ -161,6 +161,10 @@ shapes/lockers.go:149:8:govet::copylocks: assignment copies lock value to zs: ex
 shapes/lockers.go:150:7:govet::copylocks: assignment copies lock value to w: example.com/copylocksshapes/shapes.S contains sync.Mutex
 shapes/lockers.go:151:7:govet::copylocks: assignment copies lock value to q: example.com/copylocksshapes/shapes.S contains sync.Mutex
 shapes/lockers.go:153:9:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:170:10:govet::copylocks: p47 passes lock by value: example.com/copylocksshapes/shapes.twice contains sync.Mutex
+shapes/lockers.go:171:10:govet::copylocks: p48 passes lock by value: example.com/copylocksshapes/shapes.twiceDeep contains example.com/copylocksshapes/shapes.twice contains sync.Mutex
+shapes/lockers.go:172:10:govet::copylocks: p49 passes lock by value: example.com/copylocksshapes/shapes.once2
+shapes/lockers.go:175:31:govet::copylocks: p52 passes lock by value: T contains ~example.com/copylocksshapes/shapes.S contains sync.Mutex
 shapes/typeparams.go:33:24:govet::copylocks: t01 passes lock by value: T contains sync.Mutex
 shapes/typeparams.go:34:38:govet::copylocks: t02 passes lock by value: T contains ~struct{mu sync.Mutex} contains sync.Mutex
 shapes/typeparams.go:35:21:govet::copylocks: t03 passes lock by value: T contains sync.Mutex

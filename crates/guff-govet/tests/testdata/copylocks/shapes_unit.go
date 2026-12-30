@@ -9,6 +9,13 @@ func noRecursion(r recursive) {}
 
 func noTypeParamRecursion[T1 ~[]T2, T2 ~[]T1 | string, T3 ~struct{ F T3 }](t1 T1, t2 T2, t3 T3) {}
 
+// Invalid too: an instance is an array of itself.
+type selfArray[P any] [2]selfArray[P]
+type arrayA[P any] [2]arrayB[P]
+type arrayB[P any] [2]arrayA[P]
+
+func noArrayRecursion[P interface{ ~struct{ g selfArray[P] } }](a selfArray[int], b arrayA[int], c P) {}
+
 type S struct {
 	n  int
 	mu sync.Mutex

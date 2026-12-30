@@ -38,7 +38,7 @@ pub type LockPath = Vec<String>;
 ///   many concurrent clones dominated peak memory on a full run.
 /// * `scratch` clones the type arena *once per package* (lazily) only as a
 ///   fallback for the rare shapes the read-only probe can't resolve (embedded
-///   interfaces, generic instances, constraints with a struct or array term),
+///   interfaces, generic instances, constraints with a struct term),
 ///   reusing that single mutable copy.
 /// * `memo` caches each type's resolved lock path, so shared types across the
 ///   thousands of call sites are computed only once.
@@ -123,9 +123,15 @@ impl LockChecker {
         }
 
         // Upstream replaces `typ` itself, so the path names the element type
-        // and not the array.
+        // and not the array. An instance of an invalid `type G[P any] [2]G[P]`
+        // is an array of itself; upstream never sees one.
         let mut typ = typ;
+        let mut peeled = Vec::new();
         while let TypeData::Array(a) = types.get(typ.underlying(types)) {
+            if peeled.contains(&typ) {
+                return None;
+            }
+            peeled.push(typ);
             typ = a.elem();
         }
 
@@ -248,15 +254,17 @@ fn is_nullary_method(types: &TypeArena, objects: &ObjectArena, obj: ObjectId) ->
         && sig.type_params().map_or(true, |tps| tps.is_empty())
 }
 
-/// Can a term of the constraint `t` be a struct or an array? Every term of a
-/// type set is one of the terms spelled in it, so `false` rules out a lock.
+/// Can a term of the constraint `t` be a struct or an array of structs? Every
+/// term of a type set is one of the terms spelled in it, so `false` rules out a
+/// lock.
 fn mentions_aggregate(types: &TypeArena, t: TypeId, seen: &mut HashSet<TypeId>) -> bool {
     let u = t.underlying(types);
     if !seen.insert(u) {
         return false;
     }
     match types.get(u) {
-        TypeData::Struct(_) | TypeData::Array(_) => true,
+        TypeData::Struct(_) => true,
+        TypeData::Array(a) => mentions_aggregate(types, a.elem(), seen),
         TypeData::Interface(i) => {
             (0..i.num_embeddeds()).any(|k| mentions_aggregate(types, i.embedded_type(k), seen))
         }
@@ -283,10 +291,9 @@ struct EmbeddedRo {
 /// instance (dedup across the BFS frontier uses `identical`). Callers fall back
 /// to the cloned mutable [`lookup_field_or_method`] for those.
 ///
-/// The frontier dedup ([`consolidate_ro`]) uses only `TypeId` equality, not
-/// `identical`; the two differ only for distinct-but-structurally-identical
-/// sibling embeddings, which cannot occur for the `Lock`/`Unlock` lookup on
-/// real code.
+/// The frontier dedup ([`consolidate_ro`]) compares unaliased `TypeId`s, not
+/// `identical`; the two differ only for siblings embedded through aliases of
+/// distinct but structurally identical type literals.
 fn find_method_ro(
     type_arena: &TypeArena,
     object_arena: &ObjectArena,
@@ -417,21 +424,25 @@ fn find_method_ro(
             });
         }
 
-        current = consolidate_ro(next);
+        current = consolidate_ro(type_arena, next);
     }
 
     Some(LookupResult::NotFound)
 }
 
-/// Deduplicate a BFS frontier by `TypeId`, marking `multiples` on collisions —
+/// Deduplicate a BFS frontier by unaliased `TypeId`, marking `multiples` on collisions —
 /// the read-only analog of `lookup::consolidate_multiples` without `identical`.
-fn consolidate_ro(list: Vec<EmbeddedRo>) -> Vec<EmbeddedRo> {
+fn consolidate_ro(types: &TypeArena, list: Vec<EmbeddedRo>) -> Vec<EmbeddedRo> {
     if list.len() <= 1 {
         return list;
     }
     let mut out: Vec<EmbeddedRo> = Vec::with_capacity(list.len());
     for e in list {
-        if let Some(j) = out.iter().position(|x| x.typ == e.typ) {
+        let typ = unalias_readonly(types, e.typ);
+        if let Some(j) = out
+            .iter()
+            .position(|x| unalias_readonly(types, x.typ) == typ)
+        {
             out[j].multiples = true;
         } else {
             out.push(e);

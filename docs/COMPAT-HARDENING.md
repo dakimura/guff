@@ -42144,9 +42144,12 @@ copylocks は govet の既定で有効。x/tools v0.53.0 の `copylock.go` と�
 **直った文言**:
 - 式の描画。`a[i]`・`m["k"]`・`(*p)`・`f().g`・関数リテラルが `_` になっていた。go/printer は、宣言・フィールド・メソッドに付いたコメントを node 単体でも印字するので、その形だけファイルを読み直して描く（`ExprFormatter`）。
 - 配列の経路。`[3]S contains sync.Mutex` ではなく `S contains sync.Mutex`。
+- 同じロックを直接と alias 経由で 2 回埋め込んだ struct。`Lock` が曖昧なのでロックそのものではなく、経路は中の `sync.Mutex` まで続く。
+
+**直ったハング**: 不正な再帰の配列 `type G[P any] [2]G[P]` の instance は自分自身の配列になっていて、配列を剥がすループが終わらなかった。
 
 **測定**: 乱数の 240 package（配列・alias・埋め込み・generic・型引数・メソッドの有無とシグネチャを混ぜた型に、代入・comma-ok・range・select・リテラル・呼び出しの各形）で、2.16.0 の 31,216 件と全文が一致した。直す前は 33,051 行の差があった。corpus の 127 repo では vault だけが変わり、`call of _.Info` が `log.Default().Info` になる 6 件と、`Lock(exclusive bool)` を持つ `keysutil.Policy` の経路 1 件。どちらも上流と一致する。
 
-テスト: golden `govet-copylocks-shapes`（188 件。直す前は 179 行の差）・`govet-copylocks-upstream`、単体テスト `copylocks_finds_locks_the_way_upstream_does`。
+テスト: golden `govet-copylocks-shapes`（192 件。直す前は 184 行の差）・`govet-copylocks-upstream`、単体テスト `copylocks_finds_locks_the_way_upstream_does`。
 
-残り: 1 つの package に同名の宣言が重なるとき、上流の typecheck の文言には `other declaration of X` の行が続くが、guff は出さない（直す前から。測ったのは 1 例だけ）。
+残り（どれも typecheck の文言で、直す前から。測ったのは 1 例ずつ）: 同名の宣言が重なるとき、上流には `other declaration of X` の行が続くが guff は出さない。generic の再帰型 `type G[P any] [2]G[P]` は、上流が `3:6` で `G[P] refers to itself`、guff は `3:18` で `G refers to itself`。
