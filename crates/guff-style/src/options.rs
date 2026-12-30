@@ -1585,16 +1585,23 @@ impl Default for UnparamOptions {
 
 /// `linters.settings.unqueryvet` / `linters-settings.unqueryvet`.
 ///
-/// Core SELECT * detection only. SQL builders / N+1 / injection / tx-leak /
-/// custom DSL are DEFERRED (see DEVELOPMENT.md R13).
+/// SQL builders / N+1 / injection / tx-leak are DEFERRED (see DEVELOPMENT.md
+/// R13). `allow`, `custom-rules` and `check-string-builder` are read by nothing
+/// upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnqueryvetOptions {
     /// Detect `SELECT t.*` patterns (upstream / golangci default: true).
     pub check_aliased_wildcard: bool,
     /// Detect `SELECT *` inside subqueries (upstream / golangci default: true).
     pub check_subqueries: bool,
+    /// Join the literals of a `+` chain (upstream / golangci default: true).
+    pub check_string_concat: bool,
+    /// Look at the format of `fmt.Sprintf` & co. (upstream / golangci default: true).
+    pub check_format_strings: bool,
     /// Regex allowlist; empty → upstream defaults (`COUNT(*)`, system catalogs, …).
     pub allowed_patterns: Vec<String>,
+    /// Regexes for the names of calls to leave alone (`pkg.Func`, `Method`, …).
+    pub ignored_functions: Vec<String>,
 }
 
 impl Default for UnqueryvetOptions {
@@ -1602,7 +1609,10 @@ impl Default for UnqueryvetOptions {
         Self {
             check_aliased_wildcard: true,
             check_subqueries: true,
+            check_string_concat: true,
+            check_format_strings: true,
             allowed_patterns: Vec::new(),
+            ignored_functions: Vec::new(),
         }
     }
 }

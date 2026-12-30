@@ -681,7 +681,7 @@ pub(crate) fn unquote_string_lit(value: &str) -> Option<String> {
 
 /// Every byte that is not part of a character is one U+FFFD;
 /// `String::from_utf8_lossy` makes one of a whole truncated sequence.
-fn bytes_to_text(bytes: Vec<u8>) -> String {
+pub(crate) fn bytes_to_text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap_or_else(|e| {
         let mut out = String::new();
         for chunk in e.as_bytes().utf8_chunks() {

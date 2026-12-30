@@ -1,0 +1,46 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unqueryvet-checks-off
+# Produced by running golangci-lint on compat/golden/cases/unqueryvet-checks-off/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:14:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:15:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:16:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:17:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:18:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:19:7:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:27:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:29:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:31:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:35:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:38:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:81:10:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:98:10:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:101:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:138:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:139:13:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:140:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:141:23:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:142:17:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:142:57:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:152:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:155:24:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:156:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:156:50:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:157:19:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:158:13:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:159:13:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:160:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:161:22:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:162:15:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:163:11:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:164:14:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:165:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:166:15:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:167:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:169:20:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:171:4:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+consts.go:3:19:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability

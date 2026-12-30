@@ -1,0 +1,2 @@
+a.go  crates/guff-style/tests/testdata/unqueryvet-concat-format/a.go
+consts.go  crates/guff-style/tests/testdata/unqueryvet-concat-format/consts.go

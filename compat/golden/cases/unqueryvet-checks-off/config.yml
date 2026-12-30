@@ -1,0 +1,19 @@
+# Golden case: unqueryvet-checks-off.
+#
+# Every check that can be turned off is.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet]
+  settings:
+    unqueryvet:
+      check-string-concat: false
+      check-format-strings: false
+      check-aliased-wildcard: false
+      check-subqueries: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
