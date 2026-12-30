@@ -1,0 +1,20 @@
+# Golden case: a C file in a package without cgo, which `go list` makes an error
+# of the package. `excluded.c` has a build constraint and is not named.
+#
+# `other/` carries errorlint's fixture, whose findings the typecheck issue drops.
+# One broken package only (see typecheck-embed).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

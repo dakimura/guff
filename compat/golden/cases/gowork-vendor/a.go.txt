@@ -1,0 +1,13 @@
+package a
+
+import (
+	"example.com/b"
+	"example.com/d"
+	"example.com/d/sub"
+)
+
+func f() {
+	b.G()
+	d.F()
+	sub.F()
+}

@@ -152,9 +152,48 @@ impl Context {
         true
     }
 
+    /// [`Self::should_build`] for a file that is not Go, the way `cmd/go` reads
+    /// one (`modindex`: `getFileInfo`, then `IndexPackage.Import`). A file whose
+    /// header it cannot read has no constraint. A `//go:build` line that does
+    /// not parse is an error of the package.
+    pub(crate) fn should_build_other(&self, content: &[u8]) -> Result<bool, MatchError> {
+        let Some(Ok((header, go_build, _))) = leading_comments(content).map(parse_file_header) else {
+            return Ok(true);
+        };
+        if let Some(line) = go_build {
+            let expr = constraint::parse(&String::from_utf8_lossy(line)).map_err(|e| MatchError::Parse(e.to_string()))?;
+            return Ok(self.eval(&expr, &mut None));
+        }
+        Ok(String::from_utf8_lossy(header)
+            .lines()
+            .map(str::trim)
+            .filter(|line| constraint::is_plus_build(line))
+            .filter_map(|line| constraint::parse(line).ok())
+            .all(|expr| self.eval(&expr, &mut None)))
+    }
+
     fn eval(&self, expr: &Expr, all_tags: &mut Option<HashSet<String>>) -> bool {
         expr.eval(&mut |tag| self.match_tag(tag, all_tags))
     }
+}
+
+/// What `readComments` returns: the file up to its first byte that is neither
+/// space nor comment, without a byte order mark. `None` for its errors: a NUL
+/// on the way, a comment that does not end, a lone `/`.
+fn leading_comments(content: &[u8]) -> Option<&[u8]> {
+    let content = content.strip_prefix(b"\xef\xbb\xbf").unwrap_or(content);
+    let mut at = 0;
+    while let Some(c) = content.get(at) {
+        let rest = &content[at..];
+        at += match c {
+            b' ' | b'\x0c' | b'\t' | b'\r' | b'\n' | b';' => 1,
+            b'/' if rest.starts_with(b"//") => rest.iter().position(|b| *b == b'\n').map_or(rest.len(), |i| i + 1),
+            b'/' if rest.starts_with(b"/*") => find_subslice(&rest[2..], b"*/")? + 4,
+            b'/' | 0 => return None,
+            _ => break,
+        };
+    }
+    (!content[..at].contains(&0)).then_some(&content[..at])
 }
 
 /// Parses the leading comment run of a Go source file.

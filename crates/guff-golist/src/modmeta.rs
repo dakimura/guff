@@ -33,7 +33,10 @@ use guff_build::{Context, EmbedPattern, Package as BuildPackage};
 //
 // v6 keys a module blob on its directory: `replace m => fork v1.0.0` and `m
 // v1.0.0` itself shared one, and so did every repository's vendored copy.
-const MODMETA_VERSION: &str = "modmeta-v6";
+//
+// v7 leaves out a package with C sources and no cgo: it has an error, which a
+// v6 blob does not tell.
+const MODMETA_VERSION: &str = "modmeta-v7";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedPkgMeta {
@@ -217,7 +220,7 @@ impl ModMetaSession {
         // what dep walks ask for.
         let pkg = ctxt.scan_dir(dir, false)?;
         // The entry has no room for what is wrong with a package.
-        if pkg.invalid_go_files.is_empty() {
+        if pkg.invalid_go_files.is_empty() && (key.standard || pkg.misplaced_sources.is_none()) {
             self.insert(key, CachedPkgMeta::from_build(&pkg));
         }
         Ok(pkg)

@@ -1,0 +1,5 @@
+# <dest>  <repo-relative source>
+p/p.go  compat/golden/cases/typecheck-c-source/p.go.txt
+p/main.c  compat/golden/cases/typecheck-c-source/main.c.txt
+p/excluded.c  compat/golden/cases/typecheck-c-source/excluded.c.txt
+other/bad.go  compat/isolate/fixtures/errorlint/bad.go

@@ -245,6 +245,11 @@ fn strip_comment(line: &str) -> &str {
 }
 
 impl Workspace {
+    /// `inWorkspaceMode`: whether there is a `go.work`, and not one module alone.
+    pub fn has_go_work(&self) -> bool {
+        self.root.join("go.work").is_file()
+    }
+
     /// Module that contains `dir` (longest path match), if any.
     pub fn module_containing(&self, dir: &Path) -> Option<&WorkspaceModule> {
         // Every directory here is built lexically from the same logical root

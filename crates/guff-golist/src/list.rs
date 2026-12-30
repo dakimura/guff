@@ -12,7 +12,7 @@ use crate::bail::{Bail, BailReason};
 use crate::modcache::ModCache;
 use crate::modmeta::{self, ModMetaKey, ModMetaSession};
 use crate::resolve::{Rejected, ResolvedModule, Resolver};
-use crate::vendor::{is_workspace_vendor, load_vendor_index};
+use crate::vendor::load_vendor_index;
 use crate::workspace::{load_workspace, Workspace};
 
 /// Input for [`list_packages`] (mirrors the subset of `packages.Config` we need).
@@ -143,23 +143,8 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     let module_root = active.dir.clone();
     let mod_file = active.mod_file.clone();
 
-    // Repo vendor/: parse modules.txt. Workspace mode (go.work) ignores module
-    // vendor directories, matching cmd/go, but not that of `go work vendor`.
-    // One of either kind is no use to the other mode.
-    if is_workspace_vendor(&workspace.root) {
-        return Err(Bail::new(BailReason::Vendor, "vendor/ is a workspace's"));
-    }
-    let vendor = if workspace.root.join("go.work").is_file() {
-        None
-    } else {
-        load_vendor_index(&module_root)?
-    };
-    check_mod_flag(
-        cfg.mod_flag.as_deref(),
-        workspace.root.join("go.work").is_file(),
-        &module_root,
-        vendor.is_some(),
-    )?;
+    let vendor = load_vendor_index(&workspace)?;
+    check_mod_flag(cfg.mod_flag.as_deref(), &workspace.root, vendor.is_some())?;
 
     // Version / exclude gates apply to the active module (the one we list from).
     // Other workspace modules are only used for path resolution.
@@ -195,6 +180,9 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         .ok_or_else(|| Bail::new(BailReason::Toolchain, format!("no version in {}", goroot.display())))?;
     let go_env = crate::goenv::GoEnv::load(&goroot);
     crate::modcheck::check(&workspace, &go_env, &local, guff_build::host_platform())?;
+    if let Some(vendor) = &vendor {
+        vendor.check_consistency(&workspace, &local)?;
+    }
     check_mod_godebugs(&goroot, &goroot_ver, &workspace)?;
     let linker_deps = linker_deps(&ctxt.goos, &ctxt.goarch, ctxt.cgo_enabled);
     let godebug = GodebugCheck {
@@ -226,6 +214,12 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     let mut direct_imports: FxHashMap<String, Vec<String>> = FxHashMap::default();
 
     for dir in &root_dirs {
+        if workspace.modules.iter().any(|m| dir.starts_with(m.dir.join("vendor"))) {
+            return Err(Bail::new(
+                BailReason::UnsupportedPattern,
+                format!("{} goes by the path it is vendored under", dir.display()),
+            ));
+        }
         let (pkg_path, module) = package_identity(dir, &workspace)?;
         // Being in the main module does not make it the only one to have it.
         if resolver.resolve(&pkg_path, false)?.0 != *dir {
@@ -679,11 +673,23 @@ fn process_listed_package(
             prod_files.clear();
             prod_embed_error = None;
         }
+        // Of the loader's checks the last one: it stands where no other does.
+        let prod_load_error = prod_embed_error.or_else(|| {
+            let (language, files) = build_pkg.misplaced_sources.as_ref().filter(|_| !module.standard)?;
+            Some(ListError {
+                pos: String::new(),
+                msg: format!(
+                    "{language} source files not allowed when not using cgo or SWIG: {}",
+                    files.join(" ")
+                ),
+                from_build: false,
+            })
+        });
         // An invalid `//go:debug` fails the *build* action, which `go list`
         // only reaches for a package that loaded cleanly (`if p.Error != nil
         // { return nil, p.Error }` comes first). Each test variant is built
         // on its own, so it gets its own error rather than this one.
-        let prod_error = prod_embed_error.clone().or_else(|| {
+        let prod_error = prod_load_error.clone().or_else(|| {
             godebug.error(
                 GodebugCheck::checks(is_root, &module),
                 &build_pkg.debug_directives,
@@ -806,7 +812,7 @@ fn process_listed_package(
                             embed_files: ptest_files,
                             // `ptest.Internal.Build.Directives` is the
                             // production list followed by `TestDirectives`.
-                            errors: prod_embed_error
+                            errors: prod_load_error
                                 .clone()
                                 .or(test_error)
                                 .or_else(|| {
@@ -1245,22 +1251,17 @@ fn remap_imports_with_var_map(
 }
 
 /// `-mod=<mode>` is listed natively only where it changes nothing: `vendor`
-/// when this lister already resolves from `vendor/`, and `readonly` in a
-/// module with no `vendor/` directory (cmd/go's default there). `-mod=mod`
-/// may rewrite go.mod, `-mod=vendor` without a vendor index and `-mod=readonly`
-/// next to one pick a different copy of the dependencies (or fail), and
-/// workspace mode has its own vendor rules — `go list` answers those.
-fn check_mod_flag(
-    mod_flag: Option<&str>,
-    workspace_mode: bool,
-    module_root: &Path,
-    vendored: bool,
-) -> Result<(), Bail> {
+/// when this lister already resolves from `vendor/`, and `readonly` where
+/// there is no `vendor/` directory (cmd/go's default there). `-mod=mod` may
+/// rewrite go.mod, and in a workspace is an error; `-mod=vendor` without a
+/// vendor index and `-mod=readonly` next to one pick a different copy of the
+/// dependencies (or fail) — `go list` answers those. `root` is the directory
+/// of `go.work`, or of the one module.
+fn check_mod_flag(mod_flag: Option<&str>, root: &Path, vendored: bool) -> Result<(), Bail> {
     let same_as_default = match mod_flag {
         None => true,
-        Some(_) if workspace_mode => false,
         Some("vendor") => vendored,
-        Some("readonly") => !vendored && !module_root.join("vendor").exists(),
+        Some("readonly") => !vendored && !root.join("vendor").exists(),
         Some(_) => false,
     };
     if same_as_default {
@@ -1987,19 +1988,17 @@ mod mod_flag_tests {
         std::fs::create_dir_all(&bare).unwrap();
         std::fs::create_dir_all(with_vendor.join("vendor")).unwrap();
 
-        assert!(check_mod_flag(None, false, &bare, false).is_ok());
-        assert!(check_mod_flag(None, true, &bare, false).is_ok());
+        assert!(check_mod_flag(None, &bare, false).is_ok());
         // Default without vendor/ is readonly; with a vendor index, vendor.
-        assert!(check_mod_flag(Some("readonly"), false, &bare, false).is_ok());
-        assert!(check_mod_flag(Some("vendor"), false, &with_vendor, true).is_ok());
+        assert!(check_mod_flag(Some("readonly"), &bare, false).is_ok());
+        assert!(check_mod_flag(Some("vendor"), &with_vendor, true).is_ok());
         // Anything that picks another copy, may write go.mod, or fails.
-        assert!(check_mod_flag(Some("readonly"), false, &with_vendor, true).is_err());
+        assert!(check_mod_flag(Some("readonly"), &with_vendor, true).is_err());
         // A vendor/ dir that yielded no index (e.g. outside the active module).
-        assert!(check_mod_flag(Some("readonly"), false, &with_vendor, false).is_err());
-        assert!(check_mod_flag(Some("vendor"), false, &bare, false).is_err());
-        assert!(check_mod_flag(Some("mod"), false, &bare, false).is_err());
-        assert!(check_mod_flag(Some("readonly"), true, &bare, false).is_err());
-        assert!(check_mod_flag(Some("vendor"), true, &with_vendor, true).is_err());
+        assert!(check_mod_flag(Some("readonly"), &with_vendor, false).is_err());
+        assert!(check_mod_flag(Some("vendor"), &bare, false).is_err());
+        assert!(check_mod_flag(Some("mod"), &bare, false).is_err());
+        assert!(check_mod_flag(Some("mod"), &with_vendor, true).is_err());
 
         let _ = std::fs::remove_dir_all(&root);
     }

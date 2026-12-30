@@ -156,7 +156,11 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v22: a load without export data leaves the `//go:embed` patterns outside
 // test files unresolved; a v21 graph of one has their files.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v22";
+//
+// v23: with a `vendor/`, a listing is only made when `modules.txt` agrees with
+// the `go.mod` files; a v22 one may stand for a tree `go list` refuses. And a
+// C file in a package without cgo is an error, which a v22 graph leaves out.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v23";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -220,6 +224,11 @@ pub(crate) struct CachedDir {
     /// `sig` of every file here is of the whole file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bodyless: Option<Vec<String>>,
+    /// The C, C++, Objective-C, Fortran and SWIG sources, as `(name, size,
+    /// mtime)`: in a package without cgo they are an error of it, unless a
+    /// build constraint in them leaves them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    foreign: Vec<(String, u64, u64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,7 +384,10 @@ pub(crate) fn validate_local(local: &Local) -> Option<Fresh> {
         .par_iter()
         .map(|d| -> Option<Option<CachedDir>> {
             let dir = Path::new(&d.dir);
-            let names = go_file_names(dir)?;
+            let (names, foreign) = source_names(dir)?;
+            if with_stat(dir, foreign)? != d.foreign {
+                return None;
+            }
             if names.len() != d.files.len() || names.iter().zip(&d.files).any(|(n, f)| *n != f.name) {
                 return None;
             }
@@ -420,12 +432,18 @@ fn file_digest(path: &Path) -> String {
 /// look at: a directory (`nats.go/`), and a name starting with `.` or `_`,
 /// whatever it is (an editor's `.#a.go` lock is a dangling link).
 pub(crate) fn go_file_names(dir: &Path) -> Option<Vec<String>> {
+    source_names(dir).map(|(go, _)| go)
+}
+
+/// [`go_file_names`], and the names for [`CachedDir::foreign`].
+fn source_names(dir: &Path) -> Option<(Vec<String>, Vec<String>)> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok())
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            if !name.ends_with(".go") || name.starts_with(['.', '_']) {
+            let is_source = name.ends_with(".go") || guff_build::is_foreign_source(&name);
+            if !is_source || name.starts_with(['.', '_']) {
                 return None;
             }
             let kind = e.file_type().ok()?;
@@ -434,7 +452,17 @@ pub(crate) fn go_file_names(dir: &Path) -> Option<Vec<String>> {
         })
         .collect();
     names.sort();
-    Some(names)
+    Some(names.into_iter().partition(|name| name.ends_with(".go")))
+}
+
+fn with_stat(dir: &Path, names: Vec<String>) -> Option<Vec<(String, u64, u64)>> {
+    names
+        .into_iter()
+        .map(|name| {
+            let (size, mtime) = stat(&dir.join(&name))?;
+            Some((name, size, mtime))
+        })
+        .collect()
 }
 
 fn stat(path: &Path) -> Option<(u64, u64)> {
@@ -474,7 +502,8 @@ fn snapshot_file(dir: &Path, name: &str, whole: bool) -> Option<(CachedFile, Vec
 /// error. `None` as well when a pattern of such a file does not resolve: the
 /// target went away since, and the listing is not to be kept.
 fn snapshot_dir(dir: &Path, listed: &(dyn Fn(&Path) -> bool + Sync)) -> Option<CachedDir> {
-    let mut files = go_file_names(dir)?
+    let (names, foreign) = source_names(dir)?;
+    let mut files = names
         .iter()
         .map(|n| snapshot_file(dir, n, false))
         .collect::<Option<Vec<_>>>()?;
@@ -504,6 +533,7 @@ fn snapshot_dir(dir: &Path, listed: &(dyn Fn(&Path) -> bool + Sync)) -> Option<C
         files: files.into_iter().map(|(f, _)| f).collect(),
         embeds,
         bodyless,
+        foreign: with_stat(dir, foreign)?,
     })
 }
 
@@ -598,7 +628,7 @@ pub(crate) fn snapshot_local(
             .map(|dir| {
                 let snapshot = snapshot_dir(dir, &|file| go_files.contains(file))?;
                 // After the files were read: they are covered by it.
-                let changed = edited(stat(dir)?.1) || snapshot.files.iter().any(|f| edited(f.mtime));
+                let changed = edited(stat(dir)?.1) || snapshot.files.iter().any(|f| edited(f.mtime)) || snapshot.foreign.iter().any(|f| edited(f.2));
                 (!changed).then_some(snapshot)
             })
             .collect::<Option<_>>()?,
@@ -717,6 +747,8 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> (String, Vec<PathBuf>) {
                 h.update(&bytes);
                 h.update(b"\n");
             }
+            // An empty `vendor/` is one `go list` refuses.
+            Err(_) if mod_dir.join("vendor").is_dir() => h.update(b"file=vendor/modules.txt=missing, vendor\n"),
             Err(_) => {
                 h.update(b"file=vendor/modules.txt=missing\n");
             }

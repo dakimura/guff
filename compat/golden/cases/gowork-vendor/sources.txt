@@ -1,0 +1,10 @@
+# <dest>  <repo-relative source>
+go.work  compat/golden/cases/gowork-vendor/go.work.txt
+a.go  compat/golden/cases/gowork-vendor/a.go.txt
+b/go.mod  compat/golden/cases/gowork-vendor/b.go.mod
+b/b.go  compat/golden/cases/gowork-vendor/b.go.txt
+d/go.mod  compat/golden/cases/gowork-vendor/d.go.mod
+d/d.go  compat/golden/cases/gowork-vendor/local.go.txt
+vendor/modules.txt  compat/golden/cases/gowork-vendor/modules.txt
+vendor/example.com/d/d.go  compat/golden/cases/gowork-vendor/vendored.go.txt
+vendor/example.com/d/sub/sub.go  compat/golden/cases/gowork-vendor/sub.go.txt
