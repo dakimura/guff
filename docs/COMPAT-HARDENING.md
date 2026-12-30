@@ -42016,3 +42016,20 @@ guff の unqueryvet は、リテラル 1 個ずつしか見ていなかった。
 テスト: golden `unqueryvet-concat-format`（85 件）・`unqueryvet-first-on-line`（既定の `uniq-by-line`＝報告順）・`unqueryvet-checks-off`・`unqueryvet-ignored`・`unqueryvet-ignored-invalid`、単体テスト `chains_and_formats_need_no_types` ほか。
 
 残り: **SQL builder の検査**（`check-sql-builders`、既定で有効。squirrel・gorm・sqlx・ent・pgx・bun・sqlboiler・jet）が無い。上流でも、unqueryvet だけの構成では型情報が無いので何も出ない。型の要る linter（errcheck など）を一緒に有効にすると出る（squirrel の `Select("*")` で確かめた）。N+1・SQL インジェクション・トランザクション漏れの検査は golangci-lint の既定で無効で、これも未移植。
+
+### 2026-12-30 — `unused`: パッケージ変数の初期化子の中で宣言した型と定数
+
+`var f = func() { type t int }` の `t` は、上流では関数の中で宣言したものと同じく指摘の候補になる。guff は `FuncDecl` の中しか候補にしていなかった。上流の `decl(by)` と同じく、宣言ごとに持ち主を持たせた（`spec_parts`・`local_decls`）。
+
+**直った差**（どれも 2.16.0 で測った）:
+- **初期化子の中の型と定数**: 変数が使われていれば、中の使われない宣言を 1 件ずつ出す。変数が未使用なら、変数だけを出す。定数式や型の中の関数リテラル（`unsafe.Sizeof(func() { type t int })`）も同じ。
+- **1 つの spec に名前が複数あるとき**: `var a, b = x, y` の `a` は `x` だけを読む。guff は spec 全体を全部の名前に読ませていて、`b` だけが使う関数を見落としていた。`var a, b = f(func() {…})` は両方が読み、中の宣言の持ち主も両方になる。持ち主のどれか 1 つが未使用なら、その下は（型が使われていても、そのフィールドまで）報告しない。
+- **関数の中の `_`**: `type _ leaf`・`const _ = c` は、パッケージではなく関数が使う。関数が未使用なら `leaf` も未使用になる。
+- **同じ行に同じ名前の使われているオブジェクトがあると指摘を捨てる**（golangci-lint のラッパーの `used[key]`）: `type cfg struct{ cfg int }` のフィールドは出ない。
+- **`//lint:ignore U1000` が覆う行**: 上流は `ast.NewCommentMap` がコメントを結び付けたノードの行を見る。guff は「下にある最初の宣言か文」で近似していて、構造体のフィールドや、関数の中の `type (…)` の spec に付けた指示が効かず、代わりに次の宣言の指摘を消していた。移植済みの `new_comment_map` に置き換えた。
+
+**測定**: 乱数の 1,200 package（入れ子の関数リテラル・複数の名前・`_`・定数グループ）を、`field-writes-are-uses` と `uniq-by-line` の 4 通りで 2.16.0 と比べて、指摘は全部一致（上限なしで 36,749 件。直す前は 16,766 件を見落とし、1,643 件を誤報していた）。corpus の 124 repo（consul・grafana・containerd を除く）は 2,593 件のうち、違いは 1 件だけ（tailscale の `derp/xdp`。`//lint:ignore U1000` を付けたフィールドの誤報が消えた。2.16.0 も出さない）。
+
+テスト: golden `unused-var-init-all`（133 件）・`unused-var-init`（既定の `uniq-by-line`＝報告順、118 件）、単体テスト `unused_pairs_the_names_of_a_spec_with_its_values` ほか 2 本。
+
+残り: (1) 上の同じ行の規則で、上流は関数の変数・引数・型引数も「使われているオブジェクト」に数える。guff はグラフに持っていないので、`type t[b any] struct{ b int }` の `b` を出す。(2) 型引数が 2 つ以上の generic の埋め込み（`struct{ pair[l1, l2] }`）で、上流は型引数を読まず `l1`・`l2` を未使用とする。guff は読む。(3) 未使用の関数や変数の中で、ローカル変数に `//lint:ignore U1000` を付けると、上流はその変数が読む関数まで使用とみなす。guff は未使用と出す。

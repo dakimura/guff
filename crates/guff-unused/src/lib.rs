@@ -25,6 +25,7 @@ use guff::ast::{
     CallExpr, CompositeLit, Decl, Expr, GenDecl, Ident, SelectorExpr, Spec, StructType, TypeSpec,
     ValueSpec,
 };
+use guff::commentmap::{new_comment_map, node_pos};
 use guff::position::{FileSet, Pos};
 use guff::token::Token;
 use guff::walk::{expr_ref, NodeRef};
@@ -2146,9 +2147,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 /// considered used").
 ///
 /// Upstream keys on the line of the node the comment is attached to
-/// (`ast.NewCommentMap`) — for a trailing comment that is the comment's own
-/// line, for a doc comment the declaration below it — so both are recorded.
-/// rclone writes one of each in `cmd/serve/docker`, on a `var` and on a `func`
+/// (`ast.NewCommentMap`). rclone writes one of each in `cmd/serve/docker`, on a `var` and on a `func`
 /// that only the linux build uses.
 ///
 /// The shared load parses without `PARSE_COMMENTS`, so the comments have to be
@@ -2213,14 +2212,17 @@ fn collect_lint_ignores(pass: &Pass<'_>) -> LintIgnores {
         let Ok(rfile) = parse_file(&rfset, name, src, PARSE_COMMENTS) else {
             continue;
         };
-        for group in &rfile.comments {
-            for comment in &group.list {
+        // Upstream covers the line the node a directive belongs to starts on:
+        // the spec, field or statement below it, or the one it trails.
+        let map = new_comment_map(&rfset, NodeRef::File(&rfile), &rfile.comments);
+        for (node, groups) in map.iter() {
+            for comment in groups.iter().flat_map(|group| &group.list) {
                 let Some(rest) = comment.text.strip_prefix("//lint:") else {
                     continue;
                 };
-                let mut fields = rest.split(' ');
-                let command = fields.next().unwrap_or("");
-                let checks = fields.next().unwrap_or("");
+                let mut args = rest.split(' ');
+                let command = args.next().unwrap_or("");
+                let checks = args.next().unwrap_or("");
                 if !checks.split(',').any(|c| c == "U1000") {
                     continue;
                 }
@@ -2229,16 +2231,8 @@ fn collect_lint_ignores(pass: &Pass<'_>) -> LintIgnores {
                         out.files.insert(name.to_string());
                     }
                     "ignore" => {
-                        let at = rfset.position_for(comment.pos(), false);
-                        out.lines.insert((name.to_string(), at.line));
-                        // A doc comment belongs to the declaration below it; a
-                        // trailing one belongs to the code already on its line,
-                        // and must not reach down to the next declaration.
-                        if !is_trailing(src, at.offset) {
-                            if let Some(line) = next_decl_line(&rfile, &rfset, group.end()) {
-                                out.lines.insert((name.to_string(), line));
-                            }
-                        }
+                        let line = rfset.position_for(node_pos(node), false).line;
+                        out.lines.insert((name.to_string(), line));
                     }
                     _ => {}
                 }
@@ -2246,72 +2240,6 @@ fn collect_lint_ignores(pass: &Pass<'_>) -> LintIgnores {
         }
     }
     out
-}
-
-/// Whether anything but whitespace precedes `offset` on its line.
-fn is_trailing(src: &[u8], offset: i64) -> bool {
-    let mut i = offset as usize;
-    while i > 0 {
-        i -= 1;
-        match src.get(i) {
-            Some(b'\n') => return false,
-            Some(c) if c.is_ascii_whitespace() => {}
-            Some(_) => return true,
-            None => return false,
-        }
-    }
-    false
-}
-
-/// Line of the first declaration or spec that starts at or after `pos`.
-fn next_decl_line(
-    file: &guff::ast::File,
-    fset: &guff::position::FileSet,
-    pos: guff::position::Pos,
-) -> Option<i64> {
-    let mut best: Option<guff::position::Pos> = None;
-    let mut consider = |p: guff::position::Pos| {
-        if p.0 >= pos.0 && best.is_none_or(|b| p.0 < b.0) {
-            best = Some(p);
-        }
-    };
-    for decl in &file.decls {
-        consider(decl.pos());
-        if let Decl::GenDecl(GenDecl { specs, .. }) = decl {
-            for spec in specs {
-                consider(spec.pos());
-            }
-        }
-    }
-    // Statements too. Upstream keys on `dir.Node.Pos()`, and `ast.NewCommentMap`
-    // associates a directive inside a function body with the *statement* below
-    // it — so a `//lint:ignore U1000` over a local `type` declaration has to
-    // land on that declaration, not reach past the end of the function to the
-    // next top-level one. It used to: in a fixture where the next top-level
-    // declaration was an unused type with a method, the stray ignore made both
-    // of them look used.
-    guff::walk::preorder(guff::walk::NodeRef::File(file), |n| {
-        match n {
-            guff::walk::NodeRef::BlockStmt(b) => {
-                for stmt in &b.list {
-                    consider(stmt.pos());
-                }
-            }
-            guff::walk::NodeRef::CaseClause(c) => {
-                for stmt in &c.body {
-                    consider(stmt.pos());
-                }
-            }
-            guff::walk::NodeRef::CommClause(c) => {
-                for stmt in &c.body {
-                    consider(stmt.pos());
-                }
-            }
-            _ => {}
-        }
-        true
-    });
-    best.map(|p| fset.position_for(p, false).line)
 }
 
 fn make_analyzer(run_despite_errors: bool) -> Analyzer {

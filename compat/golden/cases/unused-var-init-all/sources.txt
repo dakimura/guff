@@ -1,5 +1,6 @@
 blank/blank.go  crates/guff-unused/tests/testdata/varinit/blank.go
 decls/decls.go  crates/guff-unused/tests/testdata/varinit/decls.go
+directives/directives.go  crates/guff-unused/tests/testdata/varinit/directives.go
 generated/generated.go  crates/guff-unused/tests/testdata/varinit/generated.go
 ignored/ignored.go  crates/guff-unused/tests/testdata/varinit/ignored.go
 names/names.go  crates/guff-unused/tests/testdata/varinit/names.go
