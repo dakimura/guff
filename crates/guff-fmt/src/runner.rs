@@ -13,6 +13,7 @@ use crate::context::{Basis, Contexts};
 use crate::fmt_cache::FormatRecord;
 use crate::generated::{is_generated, GeneratedMode};
 use crate::meta::MetaFormatter;
+use crate::native::goimports::SiblingMemo;
 use crate::Formatter;
 
 /// Errors from formatting / walking.
@@ -178,16 +179,18 @@ pub struct RunStats {
 pub struct Runner {
     meta: MetaFormatter,
     opts: RunnerOptions,
+    siblings: Arc<SiblingMemo>,
 }
 
 impl Runner {
     pub fn new(meta: MetaFormatter, opts: RunnerOptions) -> Self {
-        Self { meta, opts }
+        Self { meta, opts, siblings: Default::default() }
     }
 
     pub fn run(&self, paths: &[PathBuf], stdout: &mut dyn Write) -> Result<RunStats, FormatError> {
         let mut stats = RunStats::default();
         crate::native::goimports::forget();
+        self.siblings.clear();
 
         if self.opts.stdin {
             let mut input = Vec::new();
@@ -265,6 +268,7 @@ impl Runner {
     /// Like [`Self::check`], but with a pre-collected file list (skips the walk).
     pub fn check_files(&self, files: &[PathBuf]) -> Result<Vec<FormatFinding>, FormatError> {
         crate::native::goimports::forget();
+        self.siblings.clear();
         // Subprocess fast path: when a single formatter exposes batch "list
         // unformatted" (`gofmt -l`, `gci list`, …), one invocation flags the
         // (usually small) subset whose formatting differs, and we run the
@@ -307,7 +311,7 @@ impl Runner {
         if !self.file_matches_build(path, &input) {
             return Ok(Vec::new());
         }
-        let output = self.meta.format(&path_str, &input)?;
+        let output = self.siblings.with(|| self.meta.format(&path_str, &input))?;
         if output == input {
             return Ok(Vec::new());
         }
@@ -398,7 +402,7 @@ impl Runner {
             return Ok(());
         }
 
-        let output = self.meta.format(&path_str, &input)?;
+        let output = self.siblings.with(|| self.meta.format(&path_str, &input))?;
         if output == input {
             stats.unchanged += 1;
             return Ok(());
@@ -421,7 +425,9 @@ impl Runner {
             return Ok(());
         }
 
-        fs::write(path, &output).map_err(|e| FormatError::Io {
+        let written = fs::write(path, &output);
+        self.siblings.clear();
+        written.map_err(|e| FormatError::Io {
             formatter: "guff-fmt".into(),
             path: path_str.to_string(),
             source: e,
@@ -504,9 +510,10 @@ pub fn check_files_multi_each(
         fingerprints: &fingerprints,
     });
 
+    let siblings = Arc::new(SiblingMemo::default());
     let checked: Vec<Checked> = files
         .par_iter()
-        .map(|path| check_file_multi(path, formatters, opts, cache.as_ref()))
+        .map(|path| siblings.with(|| check_file_multi(path, formatters, opts, cache.as_ref())))
         .collect();
     out.constrained = files
         .iter()
@@ -514,7 +521,7 @@ pub fn check_files_multi_each(
         .filter(|(_, c)| matches!(c.result, Ok(FileCheck::Constrained)))
         .map(|(path, _)| path.clone())
         .collect();
-    let per_file = finish_pending(files, checked, formatters, cache.as_ref());
+    let per_file = finish_pending(files, checked, formatters, cache.as_ref(), &siblings);
     if let Some(cache) = cache {
         cache.pack.finish();
     }
@@ -692,6 +699,7 @@ fn finish_pending(
     checked: Vec<Checked>,
     formatters: &[Box<dyn Formatter>],
     cache: Option<&Cache>,
+    siblings: &Arc<SiblingMemo>,
 ) -> Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> {
     let mut hashes: Vec<Option<String>> = Vec::with_capacity(checked.len());
     let mut out: Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> =
@@ -727,7 +735,10 @@ fn finish_pending(
 
     let results: Vec<(usize, Result<Answer, FormatError>)> = pending
         .into_par_iter()
-        .map(|(k, p)| (k, complete(&files[k], hashes[k].as_deref(), p, formatters, cache, contexts.as_ref())))
+        .map(|(k, p)| {
+            let hash = hashes[k].as_deref();
+            (k, siblings.with(|| complete(&files[k], hash, p, formatters, cache, contexts.as_ref())))
+        })
         .collect();
     let mut formatted: Vec<Unrecorded> = Vec::new();
     for (k, res) in results {
@@ -1755,6 +1766,42 @@ mod tests {
         assert_eq!(go_clean("/.."), "/");
         assert_eq!(go_clean("a/../.."), "..");
         assert_eq!(go_clean(""), ".");
+    }
+
+    /// What `fmt` writes to one file counts for those after it, and a runner
+    /// that is used again sees what has changed since.
+    #[test]
+    fn goimports_sees_what_became_of_the_other_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        // The walk skips a directory with a dot in front, as `tmp` has.
+        let dir = tmp.path().join("p");
+        fs::create_dir(&dir).unwrap();
+        let write = |name: &str, src: &str| fs::write(dir.join(name), src).unwrap();
+        // Has the siblings read. Nothing is missing, given y.go.
+        write("0.go", "package p\n\nvar _ = Conf.X\n");
+        // Of the two that `mrand` may be, this is the first, but it is unused
+        // and is removed.
+        write("a.go", "package p\n\nimport mrand \"math/rand\"\n");
+        write("t.go", "package p\n\nvar _ = mrand.Int\n");
+        write("y.go", "package p\n\nimport \"math/rand\"\n\nvar Conf = struct{ X any }{rand.Int}\n");
+        write("z.go", "package p\n\nimport mrand \"crypto/rand\"\n\nvar _ = mrand.Int\n");
+        let run = |runner: &Runner| {
+            let mut out = Vec::new();
+            runner.run(&[dir.clone()], &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let runner = |diff| {
+            let meta = MetaFormatter::new(&["goimports".to_string()], Default::default(), Default::default(),
+                Default::default(), Default::default(), Default::default()).unwrap();
+            Runner::new(meta, RunnerOptions { diff, ..Default::default() })
+        };
+
+        let diff = runner(true);
+        assert!(run(&diff).contains("+import mrand \"math/rand\""));
+        run(&runner(false));
+        let t = fs::read_to_string(dir.join("t.go")).unwrap();
+        assert!(t.contains("import mrand \"crypto/rand\""), "{t}");
+        assert_eq!(run(&diff), "");
     }
 
     #[test]

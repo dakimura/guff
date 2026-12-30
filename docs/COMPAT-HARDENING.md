@@ -42260,3 +42260,9 @@ deprecated だが、設定に残している repo がある。旧実装は主な
 **CommentMap のキー**: guff の `CommentMap` はノードのアドレスだけをキーにしていた。値で埋め込まれた本体（`IfStmt::body` など）は外側の文と同じアドレスになりうるので、`if` と空の本体のコメントが混ざっていた。キーにノードの種別を足した。S1008・unused・gosec・ginkgolinter・revive も同じ map を使う。
 
 残り: 上の kubevirt の差。gofmt 前の `{ stmt // c` の形では、上流の edit は終わりが始まりより前になり、`--fix` は run 全体で何も書かずに 0 件と報告する。guff は同じ edit を出すが、適用せずに指摘を残し、ほかの fix は書く。
+
+### 2026-12-31（続き）— goimports: ほかのファイルを名前順に調べる
+
+速度の作業（PERF_TASKS_V9 の V9-146）で見つけた。同じディレクトリの 2 つのファイルが同じ名前の package を別々のパスから import していると、上流は名前順（バイト順。`B.go` は `a.go` より前）で先のほうを、足りない import に使う。guff はファイルシステムが返す順で調べていて、違う import を足すことがあった。指摘の行はどちらでも同じなので、run の比較では見えない。golden case `goimports-siblings` は fix tier で中身を比べる。
+
+残り 2 つ（main から）は V9-146 の「残り」に書いた。
