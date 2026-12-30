@@ -11219,6 +11219,28 @@ fn unparam_reports_in_position_order() {
     );
 }
 
+/// go/ssa puts no `Panic` behind the call a range statement makes of its
+/// iterator, so code after `for range boom {}` is alive even when `boom` always
+/// panics. A plain `boom(nil)` and a `mk()` that never returns do cut.
+///
+/// Pinned against golangci-lint 2.16.0 by
+/// `compat/golden/cases/unparam-rangefunc`.
+#[test]
+fn unparam_keeps_code_after_a_range_over_a_panicking_iterator() {
+    let pkg = support::typecheck_fixture(
+        "unparam",
+        "example.com/unparam/rangefunc",
+        "rangefunc/rangefunc.go",
+    );
+    let messages = support::run_analyzer(unparam(), &pkg);
+    let mut got: Vec<&str> = messages
+        .iter()
+        .filter_map(|m| m.strip_suffix(" - a is unused"))
+        .collect();
+    got.sort_unstable();
+    assert_eq!(got, ["f7", "f9"]);
+}
+
 /// `signRequiredBy` for declared functions and methods is read off the IR, the
 /// way upstream does: only a call argument, a phi, a result, a store, a map
 /// value, a send, an interface or a conversion of the function's value pins

@@ -1,0 +1,16 @@
+# Golden case: unparam — what follows a range over an iterator that never returns.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unparam
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

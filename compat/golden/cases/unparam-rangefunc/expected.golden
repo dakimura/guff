@@ -1,0 +1,20 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-rangefunc
+# Produced by running golangci-lint on compat/golden/cases/unparam-rangefunc/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+rangefunc/rangefunc.go:19:12:unparam::f1 - b is unused
+rangefunc/rangefunc.go:32:12:unparam::f3 - b is unused
+rangefunc/rangefunc.go:39:12:unparam::f4 - b is unused
+rangefunc/rangefunc.go:46:12:unparam::f5 - b is unused
+rangefunc/rangefunc.go:53:12:unparam::f6 - b is unused
+rangefunc/rangefunc.go:60:9:unparam::f7 - a is unused
+rangefunc/rangefunc.go:60:12:unparam::f7 - b is unused
+rangefunc/rangefunc.go:67:12:unparam::f8 - b is unused
+rangefunc/rangefunc.go:73:9:unparam::f9 - a is unused
+rangefunc/rangefunc.go:73:12:unparam::f9 - b is unused
+rangefunc/rangefunc.go:78:13:unparam::f10 - b is unused
+rangefunc/rangefunc.go:91:13:unparam::f12 - b is unused

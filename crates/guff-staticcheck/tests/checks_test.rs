@@ -3324,6 +3324,18 @@ fn sa5008_is_silent_on_tags_that_are_not_tags() {
     assert!(messages.is_empty(), "{messages:?}");
 }
 
+/// `,string` on a field whose type is a type parameter is judged by the
+/// constraint, also when nothing instantiates the type parameter. Pinned by
+/// `compat/golden/cases/staticcheck-typeparam-bounds`.
+#[test]
+fn sa5008_reads_single_type_constraints() {
+    for file in ["typeparam_uncalled.go", "typeparam_called.go"] {
+        let pkg = typecheck_rule("sa5008", file);
+        support::assert_well_typed(&pkg);
+        assert_eq!(support::run_analyzer(sa5008::analyzer(), &pkg).len(), 13, "{file}");
+    }
+}
+
 /// go-flags repeats `choice` / `optional-value` / `default` by design, so
 /// upstream exempts those three in any package that imports it. Without the
 /// exemption guff reports `duplicate struct tag "choice"` — a false positive no
@@ -3612,6 +3624,15 @@ fn sa6001_flags_map_string_key() {
     let messages = support::run_analyzer(sa6001::analyzer(), &pkg);
     assert!(!messages.is_empty(), "{messages:?}");
     assert!(messages[0].contains("string("), "{messages:?}");
+}
+
+/// A map behind a type parameter counts, one with an interface key does not.
+/// Pinned by `compat/golden/cases/staticcheck-typeparam-bounds`.
+#[test]
+fn sa6001_reads_the_core_type_of_the_map() {
+    let pkg = typecheck_rule("sa6001", "typeparam.go");
+    support::assert_well_typed(&pkg);
+    assert_eq!(support::run_analyzer(sa6001::analyzer(), &pkg).len(), 11);
 }
 
 #[test]
