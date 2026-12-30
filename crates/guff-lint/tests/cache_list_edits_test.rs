@@ -527,6 +527,8 @@ fn an_imported_package_the_build_excluded() {
                 "{lister} {args:?}: {cold:?}"
             );
             assert_eq!(t.run(&cache), (cold.clone(), true), "{lister} {args:?}");
+            let names = |dir: &str| cache.join(dir).is_dir();
+            assert_eq!((names("native_list"), names("golist")), (lister == NATIVE, lister == GO_LIST), "who answered");
             t.write("m/b/b.go", B);
             t.check("constraint removed", 2);
             t.write("m/b/b.go", &never);
@@ -534,5 +536,36 @@ fn an_imported_package_the_build_excluded() {
             t.write("m/b/c.go", B);
             t.check("another file", 2);
         }
+    }
+}
+
+/// So is that of a package with a C file and no cgo, whatever ends it.
+#[test]
+#[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
+fn a_c_file_in_a_package_without_cgo() {
+    let cgo = "package a\n\n// int x(void);\nimport \"C\"\n";
+    for lister in [NATIVE, GO_LIST] {
+        let mut t = Tree::new(lister, &["./..."], &[("m/a/a.go", ONE), ("m/a/main.c", "int x(void) { return 1; }\n")]);
+        t.env = vec![("CGO_ENABLED", "1")];
+        let cache = t.tmp.path().join("cache");
+        let error = |step: &str, hit: bool, files: &str| {
+            let (cold, _) = t.run(TempDir::new().unwrap().path());
+            let want = format!("C source files not allowed when not using cgo or SWIG: {files} (typecheck)");
+            assert!(cold.len() == 1 && cold[0].ends_with(&want), "{lister}, {step}: {cold:?}");
+            assert_eq!(t.run(&cache), (cold.clone(), hit), "{lister}, {step}");
+            assert_eq!(t.run(&cache), (cold, true), "{lister}, {step}, again");
+        };
+        error("first run", false, "main.c");
+        t.write("m/a/two.c", "int y;\n");
+        error("a second C file", false, "main.c two.c");
+        t.write("m/a/two.c", "//go:build never\n\nint y;\n");
+        error("one of them excluded", false, "main.c");
+        t.write("m/a/cgo.go", cgo);
+        t.check("a cgo file", 1);
+        t.remove("m/a/cgo.go");
+        // The files are those of two steps ago, and so is the entry.
+        error("and without it", true, "main.c");
+        t.remove("m/a/main.c");
+        t.check("no C file", 1);
     }
 }

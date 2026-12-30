@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use guff_build::func_bodies::may_have_bodyless_func;
 
 use crate::config::Config;
-use crate::package::{DriverResponse, Module, Package};
+use crate::package::{DriverResponse, Error, ErrorKind, Module, Package};
 use crate::typecheck::TypecheckEnv;
 
 fn guff_cache_dir() -> Option<PathBuf> {
@@ -163,7 +163,11 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v24: the files of `P [P.test]` that import "C" come after its test files; a
 // v23 graph has them before.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v24";
+//
+// v25: a listing with a package error that the checked files alone decide is
+// stored, with the error; a guff that reads v24 would drop it. And a v24 graph
+// has the files whose `//go:build` line below a block comment went unread.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v25";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -271,6 +275,9 @@ struct CachedPackage {
     has_cgo: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     cgo_files: Vec<PathBuf>,
+    /// Messages for which [`follows_from_files`] holds. They have no position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    errors: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -655,6 +662,14 @@ pub(crate) fn mutable_dirs(packages: &[Arc<Package>]) -> Vec<&Path> {
     dirs
 }
 
+/// Whether `msg` is a `go list` error that the names, headers and foreign
+/// sources in the package's own directory decide, which [`Local`] has: every
+/// Go file is excluded, or there is a C file and no cgo.
+pub(crate) fn follows_from_files(msg: &str) -> bool {
+    msg.contains("build constraints exclude all Go files in ")
+        || msg.contains(" source files not allowed when not using cgo or SWIG: ")
+}
+
 /// `started`: when the lister did.
 pub(crate) fn store(
     cfg: &Config,
@@ -666,10 +681,9 @@ pub(crate) fn store(
     if !cache_enabled(cfg) {
         return;
     }
-    // Neither the error nor what would make it go away is in the graph. That
-    // goes for a versioned dependency's too, which the `go list` cache does
-    // keep (`is_local`): its entry has the error in it.
-    if response.packages.iter().any(|p| !p.errors.is_empty()) {
+    // Of any other error, what would make it go away is not in the entry.
+    let keeps = |e: &Error| e.kind == ErrorKind::List && e.pos.is_empty() && follows_from_files(&e.msg);
+    if response.packages.iter().flat_map(|p| &p.errors).any(|e| !keeps(e)) {
         return;
     }
     let Some(mut local) = snapshot_local(&response.packages, &slot.walked, started) else {
@@ -1218,6 +1232,7 @@ impl CachedGraph {
                 for_test: p.for_test.clone(),
                 has_cgo: p.has_cgo,
                 cgo_files: p.cgo_files.clone(),
+                errors: p.errors.iter().map(|e| e.msg.clone()).collect(),
             })
             .collect();
         Self {
@@ -1321,6 +1336,11 @@ impl CachedPackage {
             for_test: self.for_test,
             has_cgo: self.has_cgo,
             cgo_files: self.cgo_files,
+            errors: self
+                .errors
+                .into_iter()
+                .map(|msg| Error { pos: String::new(), msg, kind: ErrorKind::List })
+                .collect(),
             ..Package::default()
         })
     }

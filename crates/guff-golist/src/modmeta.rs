@@ -36,7 +36,10 @@ use guff_build::{Context, EmbedPattern, Package as BuildPackage};
 //
 // v7 leaves out a package with C sources and no cgo: it has an error, which a
 // v6 blob does not tell.
-const MODMETA_VERSION: &str = "modmeta-v7";
+//
+// v8: a v7 blob has the files whose `//go:build` line below a block comment
+// went unread, whatever it says.
+const MODMETA_VERSION: &str = "modmeta-v8";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedPkgMeta {

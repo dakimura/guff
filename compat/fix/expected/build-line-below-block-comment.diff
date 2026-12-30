@@ -1,0 +1,67 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh build-line-below-block-comment
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/build-line-below-block-comment/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/other/bad.go
++++ b/other/bad.go
+@@ -5,7 +5,7 @@
+ var errSentinel = errors.New("x")
+ 
+ func Bad(err error) bool {
+-	return err == errSentinel
++	return errors.Is(err, errSentinel)
+ }
+ 
+ // The type-assertion check carries an `errors.As` suggested fix, in four
+@@ -22,7 +22,8 @@
+ func (e valErr) Error() string { return e.msg }
+ 
+ func AssignTwo(err error) string {
+-	target, ok := err.(*myErr)
++	target := &myErr{}
++	ok := errors.As(err, &target)
+ 	if !ok {
+ 		return ""
+ 	}
+@@ -30,19 +31,21 @@
+ }
+ 
+ func AssignBlank(err error) bool {
+-	_, ok := err.(*myErr)
++	myErr := &myErr{}
++	ok := errors.As(err, &myErr)
+ 	return ok
+ }
+ 
+ func IfInit(err error) string {
+-	if target, ok := err.(*myErr); ok {
++	if target, ok := errors.AsType[*myErr](err); ok {
+ 		return target.msg
+ 	}
+ 	return ""
+ }
+ 
+ func AssignValue(err error) string {
+-	target, ok := err.(valErr)
++	var target valErr
++	ok := errors.As(err, &target)
+ 	if !ok {
+ 		return ""
+ 	}
+@@ -50,5 +53,9 @@
+ }
+ 
+ func Standalone(err error) string {
+-	return err.(*myErr).msg
++	return func() *myErr {
++		target := &myErr{}
++		_ = errors.As(err, &target)
++		return target
++	}().msg
+ }

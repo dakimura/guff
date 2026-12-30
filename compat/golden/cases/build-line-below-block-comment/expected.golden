@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh build-line-below-block-comment
+# Produced by running golangci-lint on compat/golden/cases/build-line-below-block-comment/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+other/bad.go:8:9:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+other/bad.go:25:16:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+other/bad.go:33:11:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+other/bad.go:38:19:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+other/bad.go:45:16:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors
+other/bad.go:53:9:errorlint::type assertion on error will fail on wrapped errors. Use errors.As to check for specific errors

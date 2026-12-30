@@ -42319,3 +42319,13 @@ golangci-lint は設定のリストを、既定値の入ったリストの上に
 **意図して上流と違う点**: 2 つの section が同じ強さで import に合うと、gci はエラーを返さず、ファイルの import を全部消す（`import ()`）。`[default]` は `[default, default]` なのでこれに当たる。guff は同じ位置に報告し `fmt --diff` でも同じ差分を出すが、`fmt`・`fmt --stdin`・`run --fix` では書かずに stderr で理由を言い、指摘を残す。golden には置けないので `cli_test.rs` で測る。
 
 測定（2.16.0 と、終了コードと指摘または `--diff` の中身）: 7 キー × 値の書き方約 25〜30 通りと、gci の section 11 種 × 書き方 × `custom-order`／`no-lex-order` × `run`／`fmt --diff` の計 1,139 通りで差 0（main は 618 通りで差。gci の `run` は `SuggestedFixes` を比べていない。guff は formatter の指摘に付けない）。golden `settings-list-over-default`、fmt `gci-sections-short`・`-null`・`-empty-element`、reject 2 件。
+
+### 2026-12-31（続き 4）— ブロックコメントの下の `//go:build` を読む
+
+速度の作業（PERF_TASKS_V9 の V9-147）で tetragon を `go list` と比べて見つけた。
+
+`/* license */` の後ろに `//go:build` がある `.go` を、guff は制約なしとして取り込んでいた。別の OS 用のファイルまで型検査に入り、`V redeclared in this block` のような偽の `typecheck` が出て、その run のほかの指摘も消える。native lister だけの誤りで、`go list` に任せた run では起きない。C などのソースの制約も同じ関数で読むので、除外された C ファイルを `C source files not allowed` と報告することもあった。
+
+原因は `parseFileHeader` の移植で、コメントで終わる行とその後の空行のところで読むのをやめていた（Go は `for len(line) > 0` を抜けて次の行へ進む）。
+
+測定: コメント・空行・`//go:build`・`// +build` を無作為に並べた 4,000 通りのヘッダで、`go/build` の `MatchFile`（go1.27.5）と全部一致。golden と fix に `build-line-below-block-comment`（main は偽の `typecheck` 1 件だけを出し、本来の 6 件を落とす）。古い答えを使わないよう、一覧と module のキャッシュの版を上げた（`native-list-v25`・`modmeta-v8`）。
