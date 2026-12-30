@@ -1,17 +1,18 @@
 //! The SSA program gosec's analyzers share, and the `SrcFuncs` list they walk.
 //!
 //! gosec ships two kinds of check: rules, which see the AST and type info, and
-//! analyzers, which see `buildssa`'s SSA. guff's G602 and G115 are the two
-//! analyzers, and both need the same thing — one SSA package for the package
-//! under lint, plus the source-level function list.
+//! analyzers, which see `buildssa`'s SSA. The analyzers all need the same
+//! thing — one SSA package for the package under lint, plus the source-level
+//! function list.
 //!
 //! The package is built **privately**, not through the shared `buildir` pass:
 //! `buildir` interns one IR per package keyed by its mode flags, so asking it
 //! for methods-from-source or build-despite-errors would flip those flags for
-//! staticcheck too and move SA5011's findings. That was the reason G602 built
-//! its own, and the reason this build is shared between the two analyzers
-//! rather than done once per analyzer: enabling gosec must cost one SSA build,
-//! not one per SSA rule.
+//! staticcheck too and move SA5011's findings. It is shared between the
+//! analyzers rather than done once per analyzer: enabling gosec must cost one
+//! SSA build, not one per SSA rule.
+//!
+//! The mode is `buildssa`'s, `ssa.BuilderMode(0)`: no `DebugRef`s.
 
 use std::collections::HashSet;
 
@@ -60,10 +61,10 @@ pub(crate) fn check_ssa_analyzers(
         return;
     }
     let Ok(mut built) = build_package_for_analysis(
-        artifacts.snapshot(),
+        artifacts.snapshot_for_ssa(),
         files,
         pass.fset().clone(),
-        BuilderMode::GLOBAL_DEBUG,
+        BuilderMode::default(),
         Default::default(),
         &guff_analysis::code::module_go_version(pass),
     ) else {
@@ -83,14 +84,20 @@ pub(crate) fn check_ssa_analyzers(
     if want_g115 {
         crate::gosec_g115::collect_g115(prog, &src_funcs, pending);
     }
+    // `collectAnalyzerFunctions`, which G119, G122 and G123 each start with.
+    let funcs = if want_g119 || want_g122 || want_g123 {
+        crate::gosec_g123::collect_analyzer_functions(prog, &src_funcs)
+    } else {
+        Vec::new()
+    };
     if want_g119 {
-        crate::gosec_g119::collect_g119(prog, &src_funcs, pending);
+        crate::gosec_g119::collect_g119(prog, &funcs, pending);
     }
     if want_g122 {
-        crate::gosec_g122::collect_g122(prog, &src_funcs, pending);
+        crate::gosec_g122::collect_g122(prog, &funcs, pending);
     }
     if want_g123 {
-        crate::gosec_g123::collect_g123(prog, &src_funcs, pending);
+        crate::gosec_g123::collect_g123(prog, &funcs, pending);
     }
     if want_g407 {
         crate::gosec_g407::collect_g407(prog, &src_funcs, pending);

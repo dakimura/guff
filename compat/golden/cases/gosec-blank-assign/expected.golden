@@ -1,0 +1,37 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-blank-assign
+# Produced by running golangci-lint on compat/golden/cases/gosec-blank-assign/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+g115.go:30:14:gosec:high:G115: integer overflow conversion uint32 -> uint8
+g115.go:64:14:gosec:high:G115: integer overflow conversion uint32 -> uint8
+g115.go:75:14:gosec:high:G115: integer overflow conversion uint32 -> uint8
+g115.go:89:14:gosec:high:G115: integer overflow conversion uint32 -> uint8
+g115.go:102:14:gosec:high:G115: integer overflow conversion uint32 -> uint8
+g118.go:13:13:gosec:medium:G107: Potential HTTP request made with variable url
+g118.go:13:21:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+g118.go:23:13:gosec:medium:G107: Potential HTTP request made with variable url
+g118.go:23:21:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+g118.go:28:2:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+g118.go:32:10:gosec:medium:G107: Potential HTTP request made with variable url
+g118.go:40:10:gosec:medium:G107: Potential HTTP request made with variable url
+g118.go:40:18:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+g118.go:45:33:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+g118.go:48:10:gosec:medium:G107: Potential HTTP request made with variable url
+g118.go:54:2:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+g118.go:65:13:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+g118.go:67:13:gosec:medium:G107: Potential HTTP request made with variable url
+slices_taint.go:18:10:gosec:low:G602: slice index out of range
+slices_taint.go:27:10:gosec:low:G602: slice index out of range
+slices_taint.go:36:9:gosec:low:G602: slice index out of range
+slices_taint.go:47:10:gosec:low:G602: slice index out of range
+slices_taint.go:59:10:gosec:low:G602: slice index out of range
+slices_taint.go:67:10:gosec:low:G602: slice index out of range
+slices_taint.go:91:19:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing a parameter to a function and by passing a zeroed buffer from make
+slices_taint.go:102:12:gosec:medium:G304: Potential file inclusion via variable
+slices_taint.go:102:19:gosec:high:G703: Path traversal via taint analysis: os.Open
+slices_taint.go:107:16:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write
+slices_taint.go:114:7:gosec:high:G119: Sensitive headers should not be re-added in redirect policy callbacks

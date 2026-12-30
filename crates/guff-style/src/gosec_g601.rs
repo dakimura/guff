@@ -43,7 +43,9 @@ use regex::Regex;
 
 use guff::ast::{Expr, File, Ident, UnaryExpr};
 use guff::token::Token;
-use guff::walk::{preorder, NodeRef};
+use guff::node_mask;
+use guff::walk::NodeRef;
+use guff_analysis::passes::inspect::InspectResult;
 use guff_analysis::Pass;
 use guff_types::arena::{ObjectData, ObjectId, TypeData};
 
@@ -54,6 +56,7 @@ const MESSAGE: &str = "G601: Implicit memory aliasing in for loop.";
 /// Report G601 into `pending` (`(pos, end, message)` like every gosec rule).
 pub(crate) fn check_g601(
     pass: &Pass<'_>,
+    inspect: &InspectResult,
     enabled: &HashSet<&'static str>,
     opts: &GosecOptions,
     pending: &mut Vec<(u32, u32, String)>,
@@ -67,7 +70,7 @@ pub(crate) fn check_g601(
 
     let mut state = State::default();
     for file in pass.files() {
-        state.walk(pass, file, pending);
+        state.walk(pass, inspect, file, pending);
     }
 }
 
@@ -107,8 +110,15 @@ struct State {
 }
 
 impl State {
-    fn walk(&mut self, pass: &Pass<'_>, file: &File, pending: &mut Vec<(u32, u32, String)>) {
-        preorder(NodeRef::File(file), |n| {
+    fn walk(
+        &mut self,
+        pass: &Pass<'_>,
+        inspect: &InspectResult,
+        file: &File,
+        pending: &mut Vec<(u32, u32, String)>,
+    ) {
+        let mask = node_mask!(RangeStmt, UnaryExpr, ReturnStmt);
+        inspect.preorder_typed(mask, std::slice::from_ref(file), |n| {
             match n {
                 NodeRef::RangeStmt(rs) => {
                     if let Some(Expr::Ident(value)) = &rs.value {
@@ -133,7 +143,6 @@ impl State {
                 }
                 _ => {}
             }
-            true
         });
     }
 

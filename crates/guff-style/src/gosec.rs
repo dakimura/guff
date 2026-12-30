@@ -64,6 +64,7 @@
 //! `compat/golden/cases/gosec` — including the **severity** golangci attaches
 //! to gosec findings and to no other linter's.
 
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -73,11 +74,12 @@ use guff::ast::{
     Spec,
     ValueSpec,
 };
+use guff::node_mask;
 use guff::token::Token;
 use guff::commentmap::{node_end, node_pos};
 use guff::walk::{preorder, NodeRef};
 use guff_analysis::code;
-use guff_analysis::passes::inspect;
+use guff_analysis::passes::inspect::{self, InspectResult};
 use guff_analysis::{AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn};
 use guff_types::arena::{ObjectData, ObjectId, TypeData};
 use guff_types::typestring::type_string;
@@ -700,14 +702,14 @@ fn cut_vendor(path: &str) -> &str {
     }
 }
 
-fn imported_pkg_path(pass: &Pass<'_>, pkg_ident: &Ident) -> Option<String> {
+fn imported_pkg_path<'p>(pass: &'p Pass<'_>, pkg_ident: &Ident) -> Option<&'p str> {
     let info = pass.types_info()?;
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
     let &obj = info.uses.get(&pkg_ident.id)?;
     match artifacts.objects.get(obj) {
         ObjectData::PkgName(pn) => {
             let path = artifacts.packages.get(pn.imported()).path();
-            Some(cut_vendor(path).to_string())
+            Some(cut_vendor(path))
         }
         _ => None,
     }
@@ -838,6 +840,11 @@ fn g202_query_arg<'a>(pass: &Pass<'_>, file: &File, call: &'a CallExpr) -> Optio
     let Expr::SelectorExpr(sel) = &*call.fun else {
         return None;
     };
+    // Spelling the receiver's type is the expensive half, and few calls have
+    // one of these names.
+    if !SQL_CALL_IDENTS.iter().any(|(_, m, _)| *m == sel.sel.name) {
+        return None;
+    }
     let recv = g202_recv_type(pass, file, &sel.x)?;
     let idx = SQL_CALL_IDENTS
         .iter()
@@ -1356,7 +1363,10 @@ fn check_g202_call(pass: &Pass<'_>, file: &File, call: &CallExpr, pending: &mut 
 /// including the two in its own `plugin/pkg/rand` wrapper. `is_pkg_sel_call`
 /// had already been bolted onto G107 and G114 for one observed false positive
 /// each; this is the same rule, applied where upstream applies it.
-fn resolve_pkg_qualified_call(pass: &Pass<'_>, call: &CallExpr) -> Option<(String, String)> {
+fn resolve_pkg_qualified_call<'a>(
+    pass: &'a Pass<'_>,
+    call: &'a CallExpr,
+) -> Option<(&'a str, &'a str)> {
     let Expr::SelectorExpr(sel) = &*call.fun else {
         return None;
     };
@@ -1364,7 +1374,7 @@ fn resolve_pkg_qualified_call(pass: &Pass<'_>, call: &CallExpr) -> Option<(Strin
         return None;
     };
     let path = imported_pkg_path(pass, pkg_ident)?;
-    Some((path, sel.sel.name.clone()))
+    Some((path, sel.sel.name.as_str()))
 }
 
 fn bind_all_pattern() -> &'static Regex {
@@ -1656,6 +1666,7 @@ fn check_g101_composite(rt: &G101Rt, lit: &CompositeLit, pending: &mut Vec<(u32,
 
 fn check_g101(
     pass: &Pass<'_>,
+    inspect: &InspectResult,
     enabled: &HashSet<&'static str>,
     opts: &GosecOptions,
     pending: &mut Vec<(u32, u32, String)>,
@@ -1664,18 +1675,14 @@ fn check_g101(
         return;
     }
     let rt = G101Rt::new(&opts.g101);
-    for file in pass.files() {
-        preorder(NodeRef::File(file), |n| {
-            match n {
-                NodeRef::AssignStmt(a) => check_g101_assign(&rt, a, pending),
-                NodeRef::ValueSpec(v) => check_g101_value_spec(&rt, v, pending),
-                NodeRef::BinaryExpr(b) => check_g101_equality(&rt, b, pending),
-                NodeRef::CompositeLit(c) => check_g101_composite(&rt, c, pending),
-                _ => {}
-            }
-            true
-        });
-    }
+    let mask = node_mask!(AssignStmt, ValueSpec, BinaryExpr, CompositeLit);
+    inspect.preorder_typed(mask, pass.files(), |n| match n {
+        NodeRef::AssignStmt(a) => check_g101_assign(&rt, a, pending),
+        NodeRef::ValueSpec(v) => check_g101_value_spec(&rt, v, pending),
+        NodeRef::BinaryExpr(b) => check_g101_equality(&rt, b, pending),
+        NodeRef::CompositeLit(c) => check_g101_composite(&rt, c, pending),
+        _ => {}
+    });
 }
 
 /// `gosec.GetString`: the value of a string literal, and of nothing else.
@@ -1797,6 +1804,36 @@ fn type_name_of(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
     let info = pass.types_info()?;
     let artifacts = pass.pkg().type_artifacts.as_ref()?;
     let tav = info.types.get(&expr.id())?;
+    Some(type_string(
+        &artifacts.types,
+        &artifacts.objects,
+        &artifacts.packages,
+        tav.typ,
+        None,
+    ))
+}
+
+/// [`type_name_of`] for a caller that compares the answer with `pkg.name` or
+/// `*pkg.name`: a type that cannot be spelled that way reads as the empty
+/// string, without being spelled out.
+fn type_name_if(pass: &Pass<'_>, node_id: u32, name: &str) -> Option<String> {
+    let info = pass.types_info()?;
+    let artifacts = pass.pkg().type_artifacts.as_ref()?;
+    let tav = info.types.get(&node_id)?;
+    let pointee = match artifacts.types.get(tav.typ) {
+        TypeData::Pointer(p) => p.elem(),
+        _ => tav.typ,
+    };
+    let possible = match artifacts.types.get(pointee) {
+        TypeData::Named(_) => {
+            guff_types::named::named_obj(&artifacts.types, pointee).name(&artifacts.objects) == name
+        }
+        TypeData::Alias(_) => true,
+        _ => false,
+    };
+    if !possible {
+        return Some(String::new());
+    }
     Some(type_string(
         &artifacts.types,
         &artifacts.objects,
@@ -2369,7 +2406,7 @@ fn check_g402_composite(
     let Some(ty) = lit.ty.as_ref() else {
         return;
     };
-    let is_tls_config = match type_name_of(ctx.pass, ty) {
+    let is_tls_config = match type_name_if(ctx.pass, ty.id(), "Config") {
         Some(name) => is_tls_config_type_name(&name),
         // AST fallback: `tls.Config{…}` when types info is incomplete.
         None => match ty.as_ref() {
@@ -2377,7 +2414,7 @@ fn check_g402_composite(
                 sel.sel.name == "Config"
                     && matches!(
                         sel.x.as_ref(),
-                        Expr::Ident(id) if imported_pkg_path(ctx.pass, id).as_deref() == Some("crypto/tls")
+                        Expr::Ident(id) if imported_pkg_path(ctx.pass, id) == Some("crypto/tls")
                     )
             }
             _ => false,
@@ -2422,7 +2459,7 @@ fn check_g402_assign(
     let Expr::SelectorExpr(sel) = &assign.lhs[0] else {
         return;
     };
-    let Some(name) = type_name_of(ctx.pass, &sel.x) else {
+    let Some(name) = type_name_if(ctx.pass, sel.x.id(), "Config") else {
         return;
     };
     if !is_tls_config_assign_type_name(&name) {
@@ -2596,12 +2633,12 @@ fn is_safe_samesite(pass: &Pass<'_>, expr: &Expr) -> bool {
     }
     matches!(
         sel.x.as_ref(),
-        Expr::Ident(id) if imported_pkg_path(pass, id).as_deref() == Some("net/http")
+        Expr::Ident(id) if imported_pkg_path(pass, id) == Some("net/http")
     )
 }
 
 fn is_http_cookie_type_expr(pass: &Pass<'_>, ty: &Expr) -> bool {
-    if let Some(name) = type_name_of(pass, ty) {
+    if let Some(name) = type_name_if(pass, ty.id(), "Cookie") {
         return is_http_cookie_type_name(&name);
     }
     match ty {
@@ -2609,7 +2646,7 @@ fn is_http_cookie_type_expr(pass: &Pass<'_>, ty: &Expr) -> bool {
             sel.sel.name == "Cookie"
                 && matches!(
                     sel.x.as_ref(),
-                    Expr::Ident(id) if imported_pkg_path(pass, id).as_deref() == Some("net/http")
+                    Expr::Ident(id) if imported_pkg_path(pass, id) == Some("net/http")
                 )
         }
         Expr::StarExpr(star) => is_http_cookie_type_expr(pass, &star.x),
@@ -2671,25 +2708,6 @@ fn cookie_security_from_composite(pass: &Pass<'_>, lit: &CompositeLit) -> Cookie
     sec
 }
 
-/// The type the checker recorded for a composite literal node.
-///
-/// Unlike [`type_name_of`] this takes the literal itself, so it also answers
-/// for one that **elides** its type — `{…}` as an element of an array / slice
-/// / map literal, where `lit.ty` is `None` and the only record of the type is
-/// the checker's.
-fn composite_lit_type_name(pass: &Pass<'_>, lit: &CompositeLit) -> Option<String> {
-    let info = pass.types_info()?;
-    let artifacts = pass.pkg().type_artifacts.as_ref()?;
-    let tav = info.types.get(&lit.id)?;
-    Some(type_string(
-        &artifacts.types,
-        &artifacts.objects,
-        &artifacts.packages,
-        tav.typ,
-        None,
-    ))
-}
-
 /// Whether upstream's SSA G124 has an allocation to name for this literal.
 ///
 /// gosec keys a cookie by the SSA value its field stores are rooted at and
@@ -2713,8 +2731,10 @@ fn composite_lit_type_name(pass: &Pass<'_>, lit: &CompositeLit) -> Option<String
 fn g124_lit_allocates_cookie(pass: &Pass<'_>, lit: &CompositeLit) -> bool {
     match lit.ty.as_deref() {
         Some(ty) => is_http_cookie_type_expr(pass, ty),
+        // An elided type (`{…}` as an element) is recorded for the literal
+        // itself only.
         None => matches!(
-            composite_lit_type_name(pass, lit).as_deref(),
+            type_name_if(pass, lit.id, "Cookie").as_deref(),
             Some("*net/http.Cookie" | "net/http.Cookie")
         ),
     }
@@ -2928,6 +2948,7 @@ fn g124_is_addr_of_lit(expr: &Expr, lit_pos: u32) -> bool {
 /// the whole package.
 fn check_g124_store_roots(
     pass: &Pass<'_>,
+    inspect: &InspectResult,
     enabled: &HashSet<&'static str>,
     pending: &mut Vec<(u32, u32, String)>,
 ) {
@@ -2936,40 +2957,38 @@ fn check_g124_store_roots(
     }
     // Insertion order keeps the output deterministic.
     let mut states: Vec<(G124Key, u32, u32, CookieSecurity)> = Vec::new();
-    for file in pass.files() {
-        preorder(NodeRef::File(file), |n| {
-            g124_for_each_field_store(n, |sel, rhs| {
-                let root = match type_name_of(pass, &sel.x).as_deref() {
-                    Some("*net/http.Cookie") | Some("net/http.Cookie") => {
-                        let Some(func) = g124_innermost_func(pass, sel.sel.name_pos.0 as u32) else {
-                            return;
-                        };
-                        let ptr = type_name_of(pass, &sel.x).as_deref() == Some("*net/http.Cookie");
-                        if ptr {
-                            g124_ptr_root(pass, &func, &sel.x, sel.sel.name_pos.0 as u32, 0)
-                        } else {
-                            g124_addr_root(pass, &func, &sel.x, sel.sel.name_pos.0 as u32)
-                        }
+    let mask = node_mask!(AssignStmt, IncDecStmt, RangeStmt);
+    inspect.preorder_typed(mask, pass.files(), |n| {
+        g124_for_each_field_store(n, |sel, rhs| {
+            let root = match type_name_if(pass, sel.x.id(), "Cookie").as_deref() {
+                Some("*net/http.Cookie") | Some("net/http.Cookie") => {
+                    let Some(func) = g124_innermost_func(pass, sel.sel.name_pos.0 as u32) else {
+                        return;
+                    };
+                    let ptr = type_name_of(pass, &sel.x).as_deref() == Some("*net/http.Cookie");
+                    if ptr {
+                        g124_ptr_root(pass, &func, &sel.x, sel.sel.name_pos.0 as u32, 0)
+                    } else {
+                        g124_addr_root(pass, &func, &sel.x, sel.sel.name_pos.0 as u32)
                     }
-                    _ => return,
-                };
-                let Some(G124Root::Value { key, start, end }) = root else {
-                    return;
-                };
-                let i = match states.iter().position(|s| s.0 == key) {
-                    Some(i) => i,
-                    None => {
-                        states.push((key, start, end, CookieSecurity::default()));
-                        states.len() - 1
-                    }
-                };
-                if let Some(rhs) = rhs {
-                    states[i].3.record_field(pass, &sel.sel.name, rhs);
                 }
-            });
-            true
+                _ => return,
+            };
+            let Some(G124Root::Value { key, start, end }) = root else {
+                return;
+            };
+            let i = match states.iter().position(|s| s.0 == key) {
+                Some(i) => i,
+                None => {
+                    states.push((key, start, end, CookieSecurity::default()));
+                    states.len() - 1
+                }
+            };
+            if let Some(rhs) = rhs {
+                states[i].3.record_field(pass, &sel.sel.name, rhs);
+            }
         });
-    }
+    });
     let mut seen = HashSet::new();
     for (_, start, end, sec) in states {
         if !sec.is_secure() && seen.insert(start) {
@@ -4017,14 +4036,14 @@ fn check_g112_composite(
     let Some(ty) = lit.ty.as_ref() else {
         return;
     };
-    let is_server = match type_name_of(pass, ty) {
+    let is_server = match type_name_if(pass, ty.id(), "Server") {
         Some(name) => is_http_server_type_name(&name),
         None => match ty.as_ref() {
             Expr::SelectorExpr(sel) => {
                 sel.sel.name == "Server"
                     && matches!(
                         sel.x.as_ref(),
-                        Expr::Ident(id) if imported_pkg_path(pass, id).as_deref() == Some("net/http")
+                        Expr::Ident(id) if imported_pkg_path(pass, id) == Some("net/http")
                     )
             }
             _ => false,
@@ -4164,7 +4183,12 @@ fn check_g109_call(
     }
 }
 
-fn check_g109(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Vec<(u32, u32, String)>) {
+fn check_g109(
+    pass: &Pass<'_>,
+    inspect: &InspectResult,
+    enabled: &HashSet<&'static str>,
+    pending: &mut Vec<(u32, u32, String)>,
+) {
     if !enabled.contains("G109") {
         return;
     }
@@ -4172,22 +4196,19 @@ fn check_g109(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Ve
     // First pass: collect Atoi results; second: flag conversions.
     // Upstream walks in source order with stateful PassedValues; a two-pass
     // scan is equivalent for the common same-function pattern.
-    for file in pass.files() {
-        preorder(NodeRef::File(file), |n| {
-            if let NodeRef::AssignStmt(a) = n {
-                check_g109_assign(pass, a, &mut atoi_vars);
-            }
-            true
-        });
+    inspect.preorder_typed(node_mask!(AssignStmt), pass.files(), |n| {
+        if let NodeRef::AssignStmt(a) = n {
+            check_g109_assign(pass, a, &mut atoi_vars);
+        }
+    });
+    if atoi_vars.is_empty() {
+        return;
     }
-    for file in pass.files() {
-        preorder(NodeRef::File(file), |n| {
-            if let NodeRef::CallExpr(c) = n {
-                check_g109_call(pass, c, &atoi_vars, pending);
-            }
-            true
-        });
-    }
+    inspect.preorder_typed(node_mask!(CallExpr), pass.files(), |n| {
+        if let NodeRef::CallExpr(c) = n {
+            check_g109_call(pass, c, &atoi_vars, pending);
+        }
+    });
 }
 
 /// The node the parser would hang off an identifier's `Obj.Decl`, for the two
@@ -4207,8 +4228,17 @@ enum DeclNode<'a> {
 /// reporting where gosec is silent — so the lookup is deliberately file-local:
 /// a definition this file does not contain is a miss, and a miss means
 /// "no Obj".
+///
+/// The maps are filled on first use: most files hold no call that asks.
 struct FileDecls<'a> {
     file: &'a guff::ast::File,
+    inspect: &'a InspectResult,
+    info: Option<&'a guff_types::Info>,
+    maps: OnceCell<DeclMaps<'a>>,
+}
+
+#[derive(Default)]
+struct DeclMaps<'a> {
     /// Defining-ident position → its declaration, when `TryResolve` handles it.
     decls: HashMap<u32, DeclNode<'a>>,
     /// Every object defined in this file. A hit here without an entry in
@@ -4222,50 +4252,51 @@ struct FileDecls<'a> {
 }
 
 impl<'a> FileDecls<'a> {
-    fn build(pass: &Pass<'_>, file: &'a guff::ast::File) -> Self {
-        let mut out = FileDecls {
-            file,
-            decls: HashMap::new(),
-            defined_here: HashSet::new(),
-            bodies: Vec::new(),
-        };
-        let Some(info) = pass.types_info() else {
+    fn new(pass: &'a Pass<'_>, inspect: &'a InspectResult, file: &'a guff::ast::File) -> Self {
+        Self { file, inspect, info: pass.types_info(), maps: OnceCell::new() }
+    }
+
+    fn maps(&self) -> &DeclMaps<'a> {
+        self.maps.get_or_init(|| self.build())
+    }
+
+    fn build(&self) -> DeclMaps<'a> {
+        let mut out = DeclMaps::default();
+        let Some(info) = self.info else {
             return out;
         };
-        preorder(NodeRef::File(file), |n| {
-            match n {
-                NodeRef::Ident(id) => {
-                    if info.defs.contains_key(&id.id) {
-                        out.defined_here.insert(id.pos().0 as u32);
-                    }
+        let mask = node_mask!(Ident, AssignStmt, ValueSpec, FuncDecl, FuncLit);
+        self.inspect.preorder_typed(mask, std::slice::from_ref(self.file), |n| match n {
+            NodeRef::Ident(id) => {
+                if info.defs.contains_key(&id.id) {
+                    out.defined_here.insert(id.pos().0 as u32);
                 }
-                NodeRef::AssignStmt(a) => {
-                    if a.tok == Some(Token::DEFINE) {
-                        for lhs in &a.lhs {
-                            if let Expr::Ident(id) = lhs {
-                                out.decls.insert(id.pos().0 as u32, DeclNode::Assign(a));
-                            }
+            }
+            NodeRef::AssignStmt(a) => {
+                if a.tok == Some(Token::DEFINE) {
+                    for lhs in &a.lhs {
+                        if let Expr::Ident(id) = lhs {
+                            out.decls.insert(id.pos().0 as u32, DeclNode::Assign(a));
                         }
                     }
                 }
-                NodeRef::ValueSpec(vs) => {
-                    for id in &vs.names {
-                        out.decls.insert(id.pos().0 as u32, DeclNode::Value(vs));
-                    }
-                }
-                NodeRef::FuncDecl(fd) => {
-                    if let Some(body) = fd.body.as_ref() {
-                        out.bodies
-                            .push((body.lbrace.0 as u32, body.rbrace.0 as u32 + 1));
-                    }
-                }
-                NodeRef::FuncLit(fl) => {
-                    out.bodies
-                        .push((fl.body.lbrace.0 as u32, fl.body.rbrace.0 as u32 + 1));
-                }
-                _ => {}
             }
-            true
+            NodeRef::ValueSpec(vs) => {
+                for id in &vs.names {
+                    out.decls.insert(id.pos().0 as u32, DeclNode::Value(vs));
+                }
+            }
+            NodeRef::FuncDecl(fd) => {
+                if let Some(body) = fd.body.as_ref() {
+                    out.bodies
+                        .push((body.lbrace.0 as u32, body.rbrace.0 as u32 + 1));
+                }
+            }
+            NodeRef::FuncLit(fl) => {
+                out.bodies
+                    .push((fl.body.lbrace.0 as u32, fl.body.rbrace.0 as u32 + 1));
+            }
+            _ => {}
         });
         out
     }
@@ -4273,7 +4304,8 @@ impl<'a> FileDecls<'a> {
     /// `getEnclosingBodyStart`: the `{` of the innermost function body around
     /// `pos`, or `None` when there is none.
     fn enclosing_body_start(&self, pos: u32) -> Option<u32> {
-        self.bodies
+        self.maps()
+            .bodies
             .iter()
             .filter(|(lo, hi)| *lo <= pos && pos < *hi)
             .next_back()
@@ -4450,10 +4482,10 @@ fn resolve_ident(pass: &Pass<'_>, decls: &FileDecls<'_>, id: &Ident, depth: u32)
         return true; // Obj.Kind != ast.Var
     }
     let decl_pos = obj.pos(&artifacts.objects);
-    if !decls.defined_here.contains(&decl_pos) {
+    if !decls.maps().defined_here.contains(&decl_pos) {
         return true; // declared in another file of the package: no Obj
     }
-    match decls.decls.get(&decl_pos) {
+    match decls.maps().decls.get(&decl_pos) {
         Some(DeclNode::Assign(a)) => {
             !a.rhs.is_empty() && a.rhs.iter().all(|e| try_resolve(pass, decls, e, depth + 1))
         }
@@ -4761,6 +4793,13 @@ impl G304Join {
 /// — are all `ContainsPkgCallExpr` upstream, so the receiver has to be the
 /// package identifier itself. See [`resolve_pkg_qualified_call`].
 fn g304_call_is(pass: &Pass<'_>, call: &CallExpr, list: &[(&str, &str)]) -> bool {
+    // By name first: most calls match none, and the package takes two lookups.
+    let Expr::SelectorExpr(sel) = call.fun.as_ref() else {
+        return false;
+    };
+    if !list.iter().any(|(_, n)| *n == sel.sel.name) {
+        return false;
+    }
     match resolve_pkg_qualified_call(pass, call) {
         Some((pkg, name)) => list.iter().any(|(p, n)| *p == pkg && *n == name),
         None => false,
@@ -4871,17 +4910,21 @@ fn g304_tracked_assign<'a>(
 /// The resolution is the parser's, not the type checker's: upstream reads
 /// `ident.Obj.Decl`, which is set only for an identifier declared in the same
 /// file. [`FileDecls`] answers the same question the same way.
-fn check_g102(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Vec<(u32, u32, String)>) {
+fn check_g102(
+    pass: &Pass<'_>,
+    inspect: &InspectResult,
+    decls: &[FileDecls<'_>],
+    enabled: &HashSet<&'static str>,
+    pending: &mut Vec<(u32, u32, String)>,
+) {
     if !enabled.contains("G102") {
         return;
     }
-    for file in pass.files() {
-        let decls = FileDecls::build(pass, file);
-        preorder(NodeRef::File(file), |n| {
+    for decls in decls {
+        inspect.preorder_typed(node_mask!(CallExpr), std::slice::from_ref(decls.file), |n| {
             if let NodeRef::CallExpr(call) = n {
-                check_g102_call(pass, &decls, call, pending);
+                check_g102_call(pass, decls, call, pending);
             }
-            true
         });
     }
 }
@@ -4952,7 +4995,7 @@ fn g102_ident_string_values(
         return out;
     };
     let decl_pos = obj.pos(&artifacts.objects);
-    match decls.decls.get(&decl_pos) {
+    match decls.maps().decls.get(&decl_pos) {
         Some(DeclNode::Value(spec)) => {
             for v in &spec.values {
                 if let Some(s) = string_lit_from_expr(v) {
@@ -4974,30 +5017,35 @@ fn g102_ident_string_values(
     out
 }
 
-fn check_g304(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Vec<(u32, u32, String)>) {
+fn check_g304(
+    pass: &Pass<'_>,
+    inspect: &InspectResult,
+    decls: &[FileDecls<'_>],
+    enabled: &HashSet<&'static str>,
+    pending: &mut Vec<(u32, u32, String)>,
+) {
     if !enabled.contains("G304") {
         return;
     }
     let mut cleaned: HashSet<guff_types::ObjectId> = HashSet::new();
     let mut joined: HashMap<guff_types::ObjectId, G304Join> = HashMap::new();
-    for file in pass.files() {
-        let decls = FileDecls::build(pass, file);
-        preorder(NodeRef::File(file), |n| {
+    for decls in decls {
+        let mask = node_mask!(AssignStmt, CallExpr);
+        inspect.preorder_typed(mask, std::slice::from_ref(decls.file), |n| {
             match n {
                 NodeRef::AssignStmt(assign) => {
                     if let Some((obj, _)) = g304_tracked_assign(pass, assign, G304_CLEAN_CALLS) {
                         cleaned.insert(obj);
                     }
                     if let Some((obj, call)) = g304_tracked_assign(pass, assign, G304_JOIN_CALLS) {
-                        joined.insert(obj, g304_summarize_join(pass, &decls, call));
+                        joined.insert(obj, g304_summarize_join(pass, decls, call));
                     }
                 }
                 NodeRef::CallExpr(call) => {
-                    check_g304_call(pass, &decls, call, &cleaned, &joined, pending);
+                    check_g304_call(pass, decls, call, &cleaned, &joined, pending);
                 }
                 _ => {}
             }
-            true
         });
     }
 }
@@ -5072,17 +5120,21 @@ fn check_g304_call(
     }
 }
 
-fn check_g204(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Vec<(u32, u32, String)>) {
+fn check_g204(
+    pass: &Pass<'_>,
+    inspect: &InspectResult,
+    decls: &[FileDecls<'_>],
+    enabled: &HashSet<&'static str>,
+    pending: &mut Vec<(u32, u32, String)>,
+) {
     if !enabled.contains("G204") {
         return;
     }
-    for file in pass.files() {
-        let decls = FileDecls::build(pass, file);
-        preorder(NodeRef::File(file), |n| {
+    for decls in decls {
+        inspect.preorder_typed(node_mask!(CallExpr), std::slice::from_ref(decls.file), |n| {
             if let NodeRef::CallExpr(call) = n {
-                check_g204_call(pass, &decls, call, pending);
+                check_g204_call(pass, decls, call, pending);
             }
-            true
         });
     }
 }
@@ -5180,59 +5232,62 @@ fn is_g110_reader_call(pass: &Pass<'_>, call: &CallExpr) -> bool {
     })
 }
 
-fn check_g110(pass: &Pass<'_>, enabled: &HashSet<&'static str>, pending: &mut Vec<(u32, u32, String)>) {
+fn check_g110(
+    pass: &Pass<'_>,
+    inspect: &InspectResult,
+    enabled: &HashSet<&'static str>,
+    pending: &mut Vec<(u32, u32, String)>,
+) {
     if !enabled.contains("G110") {
         return;
     }
 
     let mut reader_vars: HashSet<ObjectId> = HashSet::new();
-    for file in pass.files() {
-        preorder(NodeRef::File(file), |n| {
-            match n {
-                NodeRef::AssignStmt(assign) => {
-                    for (index, rhs) in assign.rhs.iter().enumerate() {
-                        let Expr::CallExpr(call) = rhs else {
-                            continue;
-                        };
-                        if !is_g110_reader_call(pass, call) {
-                            continue;
-                        }
-                        let Some(Expr::Ident(id)) = assign.lhs.get(index) else {
-                            continue;
-                        };
-                        if id.name != "_" {
-                            if let Some(obj) = object_of(pass, id) {
-                                reader_vars.insert(obj);
-                            }
+    let mask = node_mask!(AssignStmt, CallExpr);
+    inspect.preorder_typed(mask, pass.files(), |n| {
+        match n {
+            NodeRef::AssignStmt(assign) => {
+                for (index, rhs) in assign.rhs.iter().enumerate() {
+                    let Expr::CallExpr(call) = rhs else {
+                        continue;
+                    };
+                    if !is_g110_reader_call(pass, call) {
+                        continue;
+                    }
+                    let Some(Expr::Ident(id)) = assign.lhs.get(index) else {
+                        continue;
+                    };
+                    if id.name != "_" {
+                        if let Some(obj) = object_of(pass, id) {
+                            reader_vars.insert(obj);
                         }
                     }
                 }
-                NodeRef::CallExpr(call) => {
-                    let is_copy =
-                        resolve_pkg_qualified_call(pass, call).is_some_and(|(pkg, name)| {
-                            G110_COPY_CALLS
-                                .iter()
-                                .any(|(p, n)| *p == pkg && *n == name)
-                        });
-                    if is_copy {
-                        if let Some(Expr::Ident(src)) = call.args.get(1) {
-                            if object_of(pass, src)
-                                .is_some_and(|obj| reader_vars.contains(&obj))
-                            {
-                                pending.push((
-                                    call.pos().0 as u32,
-                                    call.end().0 as u32,
-                                    format!("G110: {G110_WHAT}"),
-                                ));
-                            }
-                        }
-                    }
-                }
-                _ => {}
             }
-            true
-        });
-    }
+            NodeRef::CallExpr(call) => {
+                let is_copy =
+                    resolve_pkg_qualified_call(pass, call).is_some_and(|(pkg, name)| {
+                        G110_COPY_CALLS
+                            .iter()
+                            .any(|(p, n)| *p == pkg && *n == name)
+                    });
+                if is_copy {
+                    if let Some(Expr::Ident(src)) = call.args.get(1) {
+                        if object_of(pass, src)
+                            .is_some_and(|obj| reader_vars.contains(&obj))
+                        {
+                            pending.push((
+                                call.pos().0 as u32,
+                                call.end().0 as u32,
+                                format!("G110: {G110_WHAT}"),
+                            ));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
 }
 
 fn result_type_errors(pass: &Pass<'_>, typ: guff_types::TypeId) -> Vec<bool> {
@@ -5561,9 +5616,10 @@ fn check_imports(
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
-    let _ = pass
-        .result_of::<inspect::InspectResult>(inspect::analyzer())
-        .ok_or_else(|| "gosec requires inspect analyzer".to_string())?;
+    let inspect = pass
+        .result_of::<InspectResult>(inspect::analyzer())
+        .ok_or_else(|| "gosec requires inspect analyzer".to_string())?
+        .clone();
 
     let opts = pass
         .settings::<GosecOptions>("gosec")
@@ -5573,15 +5629,19 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let mut pending: Vec<(u32, u32, String)> = Vec::new();
     check_imports(pass, &enabled, &mut pending);
-    check_g101(pass, &enabled, &opts, &mut pending);
-    crate::gosec_g117::check_g117(pass, &enabled, &opts, &mut pending);
-    check_g109(pass, &enabled, &mut pending);
-    check_g110(pass, &enabled, &mut pending);
-    check_g124_store_roots(pass, &enabled, &mut pending);
-    check_g204(pass, &enabled, &mut pending);
-    check_g102(pass, &enabled, &mut pending);
-    check_g304(pass, &enabled, &mut pending);
-    crate::gosec_g601::check_g601(pass, &enabled, &opts, &mut pending);
+    check_g101(pass, &inspect, &enabled, &opts, &mut pending);
+    crate::gosec_g117::check_g117(pass, &inspect, &enabled, &opts, &mut pending);
+    check_g109(pass, &inspect, &enabled, &mut pending);
+    check_g110(pass, &inspect, &enabled, &mut pending);
+    check_g124_store_roots(pass, &inspect, &enabled, &mut pending);
+    {
+        let decls: Vec<FileDecls<'_>> =
+            pass.files().iter().map(|f| FileDecls::new(pass, &inspect, f)).collect();
+        check_g204(pass, &inspect, &decls, &enabled, &mut pending);
+        check_g102(pass, &inspect, &decls, &enabled, &mut pending);
+        check_g304(pass, &inspect, &decls, &enabled, &mut pending);
+    }
+    crate::gosec_g601::check_g601(pass, &inspect, &enabled, &opts, &mut pending);
     crate::gosec_ssa::check_ssa_analyzers(pass, &enabled, &mut pending);
 
     let files = pass.files();
@@ -5600,7 +5660,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for file in files {
         let mut g112_state: Option<G112FileState> = None;
         let g402 = G402Ctx { pass, files, file, safe_default: g402_safe_default };
-        preorder(NodeRef::File(file), |n| {
+        let mask = node_mask!(CallExpr, CompositeLit, ExprStmt, AssignStmt);
+        inspect.preorder_typed(mask, std::slice::from_ref(file), |n| {
             match n {
                 NodeRef::CallExpr(call) => {
                     check_call(pass, call, &enabled, &opts.file_perms, &mut pending);
@@ -5683,7 +5744,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 _ => {}
             }
             visits.record(n, pending.len());
-            true
         });
     }
     let pending = in_report_order(pending, &visits, files);

@@ -1273,7 +1273,7 @@ fn build_region(
     let mut pos = guff::NO_POS;
     for &b in &scc {
         if !pos.is_valid() {
-            if let Some(&iid) = first_real_instr(func, b) {
+            if let Some(&iid) = func.blocks.get(b).instrs.first() {
                 pos = func.pos(iid);
             }
         }
@@ -1290,9 +1290,6 @@ fn build_region(
     }
     if !pos.is_valid() {
         for &iid in &func.blocks.get(root).instrs {
-            if matches!(func.instrs.get(iid), InstrData::DebugRef(_)) {
-                continue;
-            }
             if func.pos(iid).is_valid() {
                 pos = func.pos(iid);
                 break;
@@ -1304,14 +1301,4 @@ fn build_region(
         has_external_exit,
         pos,
     }
-}
-
-/// `block.Instrs[0]` as a `buildssa` build would see it: guff's SSA carries
-/// `DebugRef` pseudo-instructions that `ssa.BuilderMode(0)` never emits.
-fn first_real_instr(func: &Function, b: BlockId) -> Option<&InstrId> {
-    func.blocks
-        .get(b)
-        .instrs
-        .iter()
-        .find(|&&iid| !matches!(func.instrs.get(iid), InstrData::DebugRef(_)))
 }

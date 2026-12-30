@@ -33,7 +33,8 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
         return false;
     }
 
-    f.compute_referrers();
+    // Most instructions are a value something mentions.
+    f.compute_referrers_sized(f.instrs.len());
     if prog.mode.contains(crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS)
         && blank_stores_a_cell(f)
     {
@@ -73,13 +74,14 @@ fn lift_cells(prog: &mut Program, func_id: FuncId, keep_blank: bool) -> bool {
     let f = prog.functions.get_mut(func_id);
     let df = DomFrontier::build(f);
 
-    let mut instr_to_block = HashMap::default();
+    // Indexed by instruction: every one the function has now is in the arena.
+    let mut instr_to_block: Vec<Option<BlockId>> = vec![None; f.instrs.len()];
     for (id, block) in f.blocks.iter() {
         if block.deleted {
             continue;
         }
         for &instr_id in &block.instrs {
-            instr_to_block.insert(instr_id, id);
+            instr_to_block[instr_id.index()] = Some(id);
         }
     }
 
@@ -124,6 +126,10 @@ fn lift_cells(prog: &mut Program, func_id: FuncId, keep_blank: bool) -> bool {
     }
 
     if num_allocs == 0 {
+        // These referrers stay with the function.
+        if let Some(referrers) = prog.functions.get_mut(func_id).referrers.as_mut() {
+            referrers.shrink_to_fit();
+        }
         return false;
     }
 
@@ -208,7 +214,7 @@ fn lift_cells(prog: &mut Program, func_id: FuncId, keep_blank: bool) -> bool {
     // (e.g. SA4006 has_use) see post-lift use-def only — but keep the order
     // rename appended them in, which is go/ssa's (see `keep_rename_order`).
     let renamed = f.referrers.take();
-    f.compute_referrers();
+    f.compute_referrers_sized(renamed.as_ref().map_or(0, |r| r.len()));
     if let Some(renamed) = renamed {
         keep_rename_order(f, &renamed);
     }
@@ -290,7 +296,7 @@ fn lift_alloc(
     type_arena: &guff_types::TypeArena,
     df: &DomFrontier,
     alloc_id: InstrId,
-    instr_to_block: &HashMap<InstrId, BlockId>,
+    instr_to_block: &[Option<BlockId>],
     new_phis: &mut HashMap<BlockId, Vec<NewPhi>>,
 ) -> bool {
     let referrers = f.referrers.as_ref().unwrap().get(&Value::Instr(alloc_id));
@@ -307,17 +313,17 @@ fn lift_alloc(
                 if s.val == Value::Instr(alloc_id) {
                     return false;
                 }
-                def_blocks.insert(*instr_to_block.get(&instr_id).expect("block not found"));
+                def_blocks.insert(instr_to_block[instr_id.index()].expect("block not found"));
             }
             InstrData::UnOp(u) if u.op == Token::MUL => {
-                load_blocks.push(*instr_to_block.get(&instr_id).expect("block not found"));
+                load_blocks.push(instr_to_block[instr_id.index()].expect("block not found"));
             }
             InstrData::DebugRef(d) if !(keep_blank && d.blank_store) => {}
             _ => return false,
         }
     }
 
-    let alloc_block_id = *instr_to_block.get(&alloc_id).expect("alloc block not found");
+    let alloc_block_id = instr_to_block[alloc_id.index()].expect("alloc block not found");
     def_blocks.insert(alloc_block_id);
 
     let mut has_already = HashSet::default();

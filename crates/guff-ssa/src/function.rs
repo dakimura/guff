@@ -415,7 +415,15 @@ impl Function {
     }
 
     pub fn compute_referrers(&mut self) {
-        let mut referrers: HashMap<Value, Vec<InstrId>> = HashMap::default();
+        self.compute_referrers_sized(0)
+    }
+
+    /// [`Self::compute_referrers`] for a caller that knows about how many
+    /// distinct values the instructions mention, so the map does not grow on
+    /// the way there.
+    pub(crate) fn compute_referrers_sized(&mut self, distinct_values: usize) {
+        let mut referrers: HashMap<Value, Vec<InstrId>> =
+            HashMap::with_capacity_and_hasher(distinct_values, Default::default());
         for (_, block) in self.blocks.iter() {
             if block.deleted {
                 continue;
