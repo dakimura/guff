@@ -780,3 +780,75 @@ fn unused_reports_the_fields_of_a_struct_in_an_initializer() {
         ]
     );
 }
+
+fn var_init(name: &str) -> Vec<String> {
+    let path = support::testdata("varinit").join(format!("{name}.go"));
+    let pkg = support::typecheck_pkg(&format!("example.com/unused/{name}"), &path);
+    let mut messages = support::run_analyzer(analyzer(), &pkg);
+    messages.sort();
+    messages
+}
+
+/// `names[i]` reads `values[i]`; one value is read by every name, and what is
+/// declared in it is quiet as soon as one of them is unused. The golden cases
+/// `unused-var-init` and `unused-var-init-all` gate the whole directory.
+#[test]
+fn unused_pairs_the_names_of_a_spec_with_its_values() {
+    assert_eq!(
+        var_init("names"),
+        vec![
+            "field dead is unused",
+            "func help2 is unused",
+            "func help3 is unused",
+            "type gone is unused",
+            "type gone is unused",
+            "type gone is unused",
+            "type gone is unused",
+            "type gone2 is unused",
+            "var a2 is unused",
+            "var a5 is unused",
+            "var a6 is unused",
+            "var b1 is unused",
+            "var b10 is unused",
+            "var b3 is unused",
+            "var b5 is unused",
+            "var b8 is unused",
+            "var b9 is unused",
+        ]
+    );
+}
+
+/// `type _ leaf` in a function is used by the function, not by the package.
+#[test]
+fn unused_blank_declarations_are_used_by_their_function() {
+    assert_eq!(
+        var_init("blank"),
+        vec![
+            "const base1 is unused",
+            "const base3 is unused",
+            "const x is unused",
+            "field l is unused",
+            "func dead1 is unused",
+            "func dead5 is unused",
+            "func dead9 is unused",
+            "type leaf1 is unused",
+            "type leaf11 is unused",
+            "type leaf2 is unused",
+            "type leaf4 is unused",
+            "type leaf5 is unused",
+            "type leaf9 is unused",
+            "var b11 is unused",
+            "var dead3 is unused",
+            "var dead7 is unused",
+        ]
+    );
+}
+
+/// golangci-lint drops a finding when an object in use has the same name on
+/// the same line.
+#[test]
+fn unused_drops_a_finding_named_like_a_used_object_on_its_line() {
+    let messages = var_init("sameline");
+    assert!(!messages.contains(&"field cfg1 is unused".to_string()), "{messages:?}");
+    assert!(messages.contains(&"field cfg3 is unused".to_string()), "{messages:?}");
+}

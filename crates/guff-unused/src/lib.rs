@@ -25,7 +25,8 @@ use guff::ast::{
     CallExpr, CompositeLit, Decl, Expr, GenDecl, Ident, SelectorExpr, Spec, StructType, TypeSpec,
     ValueSpec,
 };
-use guff::position::FileSet;
+use guff::commentmap::{new_comment_map, node_pos};
+use guff::position::{FileSet, Pos};
 use guff::token::Token;
 use guff::walk::{expr_ref, NodeRef};
 use guff_analysis::code::is_generated_at;
@@ -741,6 +742,34 @@ fn is_no_copy_type(types: &TypeArena, objects: &ObjectArena, typ: TypeId) -> boo
         })
 }
 
+/// A sub-tree that is read `by` something else than its surroundings.
+#[derive(Clone, Copy)]
+enum Part<'a> {
+    Func(&'a guff::ast::FuncDecl),
+    Params(&'a guff::ast::FieldList),
+    Expr(&'a Expr),
+}
+
+impl<'a> Part<'a> {
+    fn node(self) -> NodeRef<'a> {
+        match self {
+            Part::Func(f) => NodeRef::FuncDecl(f),
+            Part::Params(l) => NodeRef::FieldList(l),
+            Part::Expr(e) => expr_ref(e),
+        }
+    }
+
+    fn contains(self, start: Pos, end: Pos) -> bool {
+        let (from, to) = match self {
+            // The only part of its declaration.
+            Part::Func(_) => return true,
+            Part::Params(l) => (l.pos(), l.end()),
+            Part::Expr(e) => (e.pos(), e.end()),
+        };
+        from.0 <= start.0 && end.0 <= to.0
+    }
+}
+
 /// Split a named struct declaration into the sub-trees each *field* owns.
 ///
 /// Returns `None` for anything that is not a named struct type, which the
@@ -754,16 +783,16 @@ fn struct_field_owners<'a>(
     ts: &'a TypeSpec,
     fields: &FieldModel,
     type_obj: ObjectId,
-) -> Option<Vec<(guff::walk::NodeRef<'a>, Vec<ObjectId>)>> {
+) -> Option<Vec<(Part<'a>, Vec<ObjectId>)>> {
     let Expr::StructType(st) = &ts.ty else {
         return None;
     };
     if !st.fields.list.is_empty() && !fields.by_index.contains_key(&(type_obj, 0)) {
         return None;
     }
-    let mut out: Vec<(guff::walk::NodeRef<'a>, Vec<ObjectId>)> = Vec::new();
+    let mut out: Vec<(Part<'a>, Vec<ObjectId>)> = Vec::new();
     if let Some(tp) = ts.type_params.as_ref() {
-        out.push((guff::walk::NodeRef::FieldList(tp), vec![type_obj]));
+        out.push((Part::Params(tp), vec![type_obj]));
     }
     let mut idx = 0usize;
     for field in &st.fields.list {
@@ -781,10 +810,132 @@ fn struct_field_owners<'a>(
             owners.push(type_obj);
         }
         if let Some(ty) = field.ty.as_ref() {
-            out.push((guff::walk::expr_ref(ty), owners));
+            out.push((Part::Expr(ty), owners));
         }
     }
     Some(out)
+}
+
+/// Split a `type`, `const` or `var` spec into its sub-trees and the objects
+/// each of them is read `by`.
+///
+/// `names[i]` reads `values[i]`; when the names share one value, every one of
+/// them reads it. All of them read the type. A constant that repeats the
+/// expression above it reads nothing.
+fn spec_parts<'a>(
+    spec: &'a Spec,
+    info: &Info,
+    fields: &FieldModel,
+) -> Vec<(Part<'a>, Vec<ObjectId>)> {
+    let def = |id: &Ident| info.defs.get(&id.id).copied().flatten();
+    let mut out = Vec::new();
+    match spec {
+        Spec::TypeSpec(ts) => {
+            let Some(obj) = def(&ts.name) else {
+                return out;
+            };
+            // honnef `namedType`: "Named structs are special in that their
+            // unexported fields are only used if they're being written to. That
+            // is, the fields are not used by the named type itself, **nor are
+            // the types of the fields**." (7.2) is an edge *from the field*:
+            // `type outer struct { inner }` is no use of `inner`.
+            if let Some(parts) = struct_field_owners(ts, fields, obj) {
+                return parts;
+            }
+            if let Some(params) = &ts.type_params {
+                out.push((Part::Params(params), vec![obj]));
+            }
+            out.push((Part::Expr(&ts.ty), vec![obj]));
+        }
+        Spec::ValueSpec(vs) => {
+            let all: Vec<ObjectId> = vs.names.iter().filter_map(def).collect();
+            if all.is_empty() {
+                return out;
+            }
+            if let Some(ty) = &vs.ty {
+                out.push((Part::Expr(ty), all.clone()));
+            }
+            if vs.values.len() == vs.names.len() {
+                for (name, value) in vs.names.iter().zip(&vs.values) {
+                    if let Some(obj) = def(name) {
+                        out.push((Part::Expr(value), vec![obj]));
+                    }
+                }
+            } else {
+                for value in &vs.values {
+                    out.push((Part::Expr(value), all.clone()));
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// A `type` or `const` declaration written inside a function, and what
+/// upstream's `g.decl(stmt.Decl, by)` gets as `by`: the function, or the
+/// package-level objects whose initializer the function literal is in.
+struct LocalDecl<'a> {
+    specs: &'a [Spec],
+    is_const: bool,
+    owners: Vec<ObjectId>,
+}
+
+/// The `type` and `const` declarations under one top-level declaration, in
+/// source order, each with its owners.
+fn local_decls<'a>(
+    decl: &'a Decl,
+    stmts: &[&'a guff::ast::DeclStmt],
+    info: &Info,
+    fields: &FieldModel,
+) -> Vec<LocalDecl<'a>> {
+    // What may hold a declaration, outer before inner.
+    let mut parts: Vec<(Part<'a>, Vec<ObjectId>)> = match decl {
+        Decl::FuncDecl(f) => match info.defs.get(&f.name.id) {
+            Some(Some(obj)) => vec![(Part::Func(f), vec![*obj])],
+            _ => return Vec::new(),
+        },
+        Decl::GenDecl(GenDecl { specs, .. }) => {
+            specs.iter().flat_map(|spec| spec_parts(spec, info, fields)).collect()
+        }
+        _ => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for (i, ds) in stmts.iter().enumerate() {
+        let Decl::GenDecl(GenDecl { tok, specs, .. }) = &ds.decl else {
+            continue;
+        };
+        let (start, end) = (ds.decl.pos(), ds.decl.end());
+        let Some((_, owners)) = parts.iter().rev().find(|(part, _)| part.contains(start, end))
+        else {
+            continue;
+        };
+        let owners = owners.clone();
+        // `const c = unsafe.Sizeof(func() { type t int })`
+        if stmts.get(i + 1).is_some_and(|next| next.decl.pos().0 < end.0) {
+            for spec in specs {
+                parts.extend(spec_parts(spec, info, fields));
+            }
+        }
+        out.push(LocalDecl { specs, is_const: *tok == Some(Token::CONST), owners });
+    }
+    out
+}
+
+/// `colorAndQuieten`: whatever an unused object owns, directly or through what
+/// it owns, is not reported. One unused owner is enough.
+fn is_quiet(
+    obj: ObjectId,
+    used: &HashSet<ObjectId>,
+    local_owners: &HashMap<ObjectId, Vec<ObjectId>>,
+    fields: &FieldModel,
+) -> bool {
+    local_owners
+        .get(&obj)
+        .into_iter()
+        .flatten()
+        .chain(fields.owner.get(&obj))
+        .any(|&owner| !used.contains(&owner) || is_quiet(owner, used, local_owners, fields))
 }
 
 /// `linters.settings.unused`.
@@ -1161,18 +1312,6 @@ fn attribute(
         if skip_spec(n, skip) {
             return false;
         }
-        // A struct type declared in here (a function literal that initializes a
-        // package variable is no `FuncDecl`, so nothing skipped it) owns its
-        // fields, and those own what their types mention.
-        if let guff::walk::NodeRef::TypeSpec(ts) = n {
-            let obj = cx.info.defs.get(&ts.name.id).copied().flatten();
-            if let Some(parts) = obj.and_then(|obj| struct_field_owners(ts, cx.fields, obj)) {
-                for (part, owners) in parts {
-                    attribute(cx, part, &owners, edges, attributed, skip);
-                }
-                return false;
-            }
-        }
         note_uses(n, cx, owners, edges, attributed);
         note_field_uses(n, cx, owners, edges);
         true
@@ -1261,18 +1400,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .unwrap_or_default();
     let pkg_scope = Some(artifacts.packages.get(artifacts.type_pkg).scope());
     let mut ident_writes: HashSet<u32> = HashSet::default();
-    // Keyed by the `FuncDecl`'s address: every `DeclStmt` declaring a `type`
-    // or `const` anywhere under that function, function literals included.
-    let mut fn_decl_stmts: HashMap<usize, Vec<&guff::ast::DeclStmt>> = HashMap::default();
+    // Keyed by the top-level declaration's address: every `DeclStmt` declaring a
+    // `type` or `const` anywhere under it, function literals included.
+    let mut decl_stmts: HashMap<usize, Vec<&guff::ast::DeclStmt>> = HashMap::default();
     // `(spec, in a generated file)` for every type spec, at any depth.
     let mut type_specs: Vec<(&TypeSpec, bool)> = Vec::new();
     for file in pass.files() {
         let generated = is_generated_at(pass, file.file_start.0 as u32);
         for decl in &file.decls {
-            let fn_key = match decl {
-                Decl::FuncDecl(f) => Some(std::ptr::from_ref(f) as usize),
-                _ => None,
-            };
+            let key = std::ptr::from_ref(decl) as usize;
             let mut collect = |n| {
                 note_ident_write_positions(
                     n,
@@ -1285,14 +1421,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 );
                 match n {
                     guff::walk::NodeRef::DeclStmt(ds) => {
-                        let Some(key) = fn_key else {
-                            return;
-                        };
                         if matches!(
                             &ds.decl,
                             Decl::GenDecl(GenDecl { tok: Some(Token::TYPE | Token::CONST), .. })
                         ) {
-                            fn_decl_stmts.entry(key).or_default().push(ds);
+                            decl_stmts.entry(key).or_default().push(ds);
                         }
                     }
                     guff::walk::NodeRef::TypeSpec(ts) => type_specs.push((ts, generated)),
@@ -1543,98 +1676,6 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
     }
 
-    // ---- function-local `type` and `const` declarations --------------------
-    //
-    // honnef's `seeScope` sees every object in every scope, and `g.stmt`'s
-    // `*ast.DeclStmt` arm calls the same `g.decl` the package level uses — so a
-    // type or constant declared inside a function body is a candidate like any
-    // other. Only *variables* are exempt: `LocalVariablesAreUsed` (on by
-    // default) marks every non-field `*types.Var` used. The exported-is-used
-    // rule is gated on `isGlobal`, so an exported *name* on a local declaration
-    // does not save it — measured, `type Exported struct{}` inside a function
-    // is reported.
-    //
-    // The owner is the enclosing function: when that function is itself unused
-    // it is the finding, and `colorAndQuieten` marks everything it owns quiet.
-    // beats declares `type io struct{}` inside a live test function in
-    // `libbeat/reader/readjson/json_test.go` and never mentions it again, and
-    // `type fields struct{…}` the same way in
-    // `x-pack/metricbeat/module/prometheus/collector/counter_test.go`.
-    let mut local_owner: HashMap<ObjectId, ObjectId> = HashMap::default();
-    let mut local_spec_skip: HashSet<u32> = HashSet::default();
-    let no_skip: HashSet<u32> = HashSet::default();
-    for file in pass.files() {
-        if is_generated_at(pass, file.file_start.0 as u32) {
-            continue;
-        }
-        for decl in &file.decls {
-            let Decl::FuncDecl(f) = decl else {
-                continue;
-            };
-            let Some(Some(fn_obj)) = info.defs.get(&f.name.id) else {
-                continue;
-            };
-            let fn_obj = *fn_obj;
-            let key = std::ptr::from_ref(f) as usize;
-            for ds in fn_decl_stmts.get(&key).into_iter().flatten() {
-                let Decl::GenDecl(GenDecl { tok, specs, .. }) = &ds.decl else {
-                    continue;
-                };
-                // Same `astutil.GroupSpecs` adjacency as the package level: a
-                // spec joins the previous group only when it starts on the line
-                // right after the previous one ends.
-                let mut decl_group: Vec<ObjectId> = Vec::new();
-                let mut prev_end_line: Option<i64> = None;
-                for spec in specs {
-                    if *tok == Some(Token::CONST) {
-                        let start_line = fset.position_for(spec.pos(), false).line;
-                        let adjacent = prev_end_line == Some(start_line - 1);
-                        if !adjacent && decl_group.len() > 1 {
-                            const_groups.push(std::mem::take(&mut decl_group));
-                        } else if !adjacent {
-                            decl_group.clear();
-                        }
-                        prev_end_line = Some(fset.position_for(spec.end(), false).line);
-                    }
-                    match spec {
-                        Spec::TypeSpec(TypeSpec { name, .. }) => {
-                            let Some(Some(obj)) = info.defs.get(&name.id) else {
-                                continue;
-                            };
-                            local_spec_skip.insert(name.id);
-                            if name.name == "_" {
-                                // (9.9) objects named the blank identifier are used.
-                                roots.insert(*obj);
-                                continue;
-                            }
-                            candidates.insert(*obj);
-                            local_owner.insert(*obj, fn_obj);
-                        }
-                        Spec::ValueSpec(ValueSpec { names, .. }) => {
-                            for id in names {
-                                let Some(Some(obj)) = info.defs.get(&id.id) else {
-                                    continue;
-                                };
-                                local_spec_skip.insert(id.id);
-                                if id.name == "_" {
-                                    roots.insert(*obj);
-                                    continue;
-                                }
-                                candidates.insert(*obj);
-                                local_owner.insert(*obj, fn_obj);
-                                decl_group.push(*obj);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                if *tok == Some(Token::CONST) && decl_group.len() > 1 {
-                    const_groups.push(decl_group);
-                }
-            }
-        }
-    }
-
     // ---- struct fields ---------------------------------------------------
     //
     // honnef models a named struct type as *owning* its fields
@@ -1753,6 +1794,77 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
     }
 
+    // ---- function-local `type` and `const` declarations --------------------
+    //
+    // honnef's `seeScope` sees every object in every scope, and `g.stmt`'s
+    // `*ast.DeclStmt` arm calls the same `g.decl` the package level uses — so a
+    // type or constant declared inside a function body is a candidate like any
+    // other, and so is one in a function literal that initializes a package
+    // variable. Only *variables* are exempt: `LocalVariablesAreUsed` (on by
+    // default) marks every non-field `*types.Var` used. The exported-is-used
+    // rule is gated on `isGlobal`, so an exported *name* on a local declaration
+    // does not save it — measured, `type Exported struct{}` inside a function
+    // is reported.
+    //
+    // beats declares `type io struct{}` inside a live test function in
+    // `libbeat/reader/readjson/json_test.go` and never mentions it again, and
+    // `type fields struct{…}` the same way in
+    // `x-pack/metricbeat/module/prometheus/collector/counter_test.go`.
+    let mut local_owners: HashMap<ObjectId, Vec<ObjectId>> = HashMap::default();
+    let mut local_spec_skip: HashSet<u32> = HashSet::default();
+    // (9.9) an object named the blank identifier is used, but by its owner.
+    let mut local_blank: Vec<ObjectId> = Vec::new();
+    let mut local_specs: Vec<&Spec> = Vec::new();
+    for file in pass.files() {
+        if decl_stmts.is_empty() || is_generated_at(pass, file.file_start.0 as u32) {
+            continue;
+        }
+        for decl in &file.decls {
+            let Some(stmts) = decl_stmts.get(&(std::ptr::from_ref(decl) as usize)) else {
+                continue;
+            };
+            for LocalDecl { specs, is_const, owners } in local_decls(decl, stmts, info, &fields) {
+                // Same `astutil.GroupSpecs` adjacency as the package level: a
+                // spec joins the previous group only when it starts on the line
+                // right after the previous one ends.
+                let mut decl_group: Vec<ObjectId> = Vec::new();
+                let mut prev_end_line: Option<i64> = None;
+                for spec in specs {
+                    local_specs.push(spec);
+                    if is_const {
+                        let start_line = fset.position_for(spec.pos(), false).line;
+                        if prev_end_line != Some(start_line - 1) {
+                            const_groups.push(std::mem::take(&mut decl_group));
+                        }
+                        prev_end_line = Some(fset.position_for(spec.end(), false).line);
+                    }
+                    let names = match spec {
+                        Spec::TypeSpec(ts) => std::slice::from_ref(&ts.name),
+                        Spec::ValueSpec(vs) => vs.names.as_slice(),
+                        _ => continue,
+                    };
+                    for id in names {
+                        let Some(Some(obj)) = info.defs.get(&id.id) else {
+                            continue;
+                        };
+                        local_spec_skip.insert(id.id);
+                        local_owners.insert(*obj, owners.clone());
+                        if id.name == "_" {
+                            local_blank.push(*obj);
+                            continue;
+                        }
+                        candidates.insert(*obj);
+                        if is_const {
+                            decl_group.push(*obj);
+                        }
+                    }
+                }
+                const_groups.push(decl_group);
+            }
+        }
+    }
+    const_groups.retain(|group| group.len() > 1);
+
     // honnef's graph is *reachability from a root* (`unused.go`'s `color`),
     // not a flat "is this referenced anywhere" count: a reference written
     // inside a dead function does not keep its target alive. dapr's
@@ -1774,6 +1886,11 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let mut edges: HashMap<ObjectId, HashSet<ObjectId>> = HashMap::default();
     for (type_obj, field) in field_exempt {
         edges.entry(type_obj).or_default().insert(field);
+    }
+    for blank in &local_blank {
+        for owner in &local_owners[blank] {
+            edges.entry(*owner).or_default().insert(*blank);
+        }
     }
     // (2.1) named types use exported methods, an edge out of the *type*.
     for (method, recv_ty) in &method_recv_type {
@@ -1797,6 +1914,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     // candidates — a type declared inside a function is what decides whether
     // its fields are reported or quiet.
     let mut local: HashSet<ObjectId> = candidates.union(&roots).copied().collect();
+    local.extend(local_blank.iter().copied());
     local.extend(fields.owner.keys().copied());
     local.extend(struct_type_objs.iter().copied());
     let cx = AttributeCx {
@@ -1821,100 +1939,25 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         continue;
                     };
                     attribute(&cx, guff::walk::NodeRef::FuncDecl(f), &[*obj], &mut edges, &mut attributed, &local_spec_skip);
-                    // The walk above skipped every local `type`/`const` spec;
-                    // charge each one to the object it declares, exactly as the
-                    // package-level arm below does. Without this their idents
-                    // are never attributed and the "unreached ident is a root"
-                    // fallback would resurrect whatever they mention.
-                    let key = std::ptr::from_ref(f) as usize;
-                    for ds in fn_decl_stmts.get(&key).into_iter().flatten() {
-                        let Decl::GenDecl(GenDecl { specs, .. }) = &ds.decl else {
-                            continue;
-                        };
-                        for spec in specs {
-                            match spec {
-                                Spec::TypeSpec(ts) => {
-                                    let Some(Some(obj)) = info.defs.get(&ts.name.id) else {
-                                        continue;
-                                    };
-                                    if let Some(field_owners) =
-                                        struct_field_owners(ts, &fields, *obj)
-                                    {
-                                        for (node, owners) in field_owners {
-                                            attribute(&cx, node, &owners, &mut edges, &mut attributed, &no_skip);
-                                        }
-                                        continue;
-                                    }
-                                    attribute(&cx, guff::walk::NodeRef::TypeSpec(ts), &[*obj], &mut edges, &mut attributed, &no_skip);
-                                }
-                                Spec::ValueSpec(vs) => {
-                                    let owners: Vec<ObjectId> = vs
-                                        .names
-                                        .iter()
-                                        .filter_map(|id| info.defs.get(&id.id).copied().flatten())
-                                        .collect();
-                                    if owners.is_empty() {
-                                        continue;
-                                    }
-                                    attribute(&cx, guff::walk::NodeRef::ValueSpec(vs), &owners, &mut edges, &mut attributed, &no_skip);
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
                 }
-                Decl::GenDecl(GenDecl { tok, specs, .. }) => {
-                    if !matches!(tok, Some(Token::VAR | Token::CONST | Token::TYPE)) {
-                        continue;
-                    }
+                Decl::GenDecl(GenDecl { specs, .. }) => {
                     for spec in specs {
-                        match spec {
-                            Spec::TypeSpec(ts) => {
-                                let Some(Some(obj)) = info.defs.get(&ts.name.id) else {
-                                    continue;
-                                };
-                                // honnef `namedType`: "Named structs are
-                                // special in that their unexported fields are
-                                // only used if they're being written to. That
-                                // is, the fields are not used by the named type
-                                // itself, **nor are the types of the fields**."
-                                // (7.2) is an edge *from the field*.
-                                //
-                                // Charging a field's type expression to the
-                                // struct instead is what kept
-                                // `type outer struct { inner }` from ever
-                                // reporting `inner`: the declaration of `outer`
-                                // looked like a use of it.
-                                if let Some(field_owners) =
-                                    struct_field_owners(ts, &fields, *obj)
-                                {
-                                    for (node, owners) in field_owners {
-                                        attribute(&cx, node, &owners, &mut edges, &mut attributed, &no_skip);
-                                    }
-                                    continue;
-                                }
-                                attribute(&cx, guff::walk::NodeRef::TypeSpec(ts), &[*obj], &mut edges, &mut attributed, &no_skip);
-                            }
-                            Spec::ValueSpec(vs) => {
-                                // honnef pairs `names[i]` with `values[i]`;
-                                // charging the whole spec to every name it
-                                // declares only ever keeps more alive.
-                                let owners: Vec<ObjectId> = vs
-                                    .names
-                                    .iter()
-                                    .filter_map(|id| info.defs.get(&id.id).copied().flatten())
-                                    .collect();
-                                if owners.is_empty() {
-                                    continue;
-                                }
-                                attribute(&cx, guff::walk::NodeRef::ValueSpec(vs), &owners, &mut edges, &mut attributed, &no_skip);
-                            }
-                            _ => {}
+                        for (part, owners) in spec_parts(spec, info, &fields) {
+                            attribute(&cx, part.node(), &owners, &mut edges, &mut attributed, &local_spec_skip);
                         }
                     }
                 }
                 _ => {}
             }
+        }
+    }
+    // The walks above skipped every local `type`/`const` spec; charge each one
+    // to the object it declares, exactly as at the package level. Without this
+    // their idents are never attributed and the "unreached ident is a root"
+    // fallback would resurrect whatever they mention.
+    for spec in local_specs {
+        for (part, owners) in spec_parts(spec, info, &fields) {
+            attribute(&cx, part.node(), &owners, &mut edges, &mut attributed, &local_spec_skip);
         }
     }
 
@@ -2012,14 +2055,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if used.contains(&obj) {
             continue;
         }
-        // A function-local declaration is owned by its function. When the
-        // function itself is unused it is the finding and `colorAndQuieten`
-        // marks everything it owns quiet — measured, an unused `func deadFunc`
-        // that declares a `type`/`const` yields one finding, not three.
-        if let Some(owner) = local_owner.get(&obj) {
-            if !used.contains(owner) {
-                continue;
-            }
+        // Measured: an unused `func deadFunc` that declares a `type` and a
+        // `const` yields one finding, not three.
+        if is_quiet(obj, &used, &local_owners, &fields) {
+            continue;
         }
         let name = obj.name(&artifacts.objects);
         let pos = obj.pos(&artifacts.objects);
@@ -2047,10 +2086,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if used.contains(&obj) {
             continue;
         }
-        let Some(owner) = fields.owner.get(&obj) else {
-            continue;
-        };
-        if !used.contains(owner) {
+        if is_quiet(obj, &used, &local_owners, &fields) {
             continue;
         }
         let pos = obj.pos(&artifacts.objects);
@@ -2058,6 +2094,28 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             continue;
         }
         pending.push((obj, pos, format!("field {} is unused", obj.name(&artifacts.objects))));
+    }
+
+    // golangci-lint's wrapper drops a finding when an object in use has the
+    // same name on the same line: `type cfg struct{ cfg int }`. Upstream's list
+    // of used objects also has the variables and type parameters of functions,
+    // which this graph does not track.
+    if !pending.is_empty() {
+        let full_name = |obj: ObjectId| match method_display.get(&obj) {
+            Some(name) => name.as_str(),
+            None => obj.name(&artifacts.objects),
+        };
+        let line_of = |pos: u32| {
+            let p = fset.position_for(Pos(pos as i64), false);
+            (p.filename, p.line)
+        };
+        let names: HashSet<&str> = pending.iter().map(|&(obj, ..)| full_name(obj)).collect();
+        let in_use: HashSet<_> = local
+            .iter()
+            .filter(|&obj| used.contains(obj) && names.contains(full_name(*obj)))
+            .map(|&obj| (full_name(obj), line_of(obj.pos(&artifacts.objects))))
+            .collect();
+        pending.retain(|&(obj, pos, _)| !in_use.contains(&(full_name(obj), line_of(pos))));
     }
 
     if pending.len() > 1 {
@@ -2089,9 +2147,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 /// considered used").
 ///
 /// Upstream keys on the line of the node the comment is attached to
-/// (`ast.NewCommentMap`) — for a trailing comment that is the comment's own
-/// line, for a doc comment the declaration below it — so both are recorded.
-/// rclone writes one of each in `cmd/serve/docker`, on a `var` and on a `func`
+/// (`ast.NewCommentMap`). rclone writes one of each in `cmd/serve/docker`, on a `var` and on a `func`
 /// that only the linux build uses.
 ///
 /// The shared load parses without `PARSE_COMMENTS`, so the comments have to be
@@ -2156,14 +2212,17 @@ fn collect_lint_ignores(pass: &Pass<'_>) -> LintIgnores {
         let Ok(rfile) = parse_file(&rfset, name, src, PARSE_COMMENTS) else {
             continue;
         };
-        for group in &rfile.comments {
-            for comment in &group.list {
+        // Upstream covers the line the node a directive belongs to starts on:
+        // the spec, field or statement below it, or the one it trails.
+        let map = new_comment_map(&rfset, NodeRef::File(&rfile), &rfile.comments);
+        for (node, groups) in map.iter() {
+            for comment in groups.iter().flat_map(|group| &group.list) {
                 let Some(rest) = comment.text.strip_prefix("//lint:") else {
                     continue;
                 };
-                let mut fields = rest.split(' ');
-                let command = fields.next().unwrap_or("");
-                let checks = fields.next().unwrap_or("");
+                let mut args = rest.split(' ');
+                let command = args.next().unwrap_or("");
+                let checks = args.next().unwrap_or("");
                 if !checks.split(',').any(|c| c == "U1000") {
                     continue;
                 }
@@ -2172,16 +2231,8 @@ fn collect_lint_ignores(pass: &Pass<'_>) -> LintIgnores {
                         out.files.insert(name.to_string());
                     }
                     "ignore" => {
-                        let at = rfset.position_for(comment.pos(), false);
-                        out.lines.insert((name.to_string(), at.line));
-                        // A doc comment belongs to the declaration below it; a
-                        // trailing one belongs to the code already on its line,
-                        // and must not reach down to the next declaration.
-                        if !is_trailing(src, at.offset) {
-                            if let Some(line) = next_decl_line(&rfile, &rfset, group.end()) {
-                                out.lines.insert((name.to_string(), line));
-                            }
-                        }
+                        let line = rfset.position_for(node_pos(node), false).line;
+                        out.lines.insert((name.to_string(), line));
                     }
                     _ => {}
                 }
@@ -2189,72 +2240,6 @@ fn collect_lint_ignores(pass: &Pass<'_>) -> LintIgnores {
         }
     }
     out
-}
-
-/// Whether anything but whitespace precedes `offset` on its line.
-fn is_trailing(src: &[u8], offset: i64) -> bool {
-    let mut i = offset as usize;
-    while i > 0 {
-        i -= 1;
-        match src.get(i) {
-            Some(b'\n') => return false,
-            Some(c) if c.is_ascii_whitespace() => {}
-            Some(_) => return true,
-            None => return false,
-        }
-    }
-    false
-}
-
-/// Line of the first declaration or spec that starts at or after `pos`.
-fn next_decl_line(
-    file: &guff::ast::File,
-    fset: &guff::position::FileSet,
-    pos: guff::position::Pos,
-) -> Option<i64> {
-    let mut best: Option<guff::position::Pos> = None;
-    let mut consider = |p: guff::position::Pos| {
-        if p.0 >= pos.0 && best.is_none_or(|b| p.0 < b.0) {
-            best = Some(p);
-        }
-    };
-    for decl in &file.decls {
-        consider(decl.pos());
-        if let Decl::GenDecl(GenDecl { specs, .. }) = decl {
-            for spec in specs {
-                consider(spec.pos());
-            }
-        }
-    }
-    // Statements too. Upstream keys on `dir.Node.Pos()`, and `ast.NewCommentMap`
-    // associates a directive inside a function body with the *statement* below
-    // it — so a `//lint:ignore U1000` over a local `type` declaration has to
-    // land on that declaration, not reach past the end of the function to the
-    // next top-level one. It used to: in a fixture where the next top-level
-    // declaration was an unused type with a method, the stray ignore made both
-    // of them look used.
-    guff::walk::preorder(guff::walk::NodeRef::File(file), |n| {
-        match n {
-            guff::walk::NodeRef::BlockStmt(b) => {
-                for stmt in &b.list {
-                    consider(stmt.pos());
-                }
-            }
-            guff::walk::NodeRef::CaseClause(c) => {
-                for stmt in &c.body {
-                    consider(stmt.pos());
-                }
-            }
-            guff::walk::NodeRef::CommClause(c) => {
-                for stmt in &c.body {
-                    consider(stmt.pos());
-                }
-            }
-            _ => {}
-        }
-        true
-    });
-    best.map(|p| fset.position_for(p, false).line)
 }
 
 fn make_analyzer(run_despite_errors: bool) -> Analyzer {

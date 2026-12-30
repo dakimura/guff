@@ -1,0 +1,22 @@
+# Golden case: types and constants declared in the function literal that
+# initializes a package variable.
+#
+# The variable owns them: each is a finding of its own while the variable is
+# used, and none is when it is not. Several names in one spec, the blank
+# identifier inside a function, and golangci-lint's rule about an object in use
+# with the same name on the same line are in here too, and so is the line a
+# `//lint:ignore U1000` covers.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unused
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
