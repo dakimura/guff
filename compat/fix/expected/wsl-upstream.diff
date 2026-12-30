@@ -1,0 +1,1364 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-upstream
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-upstream/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go
++++ b/default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go
+@@ -10,6 +10,7 @@
+ 	y := 2
+ 
+ 	var numbers []int
++
+ 	for i := 0; i < 10; i++ { // want "for statements should only be cuddled with assignments used in the iteration"
+ 		if x == y {
+ 			numbers = append(numbers, i)
+@@ -17,6 +18,7 @@
+ 	}
+ 
+ 	var numbers2 []int
++
+ 	for i := range 10 { // want "ranges should only be cuddled with assignments used in the iteration"
+ 		if x == y {
+ 			numbers2 = append(numbers2, i)
+@@ -24,6 +26,7 @@
+ 	}
+ 
+ 	var numbers3 []int
++
+ 	for { // want "for statement without condition should never be cuddled"
+ 		if x == y {
+ 			numbers3 = append(numbers3, i)
+@@ -31,6 +34,7 @@
+ 	}
+ 
+ 	environment = make(map[string]string)
++
+ 	for _, env := range req.GetConfig().GetEnvs() { // want "ranges should only be cuddled with assignments used in the iteration"
+ 		switch env.GetKey() {
+ 		case "user-data":
+@@ -46,6 +50,7 @@
+ 	y := 2
+ 
+ 	counter := 0
++
+ 	if somethingTrue { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		checker := getAChecker()
+ 		if !checker {
+@@ -56,6 +61,7 @@
+ 	}
+ 
+ 	var number2 []int
++
+ 	if x == y { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		fmt.Println("a")
+ 	} else {
+@@ -65,6 +71,7 @@
+ 	}
+ 
+ 	var number3 []int
++
+ 	if x == y { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		fmt.Println("a")
+ 	} else if x > y {
+@@ -74,6 +81,7 @@
+ 	}
+ 
+ 	var number4 []int
++
+ 	if x == y { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		if x == y {
+ 			number4 = append(number4, i)
+@@ -91,6 +99,7 @@
+ 
+ func SwitchCuddleAssignmentWholeBlock() {
+ 	var id string
++
+ 	var b bool // want "declarations should never be cuddled"
+ 	switch b { // want "only one cuddle assignment allowed before switch statement"
+ 	case true:
+@@ -100,6 +109,7 @@
+ 	}
+ 
+ 	var b bool
++
+ 	var id string // want "declarations should never be cuddled"
+ 	switch b {    // want "only one cuddle assignment allowed before switch statement"
+ 	case true:
+@@ -109,6 +119,7 @@
+ 	}
+ 
+ 	var id2 string
++
+ 	switch i := objectID.(type) { // want "type switch statements should only be cuddled with variables switched"
+ 	case int:
+ 		if true {
+@@ -125,6 +136,7 @@
+ 	}
+ 
+ 	var id3 string
++
+ 	switch { // want "anonymous switch statements should never be cuddled"
+ 	case int:
+ 		if true {
+--- a/default_config/defer/defer.go
++++ b/default_config/defer/defer.go
+@@ -37,6 +37,7 @@
+ 
+ func fn2() {
+ 	thingOne := getOne()
++
+ 	thingTwo := getTwo()
+ 	defer thingTwo.Close() // want "only one cuddle assignment allowed before defer statement"
+ 
+@@ -44,15 +45,18 @@
+ 	if err != nil {
+ 		return err
+ 	}
++
+ 	someF() // want "expressions should not be cuddled with block"
+ 
+ 	thingOne := getOne()
+ 	defer thingOne.Close()
++
+ 	thingTwo := getTwo()   // want "assignments should only be cuddled with other assignments"
+ 	defer thingTwo.Close() // want "only one cuddle assignment allowed before defer statement"
+ 
+ 	thingOne := getOne()
+ 	thingTwo := getTwo()
++
+ 	defer thingOne.Close() // want "only one cuddle assignment allowed before defer statement"
+ 	defer thingTwo.Close()
+ }
+--- a/default_config/doc_examples/doc_examples.go
++++ b/default_config/doc_examples/doc_examples.go
+@@ -7,6 +7,7 @@
+ 
+ func AnonyMousStatement() {
+ 	timeout := 10
++
+ 	switch { // want "anonymous switch statements should never be cuddled"
+ 	case true:
+ 		timeout = 100
+@@ -19,9 +20,11 @@
+ 	x := []string{}
+ 	x = append(x, "literal")
+ 	notUsed := "just assigning, don't mind me"
++
+ 	x = append(x, "not z..") // want "append only allowed to cuddle with appended value"
+ 	useMe := "right away"
+ 	alsoNotUsed := ":("
++
+ 	x = append(x, "just noise") // want "append only allowed to cuddle with appended value"
+ 	x = append(x, useMe)
+ }
+@@ -30,16 +33,17 @@
+ 	if x == 1 {
+ 		x = 0
+ 	}
++
+ 	z := x + 2 // want "assignments should only be cuddled with other assignments"
+ 
+ 	fmt.Println("x")
++
+ 	y := "x" // want "assignments should only be cuddled with other assignments"
+ }
+ 
+ func TrailingWhitespaceOrComment() {
+ 	return fmt.Sprintf("x")
+ 	// REMEMBER: add mux function later.
+-
+ } // want "block should not end with a whitespace"
+ 
+ // Default is for this turned off so no diagnostic.
+@@ -53,8 +57,6 @@
+ }
+ 
+ func StartingWhitespace() { // want "block should not start with a whitespace"
+-
+-
+ 	return
+ }
+ 
+@@ -63,6 +65,7 @@
+ 		if i > 2 {
+ 			sendToOne(i)
+ 			sendToSecond(i)
++
+ 			continue // want "branch statements should not be cuddled if block has more than two lines"
+ 		}
+ 
+@@ -75,11 +78,13 @@
+ 
+ func Declarations() {
+ 	var eol string
++
+ 	var i int // want "declarations should never be cuddled"
+ }
+ 
+ func Defer() {
+ 	x := 4
++
+ 	defer notX() // want "defer statements should only be cuddled with expressions on same variable"
+ 
+ 	thisIsX := func() {}
+@@ -92,19 +97,23 @@
+ 		// handle error
+ 		return
+ 	}
++
+ 	fmt.Println(t) // want "expressions should not be cuddled with blocks"
+ }
+ 
+ func ExpressionAndDeclarationOrReturn() {
+ 	var i int
++
+ 	run() // want "expressions should not be cuddled with declarations or returns"
+ 
+ 	return i
++
+ 	run() // want "expressions should not be cuddled with declarations or returns"
+ }
+ 
+ func ForWithoutCondition() {
+ 	x := "hey"
++
+ 	for { // want "for statement without condition should never be cuddled"
+ 		fmt.Printf("x")
+ 	}
+@@ -112,11 +121,13 @@
+ 
+ func For() {
+ 	x := y + 2
++
+ 	for i := 0; i < y+10; i++ { // want "for statements should only be cuddled with assignments used in the iteration"
+ 		fmt.Println(i)
+ 	}
+ 
+ 	list := getList()
++
+ 	for i, v := range anotherList { // want "ranges should only be cuddled with assignments used in the iteration"
+ 		fmt.Println(i)
+ 	}
+@@ -124,6 +135,7 @@
+ 
+ func Go() {
+ 	thisIsFunc := func() {}
++
+ 	go thisIsNOTFunc() // want "go statements can only invoke functions assigned on line above"
+ 
+ 	thisIsFunc := func() {}
+@@ -132,9 +144,11 @@
+ 
+ func IfAssign() {
+ 	one := 1
++
+ 	if 1 == 1 { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		fmt.Println("duuh")
+ 	}
++
+ 	if 1 != one { // want "if statements should only be cuddled with assignments"
+ 		fmt.Println("i don't believe you!")
+ 	}
+@@ -147,6 +161,7 @@
+ 
+ func ExpressionAndAssignment() {
+ 	notInExpression := GetIt()
++
+ 	call.SomethingElse() // want "only cuddled expressions if assigning variable or using from line above"
+ 
+ 	thisIsBetter := GetIt()
+@@ -155,6 +170,7 @@
+ 
+ func OnlyOneDefer() {
+ 	assignmentOne := Something()
++
+ 	assignmentTwo := AnotherThing()
+ 	defer assignmentTwo() // want "only one cuddle assignment allowed before defer statement"
+ 
+@@ -171,11 +187,13 @@
+ func OnlyOneFor() {
+ 	i := 0
+ 	a := 0
++
+ 	for i = 0; i < 5; i++ { // want "only one cuddle assignment allowed before for statement"
+ 		fmt.Println("x")
+ 	}
+ 
+ 	a := 0
++
+ 	i := 0
+ 	for i = 0; i < 5; i++ { // want "only one cuddle assignment allowed before for statement"
+ 		fmt.Println("x")
+@@ -184,6 +202,7 @@
+ 
+ func OnlyOneGo() {
+ 	assignOne := SomeOne()
++
+ 	assignTwo := SomeTwo()
+ 	go assignTwo() // want "only one cuddle assignment allowed before go statement"
+ }
+@@ -191,6 +210,7 @@
+ func OnlyOneIf() {
+ 	lengthA := len(sliceA)
+ 	lengthB := len(sliceB)
++
+ 	if lengthA != lengthB { // want "only one cuddle assignment allowed before if statement"
+ 		fmt.Println("not equal")
+ 	}
+@@ -198,6 +218,7 @@
+ 
+ func OnlyOneRange() {
+ 	listA := GetA()
++
+ 	listB := GetB()
+ 	for _, v := range listB { // want "only one cuddle assignment allowed before range statement"
+ 		fmt.Println(v)
+@@ -206,6 +227,7 @@
+ 
+ func OnlyOneSwitch() {
+ 	assignOne := SomeOne()
++
+ 	assignTwo := SomeTwo()
+ 	switch assignTwo { // want "only one cuddle assignment allowed before switch statement"
+ 	case 1:
+@@ -217,6 +239,7 @@
+ 
+ func OnlyOneTypeSwitch() {
+ 	someT := GetT()
++
+ 	anotherT := GetT()
+ 	switch v := anotherT.(type) { // want "only one cuddle assignment allowed before type switch statement"
+ 	case int:
+@@ -230,6 +253,7 @@
+ 	y := []string{"a", "b", "c"}
+ 
+ 	x := 5
++
+ 	for _, v := range y { // want  "ranges should only be cuddled with assignments used in the iteration"
+ 		fmt.Println(v)
+ 	}
+@@ -246,6 +270,7 @@
+ 	_ = func() {
+ 		y += 15
+ 		y += 15
++
+ 		return fmt.Sprintf("%s", y) // want "return statements should not be cuddled if block has more than two lines"
+ 	}
+ 
+@@ -257,6 +282,7 @@
+ 
+ func Switch() {
+ 	notInSwitch := ""
++
+ 	switch someThingElse { // want "switch statements should only be cuddled with variables switched"
+ 	case 1:
+ 		fmt.Println("one")
+@@ -275,6 +301,7 @@
+ 
+ func TypeSwitch() {
+ 	notInSwitch := GetSomeType()
++
+ 	switch someThingElse.(type) { // want "type switch statements should only be cuddled with variables switched"
+ 	case int:
+ 		fmt.Println("int")
+--- a/default_config/else_if/else_if.go
++++ b/default_config/else_if/else_if.go
+@@ -2,21 +2,18 @@
+ 
+ func fn() {
+ 	if true { // want "block should not start with a whitespace"
+-
+ 		fmt.Println("a")
+ 	}
+ 
+ 	if true {
+ 		fmt.Println("a")
+ 	} else if false { // want "block should not start with a whitespace"
+-
+ 		fmt.Println("b")
+ 	} else { // want "block should not start with a whitespace"
+-
+ 		fmt.Println("c")
+ 		fmt.Println("c")
+ 		fmt.Println("c")
++
+ 		return // want "return statements should not be cuddled if block has more than two lines"
+-
+ 	} // want "block should not end with a whitespace"
+ }
+--- a/default_config/fix_advanced/fix_advanced.go
++++ b/default_config/fix_advanced/fix_advanced.go
+@@ -2,15 +2,19 @@
+ 
+ func Advanced() {
+ 	var foo = 1
+-	var bar = 2    // want "declarations should never be cuddled"
++
++	var bar = 2 // want "declarations should never be cuddled"
++
+ 	var biz int // want "declarations should never be cuddled"
+ 
+ 	x := []string{}
+ 	x = append(x, "literal")
+ 	notUsed := "just assigning, don't mind me"
++
+ 	x = append(x, "not z..") // want "append only allowed to cuddle with appended value"
+ 	useMe := "right away"
+ 	alsoNotUsed := ":("
++
+ 	x = append(x, "just noise") // want "append only allowed to cuddle with appended value"
+ 	x = append(x, useMe)
+ 
+--- a/default_config/fix_cuddle_blocks/fix_cuddle_blocks.go
++++ b/default_config/fix_cuddle_blocks/fix_cuddle_blocks.go
+@@ -6,6 +6,7 @@
+ 	if false {
+ 		return
+ 	}
++
+ 	_, err := maybeErr() // want "assignments should only be cuddled with other assignments"
+ 	if err != nil {      // want "only one cuddle assignment allowed before if statement"
+ 		return
+@@ -14,12 +15,15 @@
+ 	if true {
+ 		return
+ 	}
++
+ 	_, x := maybeErr() // want "assignments should only be cuddled with other assignments"
+-	if err != nil {    // want "only one cuddle assignment allowed before if statement"
++
++	if err != nil { // want "only one cuddle assignment allowed before if statement"
+ 		return
+ 	}
+ 
+ 	x = nil
++
+ 	_, err = maybeErr()
+ 	if err != nil { // want "only one cuddle assignment allowed before if statement"
+ 		panic(err)
+@@ -27,6 +31,7 @@
+ 
+ 	if x != nil {
+ 	}
++
+ 	switch 1 { // want "anonymous switch statements should never be cuddled"
+ 	case 1:
+ 		fmt.Println("one")
+@@ -38,6 +43,7 @@
+ 
+ 	foo := 1
+ 	bar := 2
++
+ 	baz := 3
+ 	if 1 == 1 { // want "only one cuddle assignment allowed before if statement"
+ 		baz = 4
+@@ -48,6 +54,7 @@
+ 	_ = baz
+ 
+ 	a := 1
++
+ 	b := 2
+ 	for b < bar { // want "only one cuddle assignment allowed before for statement"
+ 		b--
+--- a/default_config/generated/generated.go
++++ b/default_config/generated/generated.go
+@@ -7,9 +7,11 @@
+ 	if err := dec(in); err != nil {
+ 		return nil, err
+ 	}
++
+ 	if interceptor == nil {
+ 		return srv.(ChatServiceServer).SayHello(ctx, in)
+ 	}
++
+ 	info := &grpc.UnaryServerInfo{
+ 		Server:     srv,
+ 		FullMethod: "/go.grpc.http.muxer.com.chat.v1.ChatService/SayHello",
+@@ -17,5 +19,6 @@
+ 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+ 		return srv.(ChatServiceServer).SayHello(ctx, req.(*Message))
+ 	}
++
+ 	return interceptor(ctx, in, info, handler)
+ }
+--- a/default_config/generated_file/generated_file.go
++++ b/default_config/generated_file/generated_file.go
+@@ -4,13 +4,11 @@
+ package pkg
+ 
+ func Fn() {
+-
+ 	if true {
+-
+ 		_ = 1
+ 	}
++
+ 	if false {
+ 		_ = 2
+-
+ 	}
+ }
+--- a/default_config/generic_handling/generic_handling.go
++++ b/default_config/generic_handling/generic_handling.go
+@@ -51,6 +51,7 @@
+ 	}
+ 
+ 	a, b = true, false
++
+ 	if err != nil { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		fmt.Println("I'm not OK")
+ 	}
+@@ -58,6 +59,7 @@
+ 	if true {
+ 		fmt.Println("I'm OK")
+ 	}
++
+ 	if false { // want "if statements should only be cuddled with assignments"
+ 		fmt.Println("I'm OK")
+ 	}
+@@ -65,10 +67,13 @@
+ 	c := true
+ 	fooBar := "string"
+ 	a, b := true, false
++
+ 	if a && b || !c && len(fooBar) > 2 { // want "only one cuddle assignment allowed before if statement"
+ 		return false
+ 	}
+-	a, b, c := someFunc()          // want "assignments should only be cuddled with other assignments"
++
++	a, b, c := someFunc() // want "assignments should only be cuddled with other assignments"
++
+ 	if z && len(y) > 0 || 3 == 4 { // want "only one cuddle assignment allowed before if statement"
+ 		return true
+ 	}
+@@ -89,6 +94,7 @@
+ 		if false {
+ 			//
+ 		}
++
+ 		return // want "return statements should not be cuddled if block has more than two lines"
+ 	}
+ 
+@@ -96,6 +102,7 @@
+ 		fmt.Println("this is less than two lines")
+ 		return
+ 	}
++
+ 	return // want "return statements should not be cuddled if block has more than two lines"
+ }
+ 
+@@ -103,6 +110,7 @@
+ 	if true {
+ 		fmt.Println("I'm not OK")
+ 	}
++
+ 	foo := true // want "assignments should only be cuddled with other assignments"
+ 
+ 	bar := foo
+@@ -110,6 +118,7 @@
+ 	biz := false
+ 
+ 	var a bool
++
+ 	fmt.Println(a) // want "expressions should not be cuddled with declarations or returns"
+ 
+ 	b := true
+@@ -120,6 +129,7 @@
+ 	anotherList := make([]string, 5)
+ 
+ 	myList := make([]int, 10)
++
+ 	for i := range anotherList { // want "ranges should only be cuddled with assignments used in the iteration"
+ 		fmt.Println(i)
+ 	}
+@@ -156,6 +166,7 @@
+ 	x := []int{}
+ 
+ 	vals := map[int]struct{}{}
++
+ 	for i := range make([]int, 5) { // want "ranges should only be cuddled with assignments used in the iteration"
+ 		x = append(x, i)
+ 	}
+@@ -180,6 +191,7 @@
+ 
+ 	foo := true
+ 	bar := false
++
+ 	biz := true || false
+ 	if biz { // want "only one cuddle assignment allowed before if statement"
+ 		return false
+@@ -232,11 +244,13 @@
+ 
+ 	thingOne := getOne()
+ 	defer thingOne.Close()
++
+ 	thingTwo := getTwo()   // want "assignments should only be cuddled with other assignments"
+ 	defer thingTwo.Close() // want "only one cuddle assignment allowed before defer statement"
+ 
+ 	thingOne := getOne()
+ 	thingTwo := getTwo()
++
+ 	defer thingOne.Close() // want "only one cuddle assignment allowed before defer statement"
+ 	defer thingTwo.Close()
+ 
+@@ -246,6 +260,7 @@
+ 	defer m.Unlock()
+ 
+ 	foo := true
++
+ 	defer func(b bool) { // want "defer statements should only be cuddled with expressions on same variable"
+ 		fmt.Printf("%v", b)
+ 	}()
+@@ -253,6 +268,7 @@
+ 
+ func For() {
+ 	bool := true
++
+ 	for { // want "for statement without condition should never be cuddled"
+ 		fmt.Println("should not be allowed")
+ 
+@@ -271,6 +287,7 @@
+ 	go fooFunc()
+ 
+ 	barFunc := func() {}
++
+ 	go fooFunc() // want "go statements can only invoke functions assigned on line above"
+ 
+ 	go func() {
+@@ -278,6 +295,7 @@
+ 	}()
+ 
+ 	cuddled := true
++
+ 	go func() { // want "go statements can only invoke functions assigned on line above"
+ 		fmt.Println("hey")
+ 	}()
+@@ -286,6 +304,7 @@
+ 	go takesArg(argToGo)
+ 
+ 	notArgToGo := 1
++
+ 	go takesArg(argToGo) // want "go statements can only invoke functions assigned on line above"
+ 
+ 	t1 := NewT()
+@@ -297,10 +316,12 @@
+ 	go t3()
+ 
+ 	multiCuddle1 := NewT()
++
+ 	multiCuddle2 := NewT()
+ 	go multiCuddle2() // want "only one cuddle assignment allowed before go"
+ 
+ 	t4 := NewT()
++
+ 	t5 := NewT()
+ 	go t5() // want "only one cuddle assignment allowed before go"
+ 	go t4()
+@@ -325,6 +346,7 @@
+ 	}
+ 
+ 	var b bool
++
+ 	switch anotherBool { // want "switch statements should only be cuddled with variables switched"
+ 	case true:
+ 		return "a"
+@@ -333,6 +355,7 @@
+ 	}
+ 
+ 	t := time.Now()
++
+ 	switch { // want "anonymous switch statements should never be cuddled"
+ 	case t.Hour() < 12:
+ 		fmt.Println("It's before noon")
+@@ -361,6 +384,7 @@
+ 	}
+ 
+ 	var b bool
++
+ 	switch AnotherVal.(type) { // want "type switch statements should only be cuddled with variables switched"
+ 	case int:
+ 		return "a"
+@@ -376,6 +400,7 @@
+ 	someList = append(someList, bar)
+ 
+ 	bar := "baz"
++
+ 	someList = append(someList, "notBar") // want "append only allowed to cuddle with appended value"
+ 
+ 	bar := "baz"
+@@ -403,6 +428,7 @@
+ 	someFunc(foo)
+ 
+ 	foo := true
++
+ 	someFunc(false) // want "only cuddled expressions if assigning variable or using from line above"
+ }
+ 
+@@ -436,6 +462,7 @@
+ 		if true && false {
+ 			multiLine := true
+ 			maybeVar := "var"
++
+ 			continue // want "branch statements should not be cuddled if block has more than two lines"
+ 		}
+ 
+@@ -471,11 +498,13 @@
+ 	}
+ 
+ 	end := 10
++
+ 	if v := arr[3:notEnd]; !v { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		// Error
+ 	}
+ 
+ 	notKey := "str"
++
+ 	if v, ok := someMap[someKey]; ok { // want "if statements should only be cuddled with assignments used in the if statement itself"
+ 		// Error
+ 	}
+@@ -486,21 +515,25 @@
+ 
+ 	x := func() {
+ 		var err error
++
+ 		foo = "1" // want "assignments should only be cuddled with other assignments"
+ 	}()
+ 
+ 	x := func() {
+ 		var err error
++
+ 		foo = "1" // want "assignments should only be cuddled with other assignments"
+ 	}
+ 
+ 	func() {
+ 		var err error
++
+ 		foo = "1" // want "assignments should only be cuddled with other assignments"
+ 	}()
+ 
+ 	func() {
+ 		var err error
++
+ 		foo = "1" // want "assignments should only be cuddled with other assignments"
+ 	}
+ 
+@@ -508,21 +541,25 @@
+ 		func() {
+ 			return func() {
+ 				var err error
++
+ 				foo = "1" // want "assignments should only be cuddled with other assignments"
+ 			}
+ 		}()
+ 	}
+ 
+ 	var x error
++
+ 	foo, err := func() { return "", nil } // want "assignments should only be cuddled with other assignments"
+ 
+ 	defer func() {
+ 		var err error
++
+ 		foo = "1" // want "assignments should only be cuddled with other assignments"
+ 	}()
+ 
+ 	go func() {
+ 		var err error
++
+ 		foo = "1" // want "assignments should only be cuddled with other assignments"
+ 	}()
+ }
+@@ -540,10 +577,12 @@
+ 	if err != nil {
+ 		return
+ 	}
++
+ 	a, err := someFn() // want "assignments should only be cuddled with other assignments"
+ 	if err != nil {    // want "only one cuddle assignment allowed before if statement"
+ 		return result, err
+ 	}
++
+ 	b := someFn()                 // want "assignments should only be cuddled with other assignments"
+ 	if err := fn(b); err != nil { // want "only one cuddle assignment allowed before if statement"
+ 		return
+@@ -552,6 +591,7 @@
+ 	if true {
+ 		return
+ 	}
++
+ 	c, err := someFn() // want "assignments should only be cuddled with other assignments"
+ 	if err != nil {    // want "only one cuddle assignment allowed before if statement"
+ 		return result, err
+@@ -567,10 +607,13 @@
+ 	if true {
+ 		b--
+ 	}
++
+ 	b++ // want "assignments should only be cuddled with other assignments"
+ 
+ 	go func() {}()
+-	b++            // want "assignments should only be cuddled with other assignments"
++
++	b++ // want "assignments should only be cuddled with other assignments"
++
+ 	go func() {}() // want "only one cuddle assignment allowed before go statement"
+ }
+ 
+@@ -580,15 +623,19 @@
+ 		_ = 1
+ 		_ = 2
+ 		_ = 3
++
+ 		return "string" // want "return statements should not be cuddled if block has more than two lines"
+ 	})
+ 
+ 	fmt.Println(func() error {
+ 		foo := "foo"
++
+ 		fmt.Println("fmt.Println") // want "only cuddled expressions if assigning variable or using from line above"
+-		if foo == "bar" {          // want "if statements should only be cuddled with assignments"
++
++		if foo == "bar" { // want "if statements should only be cuddled with assignments"
+ 			return fmt.Errorf("bar")
+ 		}
++
+ 		return nil // want "return statements should not be cuddled if block has more than two lines"
+ 	}())
+ }
+@@ -598,10 +645,12 @@
+ 	for i := 0; i < 4; i++ {
+ 		fmt.Println()
+ 	}
++
+ 	Up(3) // want "expressions should not be cuddled with blocks"
+ 
+ 	if autoheight != 3 {
+ 		t.Errorf("height should be 3 but is %d", autoheight)
+ 	}
++
+ 	Down(3) // want "expressions should not be cuddled with blocks"
+ }
+--- a/default_config/line_directive/line_directive.go
++++ b/default_config/line_directive/line_directive.go
+@@ -33,7 +33,6 @@
+ 
+ // want +1 "block should not start with a whitespace"
+ func wsl() bool {
+-
+ 	return true
+ }
+ 
+--- a/default_config/multiline_case/multiline_case.go
++++ b/default_config/multiline_case/multiline_case.go
+@@ -12,11 +12,9 @@
+ 		fmt.Println("ok")
+ 	case true,
+ 		false: // want "block should not start with a whitespace"
+-
+ 		fmt.Println("starting whitespace multiline case")
+ 	case true ||
+ 		false: // want "block should not start with a whitespace"
+-
+ 		fmt.Println("starting whitespace multiline case")
+ 	case true,
+ 		false:
+--- a/default_config/remove_whitespace/remove_whitespace.go
++++ b/default_config/remove_whitespace/remove_whitespace.go
+@@ -3,61 +3,45 @@
+ import "fmt"
+ 
+ func RemoveWhitespaceNoComments() { // want "block should not start with a whitespace"
+-
+ 	a := 1
+ 	if a < 2 { // want "block should not start with a whitespace"
+-
+ 		a = 2
+-
+ 	} // want "block should not end with a whitespace"
+ 
+ 	switch { // want "block should not start with a whitespace"
+-
+ 	case true:
+ 		fmt.Println("true")
+ 
+ 	default:
+ 		fmt.Println("false")
+-
+ 	} // want "block should not end with a whitespace"
+ 
+ 	_ = a
+-
+ } // want "block should not end with a whitespace"
+ 
+ // RemoveWhiteSpaceWithComments keeps comments even when removing newlines.
+ func RemoveWhiteSpaceWithComments() { // want "block should not start with a whitespace"
+ 	// This comment should be kept
+-
+ 	a := 1
+ 	if a < 2 { // want "block should not start with a whitespace"
+-
+ 		// This comment should be kept
+ 		a = 2
+ 		// This comment should be kept
+-
+ 	} // want "block should not end with a whitespace"
+ 
+ 	if a > 2 { // want "block should not start with a whitespace"
+ 		// This comment should be kept
+-
+ 		a = 2
+-
+ 		// This comment should be kept
+ 	} // want "block should not end with a whitespace"
+ 
+ 	if a > 3 { // want "block should not start with a whitespace"
+-
+ 		// This comment should be kept
+-
+ 		a = 2
+-
+ 		// This comment should be kept
+-
+ 	} // want "block should not end with a whitespace"
+ 
+ 	_ = a
+-
+ 	// This comment should be kept as well
+ } // want "block should not end with a whitespace"
+ 
+@@ -65,12 +49,10 @@
+ 	switch 1 {
+ 	case 1: // want "block should not start with a whitespace"
+ 		// Comment
+-
+ 		// Comment
+ 		fmt.Println("1")
+ 	case 2: // want "block should not start with a whitespace"
+ 		// Comment
+-
+ 		// Comment
+ 		fmt.Println("2")
+ 	}
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -18,7 +18,6 @@
+ }
+ 
+ func LeadingSameLineThenBlank() { // on the brace's line
+-
+ 	fmt.Println(1)
+ }
+ 
+@@ -29,47 +28,40 @@
+ 
+ func LeadingBlankAfterComment() {
+ 	// detached
+-
+ 	fmt.Println(1)
+ }
+ 
+ func LeadingBlankBeforeComment() {
+-
+ 	// attached
+ 	fmt.Println(1)
+ }
+ 
+ func LeadingBlanksAround() {
+-
+ 	// alone
+-
+ 	fmt.Println(1)
+ }
+ 
+ func LeadingTwoGroups() { // on the brace's line
+ 	// one
+-
+ 	// two
+-
+ 	/* three */
+ 	fmt.Println(1)
+ }
+ 
+ func LeadingInline() {
+-
+-	/* a */ fmt.Println(1)
++	/* a */
++	fmt.Println(1)
+ }
+ 
+ func LeadingInlineTight() {
+-
+-	/* a */fmt.Println(1)
++	/* a */
++	fmt.Println(1)
+ }
+ 
+ func LeadingMultiLine() {
+ 	/*
+ 		text
+ 	*/
+-
+ 	fmt.Println(1)
+ }
+ 
+@@ -80,35 +72,29 @@
+ 
+ func TrailingDetached() {
+ 	fmt.Println(1)
+-
+ 	// detached
+ }
+ 
+ func TrailingSameLine() {
+ 	fmt.Println(1) // same line
+-
+ }
+ 
+ func TrailingSeveral() {
+ 	fmt.Println(1) // same line
+ 	// next line
+-
+ 	// one
+-
+ 	// two
+-
+ }
+ 
+ func TrailingLeaf() {
+ 	for {
+ 		break
+ 		// attached
+-
+ 		// detached
+ 	}
++
+ 	for {
+ 		break
+-
+ 		// detached
+ 	}
+ 
+@@ -124,7 +110,6 @@
+ }
+ 
+ func ExampleLeading() {
+-
+ 	fmt.Println(1)
+ 
+ 	// Output: 1
+@@ -141,19 +126,15 @@
+ func NestedExample() {
+ 	func() {
+ 		fmt.Println(1)
+-
+ 		// not an example's body
+ 	}()
+ }
+ 
+ func Clauses(n int, v any, ch chan int) {
+ 	switch n {
+-
+ 	case 0:
+-
+ 		fmt.Println(0)
+ 	case 1: // on the colon's line
+-
+ 		fmt.Println(1)
+ 	case 2:
+ 		// attached
+@@ -161,12 +142,10 @@
+ 
+ 	case 3:
+ 		// detached
+-
+ 		fmt.Println(3)
+ 		// trailing
+ 	case 4:
+-
+-		/* tight */fmt.Println(4)
++		fmt.Println(4)
+ 		fmt.Println(4)
+ 		fmt.Println(4)
+ 		// trailing
+@@ -174,23 +153,19 @@
+ 		// trailing too
+ 	default:
+ 		fmt.Println(5)
+-
+ 	}
+ 
+ 	switch v.(type) {
+ 	case int:
+-
+ 		fmt.Println(0)
+ 		// attached
+ 	}
+ 
+ 	select {
+ 	case <-ch:
+-
+ 		fmt.Println(0)
+ 	case ch <- 1:
+ 		// detached
+-
+ 		fmt.Println(1)
+ 		fmt.Println(1)
+ 		fmt.Println(1)
+@@ -200,22 +175,18 @@
+ 
+ func Literals(run func(...func()) func()) func() {
+ 	defer run(func() {
+-
+ 		fmt.Println("argument of a defer")
+ 	})()
+ 
+ 	go run(func() {
+-
+ 		fmt.Println("argument of a go")
+ 	})()
+ 
+ 	run(func() {}, func() {
+-
+ 		fmt.Println("argument of a call")
+ 	})
+ 
+ 	f := run(func() {
+-
+ 		fmt.Println("argument in an assignment")
+ 	})
+ 
+@@ -230,17 +201,14 @@
+ 	}
+ 
+ 	{
+-
+ 		fmt.Println("a bare block")
+ 	}
+ 
+ 	if p.n == 0 {
+ 		f()
+ 	} else if p.n == 1 {
+-
+ 		g()
+ 	} else {
+-
+ 		p.f()
+ 	}
+ 
+@@ -253,7 +221,6 @@
+ 	}
+ 
+ 	return run(func() {
+-
+ 		fmt.Println("argument in a return")
+ 	})
+ }
+@@ -261,21 +228,26 @@
+ func Cuddles(c closer, a, b int, s []int, m map[string]int, ch chan int, v any) (err error) {
+ 	x := a
+ 	y := b
++
+ 	for {
+ 		fmt.Println(x, y)
+ 		break
+ 	}
++
+ 	x = a
++
+ 	switch {
+ 	case x > 0:
+ 	}
+ 
+ 	x = a
++
+ 	switch y {
+ 	case 0:
+ 	}
+ 
+ 	x = a
++
+ 	y = b
+ 	switch y {
+ 	case 0:
+@@ -288,12 +260,14 @@
+ 	}
+ 
+ 	x = a
++
+ 	switch v.(type) {
+ 	case int:
+ 		fmt.Println(y)
+ 	}
+ 
+ 	x = a
++
+ 	y = b
+ 	switch t := v.(type) {
+ 	case int:
+@@ -301,6 +275,7 @@
+ 	}
+ 
+ 	x = a
++
+ 	go c.Close()
+ 
+ 	c.Lock()
+@@ -313,19 +288,24 @@
+ 	}()
+ 
+ 	x = a
++
+ 	y = b
+ 	go fmt.Println(y)
+ 	go fmt.Println(x)
+ 
+ 	x = a
++
+ 	defer c.Close()
+ 
+ 	_ = c.Close()
++
+ 	fmt.Println(x)
+ 	defer c.Close()
+ 
+ 	_ = c.Close()
++
+ 	fmt.Println(x)
++
+ 	defer c.Close()
+ 	fmt.Println(x)
+ 
+@@ -337,24 +317,34 @@
+ 	case <-ch:
+ 	}
+ 	fmt.Println(m["a"])
++
+ 	s = append(s, x)
+ 	y = b
++
+ 	s = append(s, append(s, 1)...)
+ 	s = append(s[:1], y)
+ 
+ 	switch v.(type) {
+ 	}
++
+ 	fmt.Println(x)
+ 
+ 	for i := range s {
+ 		fmt.Println(i)
+ 	}
++
+ 	fmt.Println(x)
++
+ 	var z int
++
+ 	fmt.Println(z)
++
+ 	x++
++
+ 	var w = x
++
+ 	w++
++
+ 	const k = 1
+ 	x = k
+ 
+@@ -373,6 +363,7 @@
+ 	if err = c.Close(); err != nil {
+ 		fmt.Println(x)
+ 	}
++
+ 	if err := c.Close(); err != nil {
+ 		fmt.Println(err)
+ 	}
+@@ -387,12 +378,15 @@
+ 		if i == 0 {
+ 			continue
+ 		}
++
+ 		if r > 0 {
+ 			fmt.Println(r)
+ 			fmt.Println(r)
++
+ 			continue
+ 		}
+ 	}
++
+ 	return fmt.Errorf(
+ 		"%d", x,
+ 	)
+@@ -409,6 +403,7 @@
+ 	use(
+ 		x,
+ 	)
++
+ 	if x > 0 {
+ 		use(x)
+ 	}
+@@ -416,15 +411,19 @@
+ 	y := f(
+ 		1,
+ 	)
++
+ 	use(x)
+ 
+ 	use(
+ 		y,
+ 	)
++
+ 	x = y
++
+ 	var (
+ 		z = 1
+ 	)
++
+ 	use(z)
+ 
+ 	if x > 0 {
+@@ -432,18 +431,23 @@
+ 			use(z)
+ 		}
+ 	}
++
+ 	z = 2
++
+ 	for i := 0; i < 1; i++ {
+ 		use(i)
+ 		use(z)
+ 	}
+ 
+ 	z = 3
++
+ 	for {
+ 		use(1)
+ 		use(z)
++
+ 		break
+ 	}
++
+ 	goto end
+ end:
+ }
+--- a/with_config/include_generated/code.go
++++ b/with_config/include_generated/code.go
+@@ -2,13 +2,11 @@
+ package pkg
+ 
+ func Fn() { // want "block should not start with a whitespace"
+-
+ 	if true { // want "block should not start with a whitespace"
+-
+ 		_ = 1
+ 	}
++
+ 	if false { // want "if statements should only be cuddled with assignments"
+ 		_ = 2
+-
+ 	} // want "block should not end with a whitespace"
+ }

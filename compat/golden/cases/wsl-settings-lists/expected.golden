@@ -1,0 +1,10 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-settings-lists
+# Produced by running golangci-lint on compat/golden/cases/wsl-settings-lists/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+lists.go:14:2:wsl::if statements should only be cuddled with assignments
+lists.go:39:2:wsl::if statements that check an error must be cuddled with the statement that assigned the error

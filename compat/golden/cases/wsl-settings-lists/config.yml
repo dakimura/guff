@@ -1,0 +1,25 @@
+# Golden case: wsl's three list settings over their defaults. They are decoded
+# element by element over the default: an empty list changes nothing, a null
+# element keeps the default's, and a shorter list keeps the default's tail.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wsl
+  settings:
+    wsl:
+      allow-cuddle-with-calls: [Begin]
+      allow-cuddle-with-rhs: []
+      force-err-cuddling: true
+      error-variable-names: [failure]
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

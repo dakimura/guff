@@ -1,0 +1,28 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh wsl-settings-lists
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/wsl-settings-lists/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/lists.go
++++ b/lists.go
+@@ -11,6 +11,7 @@
+ 	x := 1
+ 
+ 	mu.Lock()
++
+ 	if x > 0 {
+ 		use(x)
+ 	}
+@@ -35,7 +36,6 @@
+ 	}
+ 
+ 	failure := do()
+-
+ 	if failure != nil {
+ 		use(failure, y)
+ 	}

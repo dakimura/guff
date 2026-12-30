@@ -1,0 +1,6 @@
+# wsl v4.7.0's analysistest tree (testdata/src), unedited; the `.go.golden` fix
+# outputs are left out (compat/fix records what `--fix` writes). shapes.go is
+# guff's own: comments around blocks, and the statements upstream does not try.
+
+with_config/decl/code.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/with_config/decl/code.go
+shapes/shapes.go  crates/guff-style/tests/testdata/wsl/shapes.go

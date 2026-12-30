@@ -72,3 +72,5 @@ compat/golden/cases/govet-assign-shapes/expected.golden text eol=lf
 crates/guff-lint/tests/testdata/multiline_messages/*.go text eol=lf
 compat/golden/cases/multiline-messages/expected.golden text eol=lf
 compat/golden/cases/multiline-messages-forbidigo-types/expected.golden text eol=lf
+# wsl shapes: the unit test maps edit ends by byte length.
+crates/guff-style/tests/testdata/wsl/shapes.go text eol=lf

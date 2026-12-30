@@ -1,0 +1,21 @@
+# wsl v4.7.0's analysistest tree (testdata/src), unedited; the `.go.golden` fix
+# outputs are left out (compat/fix records what `--fix` writes). shapes.go is
+# guff's own: comments around blocks, and the statements upstream does not try.
+
+default_config/cgo/cgo.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/cgo/cgo.go
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go
+default_config/defer/defer.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/defer/defer.go
+default_config/doc_examples/doc_examples.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/doc_examples/doc_examples.go
+default_config/else_if/else_if.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/else_if/else_if.go
+default_config/fix_advanced/fix_advanced.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/fix_advanced/fix_advanced.go
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/fix_cuddle_blocks/fix_cuddle_blocks.go
+default_config/generated/generated.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/generated/generated.go
+default_config/generated_file/generated_file.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/generated_file/generated_file.go
+default_config/generic_handling/generic_handling.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/generic_handling/generic_handling.go
+default_config/line_directive/line_directive.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/line_directive/line_directive.go
+default_config/line_directive/line_directive.tmpl  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/line_directive/line_directive.tmpl
+default_config/multiline_case/multiline_case.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/multiline_case/multiline_case.go
+default_config/remove_whitespace/remove_whitespace.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/remove_whitespace/remove_whitespace.go
+wip/wip.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/wip/wip.go
+with_config/include_generated/code.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/with_config/include_generated/code.go
+shapes/shapes.go  crates/guff-style/tests/testdata/wsl/shapes.go

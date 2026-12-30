@@ -1,0 +1,21 @@
+# Golden case: wsl v4.7.0's own testdata under the configuration its
+# wsl_test.go runs it with (`AllowCuddleDeclaration = true`), and shapes.go.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - wsl
+  settings:
+    wsl:
+      allow-cuddle-declarations: true
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
