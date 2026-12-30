@@ -1195,7 +1195,8 @@ fn imported_packages_the_build_excludes() {
         let find = |id: &str| resp.packages.iter().find(|p| p.id == id);
         let excluded = |id: &str, dir: &str, ignored: &[&str]| {
             let p = find(id).unwrap_or_else(|| panic!("{pattern} {tests}: no {id}"));
-            let dir = tmp.join(dir);
+            // Collected from its components: the message has the OS separator.
+            let dir: std::path::PathBuf = tmp.join(dir).components().collect();
             assert_eq!(p.errors.len(), 1, "{id}: {:?}", p.errors);
             assert_eq!(p.errors[0].pos, "", "{id}");
             assert_eq!(p.errors[0].msg, format!("build constraints exclude all Go files in {}", dir.display()));
