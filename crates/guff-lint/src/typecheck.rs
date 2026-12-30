@@ -142,6 +142,22 @@
 //! every enabled linter asks the runner for `LoadModeSyntax` (revive alone,
 //! say — not the same set as `fast`), upstream never type-checks a root and
 //! nothing is reported (`SYNTAX_LOAD_MODE_LINTERS` in `lib.rs`).
+//!
+//! # cgo failures
+//!
+//! cgo runs in every load (`go list -compiled`), so a header that is not there
+//! or an unknown `C.name` is the package's `go list` error under any linter. The
+//! main listing does not run it: the error comes with the answer to the cgo
+//! query (`attach_compiled_errors` in guff-packages). `cmd/go` runs cgo on a
+//! package only once its dependencies are built. When one failed, the package
+//! has neither an error of its own nor cgo's output, whether or not cgo would
+//! have liked it, and go/types meets the raw `import "C"`: `could not import C
+//! (cgo preprocessing failed)`, next to the failing dependency's. So it does
+//! when the package is made of `.go` arguments, because golangci-lint drops the
+//! errors that say `# command-line-arguments`.
+//!
+//! Not reported: a failure in a cgo dependency outside the user's modules whose
+//! API is free of C, which guff does not ask about (`cgo_api` in guff-packages).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -235,7 +251,11 @@ pub fn issues_from_package_errors(
             // A build-action error (the compiler's report, an invalid
             // `//go:debug`, a missing function body) of a root that never got
             // built: see [`withdrawn_build_errors`].
-            if withdrawn && err.kind == ErrorKind::List && err.pos.is_empty() && err.msg.starts_with("# ") {
+            if withdrawn
+                && err.kind == ErrorKind::List
+                && err.pos.is_empty()
+                && (pkg.cgo_failed || err.msg.starts_with("# "))
+            {
                 continue;
             }
             let (pos, msg) = anchor_to_first_file(&err.pos, &err.msg, pkg, base);
@@ -407,7 +427,7 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
     if !all
         .iter()
         .chain(roots)
-        .any(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List))
+        .any(|p| p.cgo_failed || p.errors.iter().any(|e| e.kind == ErrorKind::List))
     {
         return Vec::new();
     }
@@ -429,8 +449,9 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         // `Errors` are already non-empty: a root with its own `go list` error
         // shows that error alone (`issues_from_package_errors`), never an
         // import's. (A root whose invalid `//go:debug` was withdrawn because
-        // a dependency failed has none, and does get `could not import`.)
-        if root.errors.iter().any(|e| e.kind == ErrorKind::List) {
+        // a dependency failed has none, and does get `could not import`. The
+        // same goes for cgo's error.)
+        if failures.own_error(root).is_some() {
             continue;
         }
         // A dependency that is itself linted and fails cancels the run before
@@ -499,8 +520,8 @@ impl Failures<'_> {
         }
         self.memo.insert(pkg.id.clone(), None);
         let pkg = self.by_id.get(pkg.id.as_str()).copied().unwrap_or(pkg).clone();
-        let failure = match pkg.errors.iter().find(|e| e.kind == ErrorKind::List) {
-            Some(err) => Some(err.to_string()),
+        let failure = match self.own_error(&pkg) {
+            Some(err) => Some(err),
             None => self
                 .failing_imports(&pkg)
                 .into_iter()
@@ -511,17 +532,37 @@ impl Failures<'_> {
         failure
     }
 
-    /// Every import path of `pkg` whose package fails, at its first spec.
+    /// The `go list` error of `pkg`, unless it is cgo's and a dependency
+    /// failed: cgo never ran then.
+    fn own_error(&mut self, pkg: &Package) -> Option<String> {
+        let err = pkg.errors.iter().find(|e| e.kind == ErrorKind::List)?;
+        if pkg.cgo_failed && pkg.imports.values().any(|imp| self.of(imp).is_some()) {
+            return None;
+        }
+        Some(err.to_string())
+    }
+
+    /// Every import path of `pkg` whose package fails, at its first spec, and
+    /// `C` with them: see the module doc.
     fn failing_imports(&mut self, pkg: &Arc<Package>) -> Vec<FailedImport> {
         let mut out = Vec::new();
-        if !pkg.imports.values().any(|imp| self.of(imp).is_some()) {
+        if !pkg.cgo_failed && !pkg.imports.values().any(|imp| self.of(imp).is_some()) {
             return out;
         }
-        let files = if pkg.has_cgo { &pkg.go_files } else { &pkg.compiled_go_files };
+        let files = if pkg.has_cgo || !pkg.cgo_files.is_empty() { &pkg.go_files } else { &pkg.compiled_go_files };
         let mut done: HashSet<String> = HashSet::new();
         for path in files {
             for (path_lit, line, column) in import_specs(path) {
                 if !done.insert(path_lit.clone()) {
+                    continue;
+                }
+                if path_lit == "C" {
+                    out.push(FailedImport {
+                        file: path.to_string_lossy().into_owned(),
+                        line,
+                        column,
+                        text: "could not import C (cgo preprocessing failed)".into(),
+                    });
                     continue;
                 }
                 let Some(imp) = pkg.imports.get(&path_lit) else {
@@ -821,6 +862,56 @@ mod tests {
             ..(*r).clone()
         });
         assert!(issues_from_import_failures(&[r_own], &all).is_empty());
+    }
+
+    /// A root cgo failed on: its own error, unless a dependency failed too.
+    #[test]
+    fn a_cgo_error_gives_way_to_a_failed_dependency() {
+        let dir = tempfile::tempdir().unwrap();
+        let r_go = dir.path().join("r.go");
+        std::fs::write(&r_go, "package r\n\nimport \"C\"\n\nimport \"x/a\"\n").unwrap();
+        let err = |m: &str| vec![guff_packages::Error { pos: String::new(), msg: m.into(), kind: ErrorKind::List }];
+        let run = |a_errors: Vec<guff_packages::Error>, r_errors: Vec<guff_packages::Error>| {
+            let a = Arc::new(Package { id: "x/a".into(), pkg_path: "x/a".into(), errors: a_errors, ..Package::default() });
+            let r = Arc::new(Package {
+                id: "x/r".into(),
+                pkg_path: "x/r".into(),
+                go_files: vec![r_go.clone()],
+                has_cgo: true,
+                cgo_failed: !r_errors.is_empty(),
+                errors: r_errors,
+                deps: vec!["x/a".into()],
+                imports: [("x/a".to_string(), a.clone())].into_iter().collect(),
+                ..Package::default()
+            });
+            let (roots, all) = ([r.clone()], [a, r]);
+            let withdrawn = withdrawn_build_errors(&roots, &all);
+            let mut issues = issues_from_package_errors(&roots, dir.path(), &withdrawn);
+            issues.extend(issues_from_import_failures(&roots, &all));
+            issues.into_iter().map(|i| (i.line, i.text)).collect::<Vec<_>>()
+        };
+        // No `# x/r` line: cmd/go refuses the flag itself.
+        let own = "invalid flag in #cgo CFLAGS: -fplugin=zz.so";
+        assert_eq!(run(vec![], err(own)), [(1, format!(": {own}"))]);
+        let both = [
+            (3, "could not import C (cgo preprocessing failed)".to_string()),
+            (5, "could not import x/a (-: bad)".to_string()),
+        ];
+        assert_eq!(run(err("bad"), err(own)), both);
+        // Nothing wrong with its own cgo code: never run either.
+        assert_eq!(run(err("bad"), vec![]), both);
+        assert!(run(vec![], vec![]).is_empty());
+        // No cgo output and no error to explain it: `.go` arguments.
+        let r = Arc::new(Package {
+            id: "command-line-arguments".into(),
+            cgo_files: vec![r_go.clone()],
+            go_files: vec![r_go.clone()],
+            cgo_failed: true,
+            ..Package::default()
+        });
+        let issues = issues_from_import_failures(&[r.clone()], &[r]);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!((issues[0].line, &issues[0].text), (3, &both[0].1));
     }
 
     #[test]

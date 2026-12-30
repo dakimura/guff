@@ -15,6 +15,11 @@ cases lint them with both tools.
 | `depembed/` | `r` imports `dep/e`, whose `//go:embed` pattern matches nothing |
 | `depcompile/` | `r` → `dep/b` → `dep/a`, and `a` lists but does not compile (issue #351). With export data `go list -export` compiles `a`, and its report nests the same way. Measured with golangci-lint 2.16.0 / go1.27.5 |
 | `depgoversion/` | `r` → `dep/b` → `dep/a`, and `dep`'s `go.mod` has no `go` line, so `a` is compiled as go1.16: generics, `any`, `comparable`, explicit and implicit instantiation, `min` and `range 1_0` are all refused. Measured with golangci-lint 2.16.0 / go1.27.5 |
+| `depcgo/` | `r` → `dep/b` → `dep/a`, and cgo fails on `a` (an unknown `C.name`) |
+| `depcgounrun/` | the same chain, all three with cgo, and `a` does not compile: cgo never runs on `b` and `r`, so both have a raw `import "C"` left (`could not import C (cgo preprocessing failed)`), and `r`'s own cgo error does not show |
+| `cgoroot/` | not a dependency: cgo fails on the root `p` (`typecheck-cgo`) |
+| `cgoflag/` | the same with a flag cmd/go refuses, under a linter that type-checks nothing (`typecheck-cgo-syntaxonly`) |
+| `cgotest/` | an in-package test for `cgoflag`'s `p`: the error moves to the test file (same case) |
 
 The go.mod files are the golden cases' (`compat/golden/cases/typecheck-dep-*/`).
 

@@ -201,7 +201,7 @@ pub fn go_list_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
         };
 
         let compiled_query = (!want_compiled.is_empty())
-            .then(|| CompiledQuery::new(want_compiled, &response.packages));
+            .then(|| CompiledQuery::new(want_compiled, &response.packages).with_patterns(patterns));
 
         // C-3d: hybrid cold path type-checks stdlib from GOROOT source (seed
         // overlays persist under GUFF_CACHE). Skipping `go list -export` removes
@@ -224,7 +224,7 @@ pub fn go_list_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
             } else {
                 load_or_fetch_stdlib_exports(cfg, &stdlib, timing)
             };
-            let compiled = compiled_job.map_or(Ok(HashMap::default()), |j| {
+            let compiled = compiled_job.map_or(Ok(CompiledAnswer::default()), |j| {
                 j.join().unwrap_or_else(|_| {
                     Err(GoListError::Internal("compiled-files query panicked".into()))
                 })
@@ -244,8 +244,9 @@ pub fn go_list_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
         // A failed cgo query must not abort the run: the packages keep the
         // `GoFiles` fallback, exactly as before this call existed.
         match compiled {
-            Ok(map) => {
-                let attached = attach_compiled_files(&mut response.packages, &map);
+            Ok(answer) => {
+                attach_compiled_errors(&mut response.packages, &answer);
+                let attached = attach_compiled_files(&mut response.packages, &answer.files);
                 if let (true, Some(q)) = (timing, &compiled_query) {
                     eprintln!(
                         "guff:   golist compiled-files {attached} attached / {} cgo pkgs",
@@ -767,6 +768,8 @@ impl SourceDir {
 /// directories the graph found them in.
 struct CompiledQuery {
     paths: Vec<String>,
+    /// The `.go` arguments of the run, when [`FILE_ARGS_PACKAGE`] is in `paths`.
+    file_args: Vec<String>,
     /// `path\tdir` per package. In the cache key, so that an import path that
     /// moves to another directory (`replace`, a go.work `use`, `vendor/`) is
     /// another entry.
@@ -779,7 +782,19 @@ struct CompiledQuery {
     goroot: String,
 }
 
+/// The package `go list` makes of `.go` arguments. No import path names it: to
+/// ask about it is to give the same files again.
+const FILE_ARGS_PACKAGE: &str = "command-line-arguments";
+
 impl CompiledQuery {
+    /// `patterns` are the run's.
+    fn with_patterns(mut self, patterns: &[String]) -> Self {
+        if self.paths.iter().any(|p| p == FILE_ARGS_PACKAGE) {
+            self.file_args = patterns.to_vec();
+        }
+        self
+    }
+
     fn new(paths: Vec<String>, packages: &[Arc<Package>]) -> Self {
         let goroot = crate::immutable::released_goroot(packages.iter().map(Arc::as_ref));
         let want: HashSet<&str> = paths.iter().map(String::as_str).collect();
@@ -801,6 +816,7 @@ impl CompiledQuery {
         mutable_dirs.dedup();
         Self {
             paths,
+            file_args: Vec::new(),
             located,
             mutable_dirs,
             mutable_paths,
@@ -905,6 +921,7 @@ fn compiled_files_cache_path(cfg: &Config, query: &CompiledQuery) -> Option<Path
     args.push(query.goroot.clone());
     args.extend(cgo_env(cfg));
     args.extend(query.located.iter().cloned());
+    args.extend(query.file_args.iter().map(|f| format!("file {f}")));
     let key = golist_cache_key(cfg, &[], &args, false);
     let prefix = key.get(..2).unwrap_or("00");
     Some(
@@ -961,9 +978,9 @@ fn load_or_fetch_compiled_files(
     cfg: &Config,
     query: &CompiledQuery,
     timing: bool,
-) -> Result<HashMap<String, Vec<String>>, GoListError> {
+) -> Result<CompiledAnswer, GoListError> {
     if !golist_cache_enabled(cfg) {
-        return Ok(fetch_compiled_files(cfg, &query.paths)?.0);
+        return fetch_compiled_files(cfg, query);
     }
     let cache_path = compiled_files_cache_path(cfg, query);
     if let Some(p) = cache_path.as_ref() {
@@ -974,21 +991,21 @@ fn load_or_fetch_compiled_files(
                     map.len(),
                 );
             }
-            return Ok(map);
+            return Ok(CompiledAnswer { files: map, ..CompiledAnswer::default() });
         }
     }
     // Before the query, not after: a file saved while `go list` runs must not
     // be recorded as the one it read.
     let sources = cache_path.as_ref().and_then(|_| query.snapshot());
-    let (map, unanswered) = fetch_compiled_files(cfg, &query.paths)?;
+    let mut answer = fetch_compiled_files(cfg, query)?;
     if let (Some(p), Some(sources)) = (cache_path.as_ref(), sources) {
-        if query.is_answered_by(&map, &unanswered) {
-            let entry = CompiledFilesEntry { files: map, sources };
+        if query.is_answered_by(&answer.files, &answer.unanswered) {
+            let entry = CompiledFilesEntry { files: answer.files, sources };
             store_compiled_files_cache(p, &entry);
-            return Ok(entry.files);
+            answer.files = entry.files;
         }
     }
-    Ok(map)
+    Ok(answer)
 }
 
 /// Read-only compiled-files map from disk (no subprocess). `None` on miss.
@@ -1035,7 +1052,7 @@ fn compiled_files_args(chunk: &[String], build_flags: &[String]) -> Vec<String> 
     let mut args = vec![
         "list".to_string(),
         "-e".to_string(),
-        "-json=ImportPath,Dir,CompiledGoFiles".to_string(),
+        "-json=ImportPath,Dir,CompiledGoFiles,Error".to_string(),
         "-compiled=true".to_string(),
         "-test".to_string(),
     ];
@@ -1045,32 +1062,78 @@ fn compiled_files_args(chunk: &[String], build_flags: &[String]) -> Vec<String> 
     args
 }
 
-/// Returns the map, and the import paths `go list` named without any files.
-fn fetch_compiled_files(
-    cfg: &Config,
-    paths: &[String],
-) -> Result<(HashMap<String, Vec<String>>, Vec<String>), GoListError> {
+/// What `go list -compiled` says about the cgo/SWIG packages, by its
+/// `ImportPath` (`p`, `p [p.test]`, …).
+#[derive(Debug, Default)]
+struct CompiledAnswer {
+    /// `CompiledGoFiles`, absolute.
+    files: HashMap<String, Vec<String>>,
+    /// Named without any files.
+    unanswered: Vec<String>,
+    /// Why there are none: cgo failed on the package (a header that is not
+    /// there, an error in the preamble, an unknown `C.name`, `pkg-config`).
+    /// Only running cgo shows it, so the main listing has no such error. Not
+    /// cached, `unanswered` being a reason not to.
+    errors: HashMap<String, Error>,
+}
+
+fn fetch_compiled_files(cfg: &Config, query: &CompiledQuery) -> Result<CompiledAnswer, GoListError> {
     const BATCH: usize = 200;
-    let mut map = HashMap::default();
-    let mut unanswered = Vec::new();
-    for chunk in paths.chunks(BATCH) {
+    let mut answer = CompiledAnswer::default();
+    let paths: Vec<String> = query.paths.iter().filter(|p| *p != FILE_ARGS_PACKAGE).cloned().collect();
+    // Files and import paths do not go in one command.
+    let files = (!query.file_args.is_empty()).then_some(query.file_args.as_slice());
+    for chunk in paths.chunks(BATCH).chain(files) {
         let args = compiled_files_args(chunk, &cfg.build_flags);
         let stdout = invoke_go(cfg, &args)?;
         let stream = serde_json::Deserializer::from_str(&stdout).into_iter::<JsonCompiled>();
         for item in stream {
             let c = item.map_err(|e| GoListError::Json(e.to_string()))?;
             if c.compiled_go_files.is_empty() {
-                unanswered.push(c.import_path);
+                if let Some(err) = &c.error {
+                    answer.errors.insert(c.import_path.clone(), list_error(err));
+                }
+                answer.unanswered.push(c.import_path);
                 continue;
             }
             let files = abs_join(Path::new(&c.dir), &c.compiled_go_files)
                 .into_iter()
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect();
-            map.insert(c.import_path, files);
+            answer.files.insert(c.import_path, files);
         }
     }
-    Ok((map, unanswered))
+    Ok(answer)
+}
+
+/// Give the packages cgo failed on their error, as go/packages does with the
+/// `Error` of its one `go list`: a root shows it as a `typecheck` issue, and an
+/// importer as `could not import`. A package has one `go list` error at most.
+///
+/// golangci-lint throws away the errors that say `# command-line-arguments`
+/// (`parseLoadedPackagesErrors`), so such a package only lacks cgo's output.
+fn attach_compiled_errors(packages: &mut [Arc<Package>], answer: &CompiledAnswer) {
+    if answer.unanswered.is_empty() {
+        return;
+    }
+    let unanswered: HashSet<&str> = answer.unanswered.iter().map(String::as_str).collect();
+    for pkg in packages.iter_mut() {
+        if pkg.errors.iter().any(|e| e.kind == ErrorKind::List) {
+            continue;
+        }
+        let known = |id: &str| unanswered.contains(id) || answer.files.contains_key(id);
+        let key = if known(&pkg.id) { pkg.id.clone() } else { pkg.pkg_path.clone() };
+        if !unanswered.contains(key.as_str()) {
+            continue;
+        }
+        let err = answer.errors.get(&key).filter(|e| !e.msg.contains("# command-line-arguments"));
+        if err.is_none() && pkg.cgo_files.is_empty() {
+            continue;
+        }
+        let pkg = Arc::make_mut(pkg);
+        pkg.errors.extend(err.cloned());
+        pkg.cgo_failed = !pkg.cgo_files.is_empty();
+    }
 }
 
 /// Overwrite `compiled_go_files` for the packages the second call answered for.
@@ -1107,8 +1170,9 @@ pub(crate) fn attach_compiled_files_for_paths(
     }
     let timing = crate::debug::enabled();
     let query = CompiledQuery::new(paths.to_vec(), packages);
-    let map = load_or_fetch_compiled_files(cfg, &query, timing)?;
-    Ok(attach_compiled_files(packages, &map))
+    let answer = load_or_fetch_compiled_files(cfg, &query, timing)?;
+    attach_compiled_errors(packages, &answer);
+    Ok(attach_compiled_files(packages, &answer.files))
 }
 
 /// How hybrid mode may attach warm-GOCACHE third-party export `.a` files.
@@ -2029,8 +2093,8 @@ pub fn peek_cached_graph(
             Vec::new()
         };
         if !want_compiled.is_empty() {
-            let Some(compiled) = peek_compiled_files_cache(cfg, &CompiledQuery::new(want_compiled, &packages))
-            else {
+            let query = CompiledQuery::new(want_compiled, &packages).with_patterns(patterns);
+            let Some(compiled) = peek_compiled_files_cache(cfg, &query) else {
                 return Ok(None);
             };
             attach_compiled_files(&mut packages, &compiled);
@@ -2317,17 +2381,17 @@ fn json_package_to_package(p: &JsonPackage, cfg: &Config) -> Result<Package, GoL
     }
 
     if let Some(err) = &p.error {
-        pkg.errors.push(Error {
-            pos: err.pos.clone(),
-            msg: list_error_message(err),
-            kind: ErrorKind::List,
-        });
+        pkg.errors.push(list_error(err));
     }
 
     pkg.imports = build_import_stubs(&p.imports, &p.import_map);
 
     let _ = cfg;
     Ok(pkg)
+}
+
+fn list_error(err: &JsonPackageError) -> Error {
+    Error { pos: err.pos.clone(), msg: list_error_message(err), kind: ErrorKind::List }
 }
 
 /// The `Msg` x/tools gives a `go list` package error (`golist.go`, x/tools
@@ -3043,6 +3107,8 @@ struct JsonCompiled {
     dir: String,
     #[serde(default, rename = "CompiledGoFiles")]
     compiled_go_files: Vec<String>,
+    #[serde(default, rename = "Error")]
+    error: Option<JsonPackageError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -3497,6 +3563,61 @@ mod tests {
         assert!(hit());
         std::fs::remove_file(dir.join("a_test.go")).expect("rm");
         assert!(!hit(), "file removed");
+    }
+
+    #[test]
+    fn cgo_errors_go_to_the_package_and_its_variants() {
+        let pkg = |id: &str, listed: Option<&str>| {
+            Arc::new(Package {
+                id: id.into(),
+                cgo_files: vec!["x.go".into()],
+                pkg_path: crate::dedup::import_path_of_id(id).into(),
+                errors: listed
+                    .map(|m| Error { pos: String::new(), msg: m.into(), kind: ErrorKind::List })
+                    .into_iter()
+                    .collect(),
+                ..Package::default()
+            })
+        };
+        let mut packages = [
+            pkg("m/a", None),
+            pkg("m/a [m/a.test]", None),
+            pkg("m/a [m/b.test]", None),
+            pkg("m/b", None),
+            pkg("m/c", Some("listed")),
+            pkg("m/d", None),
+            pkg("command-line-arguments", None),
+        ];
+        let stdout = r##"{"ImportPath": "m/a", "Error": {"ImportStack": [], "Pos": "", "Err": "# m/a\nplain\n"}}
+            {"ImportPath": "m/a [m/a.test]", "Error": {"Err": "# m/a\nvariant\n"}}
+            {"ImportPath": "m/c", "Error": {"Err": "again"}}
+            {"ImportPath": "m/d"}
+            {"ImportPath": "command-line-arguments", "Error": {"Err": "# command-line-arguments\nx"}}"##;
+        let mut answer = CompiledAnswer::default();
+        for c in serde_json::Deserializer::from_str(stdout).into_iter::<JsonCompiled>() {
+            let c = c.expect("json");
+            answer.errors.extend(c.error.iter().map(|e| (c.import_path.clone(), list_error(e))));
+            answer.unanswered.push(c.import_path);
+        }
+        attach_compiled_errors(&mut packages, &answer);
+        let got: Vec<(Vec<&str>, bool)> = packages
+            .iter()
+            .map(|p| (p.errors.iter().map(|e| e.msg.as_str()).collect(), p.cgo_failed))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (vec!["# m/a\nplain"], true),
+                (vec!["# m/a\nvariant"], true),
+                (vec!["# m/a\nplain"], true),
+                (vec![], false),
+                (vec!["listed"], false),
+                // Never run, and an error golangci-lint does not show.
+                (vec![], true),
+                (vec![], true),
+            ]
+        );
+        assert!(compiled_files_args(&[], &[]).iter().any(|a| a.starts_with("-json=") && a.ends_with(",Error")));
     }
 
     #[test]

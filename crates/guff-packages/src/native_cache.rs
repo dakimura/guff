@@ -160,7 +160,10 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v23: with a `vendor/`, a listing is only made when `modules.txt` agrees with
 // the `go.mod` files; a v22 one may stand for a tree `go list` refuses. And a
 // C file in a package without cgo is an error, which a v22 graph leaves out.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v23";
+//
+// v24: the files of `P [P.test]` that import "C" come after its test files; a
+// v23 graph has them before.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v24";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

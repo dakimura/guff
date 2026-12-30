@@ -1,0 +1,17 @@
+# Golden case: cgo fails on a dependency, which is not a root (see
+# typecheck-dep-compile), and the root that imports it through another package says so.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

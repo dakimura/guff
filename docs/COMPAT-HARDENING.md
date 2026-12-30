@@ -42266,3 +42266,31 @@ deprecated だが、設定に残している repo がある。旧実装は主な
 速度の作業（PERF_TASKS_V9 の V9-146）で見つけた。同じディレクトリの 2 つのファイルが同じ名前の package を別々のパスから import していると、上流は名前順（バイト順。`B.go` は `a.go` より前）で先のほうを、足りない import に使う。guff はファイルシステムが返す順で調べていて、違う import を足すことがあった。指摘の行はどちらでも同じなので、run の比較では見えない。golden case `goimports-siblings` は fix tier で中身を比べる。
 
 残り 2 つ（main から）は V9-146 の「残り」に書いた。
+
+### 2026-12-31（続き 2）— cgo が失敗する package を `typecheck` として報告する
+
+ヘッダが無い・preamble の構文エラー・未知の `C.name`・`pkg-config` の失敗・許可されない `#cgo` フラグは、`go list -compiled` が cgo を実行して初めて分かる。guff は一覧とは別の 2 回目の `go list` でそれを聞いているが、返ってきた `Error` を読んでいなかった。
+
+- 構文だけの構成（whitespace・revive など）では何も報告せず、ほかの指摘だけを出すか exit 0 で通っていた。
+- 型の要る構成では、cgo 前のソースを型検査した `undefined: C` が代わりに出るか、何も出なかった。
+
+いまは上流と同じく package の `go list` のエラーになり、root なら `typecheck`、importer なら `could not import` になる。失敗した答えは従来どおりキャッシュしない（ライブラリを入れれば直るため）ので、2 回目の実行でも出る。
+
+**依存が失敗すると cgo は走らない**: 上流は、依存がビルドできない cgo の package に、その package 自身の cgo のエラーではなく `could not import C (cgo preprocessing failed)` を出す。cgo のコードが正しくても出る。
+
+**`.go` ファイルを引数にした cgo の package**: `go list` はこれを `command-line-arguments` と呼ぶが、その名前では聞けない。guff は聞いて失敗し、正しいコードにも `undefined: C` を報告して、ほかの指摘を消していた。元のファイル引数で聞くようにした。cgo が失敗したときは、上流がこの package のエラーを捨てるので `could not import C` になる（9 組 × 3 設定で全件一致。main は 27 通り中 18 がずれていた）。
+
+**`--watch`**: cgo のエラーは一覧に入るので、直しても残り続ける。cgo が失敗している間は、`.go` か C のソース・ヘッダが変わったら一覧から取り直す。
+
+**同じ package に `_test.go` があるとき**: 位置の無いエラーは package の最初のファイルに付く。`P [P.test]` の `GoFiles` は、テストを含む Go ファイルの後ろに cgo のファイルが来る。native lister はテストを最後に置いていたので、上流が `a_test.go:1` と書くところを `a.go:1` と書いていた（`go list` 経由では正しかった）。
+
+測定（2.16.0 と cold / warm）
+- 失敗の形 10 種 × 4 構成 × 7 通りの対象で 280 通り中 276 が一致（go1.26 のとき。go1.27 では下の「残り」の 14 通りもずれる）。残る 4 は `_test.go` のある package とその importer を両方 lint する形で、どちらが先に run を止めるかの競合（toy では 12 回とも importer 側が先だった。alertmanager では逆）。
+- 依存との組み合わせ 16 種 × 4 構成 × 3 通りの対象で 192 通り中 184 が一致。ずれは「残り」の上 2 つ。
+- corpus の cgo を使う 21 repo: errcheck＋whitespace で、もともと全件 `typecheck` だった 3 repo 以外は出力不変。whitespace だけの設定では datadog-agent が 340 件 → 上流と同じ 1 件、milvus が 0 件（exit 0）→ 上流と同じ 1 件。
+- golden: `typecheck-cgo`・`typecheck-cgo-syntaxonly`・`typecheck-dep-cgo`・`typecheck-dep-cgo-unrun`。文言は cmd/go 自身のものだけを使う（C コンパイラの文言は環境で違う）。
+
+残り
+- ユーザーの module の外にあり、API に C が出ない cgo の依存（`cgo_api`、V9-137・138）は `go list` に聞かないので、壊れていても報告しない（main から）。聞くと cold の速さを失う。
+- 依存が失敗した root に型エラーもあるとき、上流は両方を出すが、guff は import の失敗だけを出す（cgo と無関係、main から）。
+- cgo の package に型エラーがあるとき、go1.27 のコンパイラは `(C.f)() + "a" (mismatched types C.int and …)` と C の名前で書くが、guff は `_Cfunc_f`・`_Ctype_int` と書く（main から。go1.26 では上流もそう書いた）。
