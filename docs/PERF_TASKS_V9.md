@@ -5101,6 +5101,39 @@ repo 自身の設定（どれも gosec が有効）:
 
 **残り**: kubernetes・datadog-agent・dagger（go.work、または作業ディレクトリと別のモジュール）。
 
+### V9-145 — `go work vendor` した repo でも、`go list` を起動しない（**完了 / 2026-12-30。kubernetes `./...` の warm が 0.47s → 0.16s、`--no-cache` が約 4.4s → 1.36s。kubevirt の warm が 1.57s → 0.67s**）
+
+go.work の隣に `vendor/` がある木は、native lister がまるごと `go list` に任せていました。kubernetes と kubevirt がこの形で、一覧作りが warm の run の大半を占めていました。
+
+**直し方**（`crates/guff-golist/src/vendor.rs`）: `modules.txt` の読み取り（`readVendorList`）と、go.mod・go.work との突き合わせ（`checkVendorConsistency`）を移植し、cmd/go が `vendor/` を既定で使う条件（`setDefaultBuildMod`: go 1.14 以上、かつ `## workspace` の印がモードと合う）のときだけ使います。
+
+- workspace の `vendor/` では、依存の版は `modules.txt` だけで決まるので、module graph を読みません。
+- `modules.txt` が go.mod と食い違う木は `go list` に任せます。main はこれを見ずに指摘を出していましたが、上流は exit 3 です。
+- `modules.txt` が無い・空、`vendor/` の下を直接指した引数、`go work vendor` した木を go.work 抜きで開いた形も任せます。
+
+**実測**（開発機、main と交互に 3 回の中央値。出力はどの組も一致）:
+
+| 対象 | 実行 | wall | user | peak RSS |
+|---|---|---|---|---|
+| kubernetes `./...`（misspell） | warm | 0.47s → 0.16s | 0.38s → 0.21s | 584 → 126 MB |
+| 同上 | `--no-cache` | 4.39s → 1.36s | 7.99s → 3.54s | 2,609 → 2,161 MB |
+| kubernetes `./pkg/kubelet/...`（misspell・errcheck・govet、GOOS=linux） | warm | 0.24s → 0.17s | 0.14s → 0.09s | 180 → 57 MB |
+| 同上 | `--no-cache` | 1.95s → 1.25s | 4.12s → 2.63s | 1,281 → 1,153 MB |
+| kubevirt `./...`（repo の設定、GOOS=linux・cgo） | warm | 1.59s → 0.67s | 2.35s → 0.94s | 522 → 460 MB |
+| 同上 | `--no-cache` | 3.63s → 2.54s | 13.97s → 12.83s | 1,650 → 1,592 MB |
+
+kubevirt の warm が 0.4s を一覧に使うのは、エラーのある一覧（次の段落）をキャッシュしないからです。
+
+**一緒に直した誤り**: cgo を使わない package に `.c`・`.cc`・`.m`・`.f`・`.swig` などがあると、`go list` は `C source files not allowed when not using cgo or SWIG` をその package のエラーにします。native lister は黙って通していました（main から。vendor とは無関係に全 repo で）。詳しくは COMPAT-HARDENING の同日の項。
+
+**`go list` との一致**: corpus 127 repo × tests の有無 × export の有無で一覧を main と比べ、125 repo が同一。違うのは kubernetes（一覧できるようになった）と kubevirt（任せる理由が変わった）だけです。kubernetes は linux・darwin とも `GUFF_NATIVE_LIST=verify` が OK（最大 3,866 package）。乱数の vendor の木（go の版・`## workspace`・`replace`・`explicit`・`-mod`・食い違い）を `go list` と比べ、残った差は次の「残り」の 2 つだけです（最初の 3,000 件あまりで、main の差は 99 件、いまは 20 件。20 件はどれも `Module.Version`）。
+
+**残り**:
+- kubevirt を macOS で `./...` すると、Linux 専用の package を import しているので `go list` に回ります（`build constraints exclude all Go files` を native が答えない）。判定の分だけ warm が約 0.06s 遅くなります。
+- native lister は go.sum の不足を見ません（main から）。
+- vendor を使わない workspace で、`replace` されたモジュールの `Module.Version` に置き換え先の版を入れます（`go list` は元の版。main から）。読むコードは無いので指摘は変わりません。
+- `[P.test]` の `EmbedFiles` に、native はテスト用の embed も入れます（main から）。値を読む linter は無いので指摘は変わりません。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

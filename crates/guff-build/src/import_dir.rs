@@ -100,8 +100,12 @@ impl Context {
             .collect();
         names.sort();
 
+        let mut foreign: Vec<String> = Vec::new();
         for name in names {
             if !name.ends_with(".go") {
+                if foreign_language(&name).is_some() {
+                    foreign.push(name);
+                }
                 continue;
             }
             // Go's matchFile rejects these without reading; keep them out of
@@ -300,8 +304,62 @@ impl Context {
             }));
         }
 
+        if !foreign.is_empty() && pkg.cgo_files.is_empty() {
+            pkg.misplaced_sources = self.misplaced_sources(&pkg.dir, &foreign)?;
+        }
         Ok(())
     }
+
+    /// See [`Package::misplaced_sources`]. `names` are the sources of a package
+    /// without cgo files in the languages of [`foreign_language`], sorted.
+    fn misplaced_sources(&self, dir: &Path, names: &[String]) -> Result<Option<(&'static str, Vec<String>)>, BuildError> {
+        let mut built: Vec<(&'static str, &String)> = Vec::new();
+        for name in names {
+            let Some(language) = foreign_language(name) else { continue };
+            if name.starts_with(['_', '.']) || !(self.use_all_files || self.good_os_arch_file(name, &mut None)) {
+                continue;
+            }
+            let path = dir.join(name);
+            if path.is_dir() {
+                continue;
+            }
+            // One that cannot be read has no constraint either.
+            let content = fs::read(&path).unwrap_or_default();
+            if self.use_all_files || self.should_build_other(&content)? {
+                built.push((language, name));
+            }
+        }
+        // Without cgo `cmd/go` forgets about all of them but Fortran.
+        if self.cgo_enabled && built.iter().any(|(language, _)| *language == SWIG) {
+            return Ok(None);
+        }
+        let languages: &[&'static str] =
+            if self.cgo_enabled { &["C", "C++", "Objective-C", "Fortran"] } else { &["Fortran"] };
+        Ok(languages.iter().find_map(|wanted| {
+            let files: Vec<String> =
+                built.iter().filter(|(language, _)| language == wanted).map(|(_, name)| (*name).clone()).collect();
+            (!files.is_empty()).then_some((*wanted, files))
+        }))
+    }
+}
+
+/// Whether [`Package::misplaced_sources`] may depend on a file of this name.
+pub fn is_foreign_source(name: &str) -> bool {
+    foreign_language(name).is_some()
+}
+
+const SWIG: &str = "SWIG";
+
+/// `fileListForExt`, for the files that `cmd/go` takes with cgo or SWIG alone.
+fn foreign_language(name: &str) -> Option<&'static str> {
+    Some(match name.rsplit_once('.')?.1 {
+        "c" => "C",
+        "cc" | "cpp" | "cxx" => "C++",
+        "m" => "Objective-C",
+        "f" | "F" | "for" | "f90" => "Fortran",
+        "swig" | "swigcxx" => SWIG,
+        _ => return None,
+    })
 }
 
 /// Bytes to read from each `.go` file for build-tag / package / import scan.

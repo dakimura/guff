@@ -66,10 +66,9 @@ struct Graph<'a> {
     queued: FxHashSet<(ModVersion, Pruning)>,
 }
 
-/// `readModGraph` with `workspace` pruning.
-///
-/// Bails where `go list` has something to download or to say.
-pub(crate) fn select(workspace: &Workspace, cache: &ModCache, toolchain: Option<&str>) -> Result<Selection, Bail> {
+/// The `go.mod` files of a workspace, by module path, and whether they and
+/// `go.work` are ones that `go list` takes together.
+fn read_mains(workspace: &Workspace) -> Result<FxHashMap<&str, ModText>, Bail> {
     let modules = &workspace.modules;
     // `module ./a listed in go.work file requires go >= 1.22`.
     let work_go = workspace.go_version.as_deref().unwrap_or("1.18");
@@ -81,10 +80,23 @@ pub(crate) fn select(workspace: &Workspace, cache: &ModCache, toolchain: Option<
     }
     // `workspace` has read these files, without looking closely.
     read_main(&workspace.root.join("go.work"))?;
-    let main = modules
+    modules
         .par_iter()
         .map(|m| Ok((m.mod_file.module_path.as_str(), read_main(&m.dir.join("go.mod"))?)))
-        .collect::<Result<FxHashMap<&str, ModText>, Bail>>()?;
+        .collect()
+}
+
+/// What is left of [`select`] with a `vendor/`, which has no graph to load.
+pub(crate) fn check_mains(workspace: &Workspace) -> Result<(), Bail> {
+    read_mains(workspace).map(|_| ())
+}
+
+/// `readModGraph` with `workspace` pruning.
+///
+/// Bails where `go list` has something to download or to say.
+pub(crate) fn select(workspace: &Workspace, cache: &ModCache, toolchain: Option<&str>) -> Result<Selection, Bail> {
+    let modules = &workspace.modules;
+    let main = read_mains(workspace)?;
     let mut graph = Graph {
         workspace,
         cache,

@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gowork-vendor
+# Produced by running golangci-lint on compat/golden/cases/gowork-vendor/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:10:5:errcheck::Error return value of `b.G` is not checked
+a.go:11:5:errcheck::Error return value of `d.F` is not checked
+a.go:12:7:errcheck::Error return value of `sub.F` is not checked

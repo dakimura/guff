@@ -161,7 +161,7 @@ fn an_import_is_looked_for_in_every_module_that_could_hold_it() {
 fn vendor_mode_has_the_same_boundary() {
     let go_mod = "require ex.com/x/api v1.0.0\nreplace ex.com/x/api => ./api";
     let vendored = [
-        ("main/vendor/modules.txt", "# ex.com/x/api v1.0.0 => ./api\n## explicit; go 1.22\nex.com/x/api\n"),
+        ("main/vendor/modules.txt", "# ex.com/x/api v1.0.0 => ./api\n## explicit; go 1.22\nex.com/x/api\n# ex.com/x/api => ./api\n"),
         ("main/vendor/ex.com/x/api/a.go", P),
         ("main/api/a.go", P),
         ("main/api/go.mod", "module ex.com/x/api\n\ngo 1.22\n"),
@@ -452,7 +452,7 @@ fn a_replacement_and_a_vendored_copy_are_read_for_themselves() {
 
     let vendor = root.join("main/vendor");
     fs::create_dir_all(vendor.join("ex.com/d")).unwrap();
-    fs::write(vendor.join("modules.txt"), "# ex.com/d v1.0.0 => ex.com/f v1.0.0\n## explicit\nex.com/d\n").unwrap();
+    fs::write(vendor.join("modules.txt"), "# ex.com/d v1.0.0 => ex.com/f v1.0.0\n## explicit\nex.com/d\n# ex.com/d => ex.com/f v1.0.0\n").unwrap();
     for (n, name) in ["a.go", "b.go", "c.go"].iter().enumerate() {
         fs::write(vendor.join("ex.com/d").join(name), P).unwrap();
         assert_eq!(files(), n + 1, "vendored, edited");
@@ -497,7 +497,7 @@ fn what_is_left_to_go_list() {
                 ("main/vendor/ex.com/x/api/a.go", P),
             ],
         );
-        fs::write(root.join("main/go.mod"), format!("module ex.com/x\n\ngo {go}\n")).unwrap();
+        fs::write(root.join("main/go.mod"), format!("module ex.com/x\n\ngo {go}\n\nrequire ex.com/y v1.0.0\n")).unwrap();
         assert_eq!(found(&root, "main", "ex.com/x/api"), want, "go {go}");
         let _ = fs::remove_dir_all(&root);
     }

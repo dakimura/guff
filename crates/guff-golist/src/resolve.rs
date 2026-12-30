@@ -29,7 +29,8 @@ pub struct ResolvedModule {
     /// Package id as reported by `go list` (may be `vendor/...` for GOROOT).
     pub pkg_id: String,
     /// In a workspace: a module whose own `go.mod` had no bearing on the
-    /// versions selected.
+    /// versions selected. With a `vendor/` outside one: a module its `go.mod`
+    /// does not require.
     pub implicit: bool,
 }
 
@@ -118,19 +119,16 @@ impl<'a> Resolver<'a> {
         goroot: &'a Path,
         vendor: Option<&'a VendorIndex>,
     ) -> Result<Self, Bail> {
-        let modules = build_list(workspace, cache, goroot)?;
+        let modules = build_list(workspace, cache, goroot, vendor)?;
         check_multiple_paths(&modules)?;
         Ok(Self {
             cache,
             goroot,
             vendor,
             modules,
-            unlisted_vendored: workspace
-                .modules
-                .iter()
-                .any(|m| go_version_less(m.mod_file.go_version.as_deref().unwrap_or("1.16"), "1.23")),
+            unlisted_vendored: go_version_less(workspace.go_version.as_deref().unwrap_or("1.16"), "1.23"),
             main_go: match &workspace.modules[..] {
-                [main] if !workspace.root.join("go.work").is_file() => main.mod_file.go_version.as_deref(),
+                [main] if !workspace.has_go_work() => main.mod_file.go_version.as_deref(),
                 _ => None,
             },
             local_go: Default::default(),
@@ -216,7 +214,7 @@ impl<'a> Resolver<'a> {
             }
         }
         if let Some(v) = self.vendor {
-            let vendored = in_vendor(import_path, v)?;
+            let vendored = in_vendor(import_path, v, self.main_go.is_some())?;
             if vendored.is_none()
                 && self.unlisted_vendored
                 && !found.is_empty()
@@ -443,7 +441,10 @@ fn go_line(text: &str) -> Result<String, &str> {
 
 /// ImportPath stays the module path; Dir is under vendor/. Module.Dir/GoMod are
 /// omitted by `go list`.
-fn in_vendor(import_path: &str, v: &VendorIndex) -> Result<Option<Resolved>, Bail> {
+///
+/// `one_module`: outside a workspace, a module that go.mod does not require is
+/// not to be imported from directly.
+fn in_vendor(import_path: &str, v: &VendorIndex, one_module: bool) -> Result<Option<Resolved>, Bail> {
     let Some(mod_meta) = v.module_for(import_path) else {
         return Ok(None);
     };
@@ -469,13 +470,15 @@ fn in_vendor(import_path: &str, v: &VendorIndex) -> Result<Option<Resolved>, Bai
             go_version: mod_meta.go_version.clone(),
             standard: false,
             pkg_id: import_path.to_string(),
-            implicit: false,
+            implicit: one_module && !mod_meta.explicit,
         },
     )))
 }
 
 /// The main modules and what they require: in a workspace of each module the
-/// version [`graph::select`] finds, and otherwise what the `go.mod` says.
+/// version [`graph::select`] finds, and otherwise what the `go.mod` says. With
+/// a `vendor/` the graph is `modules.txt`, and no package comes from the
+/// modules in the list: [`check_multiple_paths`] is all they are for.
 ///
 /// A `replace` without a `require` adds nothing: `go list` says `module m
 /// provides package p and is replaced but not required`.
@@ -483,6 +486,7 @@ fn build_list<'a>(
     workspace: &'a Workspace,
     cache: &ModCache,
     goroot: &Path,
+    vendor: Option<&VendorIndex>,
 ) -> Result<FxHashMap<String, Module<'a>>, Bail> {
     // `directRequirements`: one main module that needs it itself is enough.
     let direct: FxHashSet<&str> = workspace
@@ -492,29 +496,34 @@ fn build_list<'a>(
         .filter(|req| !req.indirect)
         .map(|req| req.path.as_str())
         .collect();
-    let required = |path: String, version: String, implicit: bool| {
+    let of_build_list = |path: String, version: String, implicit: bool| {
         let replace = workspace.replacement(&path, &version);
         let indirect = !direct.contains(path.as_str());
         (path, Module::Required { version, indirect, implicit, replace })
     };
-    let mut modules: FxHashMap<String, Module<'a>> = if workspace.root.join("go.work").is_file() {
+    let mut modules: FxHashMap<String, Module<'a>> = if workspace.has_go_work() && vendor.is_none() {
         let mut selection = graph::select(workspace, cache, toolchain_version(goroot).as_deref())?;
         std::mem::take(&mut selection.versions)
             .into_iter()
             .map(|(path, version)| {
                 let implicit = !selection.is_loaded(&path, &version);
-                required(path, version, implicit)
+                of_build_list(path, version, implicit)
             })
             .collect()
     } else {
+        if workspace.has_go_work() {
+            graph::check_mains(workspace)?;
+        }
         let mut selected: FxHashMap<&str, &str> = FxHashMap::default();
-        for req in workspace.modules.iter().flat_map(|wm| &wm.mod_file.requires) {
-            let version = selected.entry(&req.path).or_insert(&req.version);
-            if version_cmp(&req.version, version).is_gt() {
-                *version = &req.version;
+        let required = workspace.modules.iter().flat_map(|wm| &wm.mod_file.requires).map(|r| (&r.path, &r.version));
+        let vendored = vendor.iter().flat_map(|v| &v.modules).filter(|m| m.provides).map(|m| (&m.path, &m.version));
+        for (path, version) in required.chain(vendored) {
+            let highest = selected.entry(path).or_insert(version);
+            if version_cmp(version, highest).is_gt() {
+                *highest = version;
             }
         }
-        selected.into_iter().map(|(path, version)| required(path.into(), version.into(), false)).collect()
+        selected.into_iter().map(|(path, version)| of_build_list(path.into(), version.into(), false)).collect()
     };
     for wm in &workspace.modules {
         modules.insert(wm.mod_file.module_path.clone(), Module::Main(wm));

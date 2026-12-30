@@ -20,6 +20,7 @@ mod wd;
 pub mod source_stash;
 
 pub use context::{default_context, default_tool_tags, goroot_release, host_platform, knows_goexperiments, release_tags_for_version, Context, DEFAULT};
+pub use import_dir::is_foreign_source;
 pub use import_path::is_local_import;
 pub use match_file::MatchError;
 pub use module::{

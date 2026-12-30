@@ -1,0 +1,17 @@
+# Golden case: the error of typecheck-c-source in a dependency, reported on the
+# root that imports it.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -41705,7 +41705,7 @@ go.work では、guff は `use` したモジュールの `require` の最大値�
 
 テスト: golden `gowork-selected-versions`（7 形）、`module_lookup.rs` の 3 本、`cache_list_edits_test.rs` の `the_requirements_of_a_module_without_a_listed_package`、`graph.rs` の単体テスト。
 
-残り: `go work vendor` した木（kubernetes・kubevirt）は `go list` に任せたまま。
+残り: `go work vendor` した木（kubernetes・kubevirt）は `go list` に任せたまま（2026-12-30 に対応。PERF_TASKS_V9 の V9-145）。
 
 ### 2026-12-28 — 一覧と設定のコマンドを揃える（`linters --json`・`formatters`・`help linters`・`config path`）、`fmt` のフラグ
 
@@ -42153,3 +42153,21 @@ copylocks は govet の既定で有効。x/tools v0.53.0 の `copylock.go` と�
 テスト: golden `govet-copylocks-shapes`（192 件。直す前は 184 行の差）・`govet-copylocks-upstream`、単体テスト `copylocks_finds_locks_the_way_upstream_does`。
 
 残り（どれも typecheck の文言で、直す前から。測ったのは 1 例ずつ）: 同名の宣言が重なるとき、上流には `other declaration of X` の行が続くが guff は出さない。generic の再帰型 `type G[P any] [2]G[P]` は、上流が `3:6` で `G[P] refers to itself`、guff は `3:18` で `G refers to itself`。
+
+### 2026-12-30 — cgo を使わない package の C ソース、go.mod と食い違う `vendor/`
+
+native lister が `go work vendor` の木を扱えるようにする作業（PERF_TASKS_V9 の V9-145）で、`go list` と比べて見つけた 2 つ。
+
+**C ソースのある package**: `import "C"` の無い package に `.c`・`.cc`・`.m`・`.h` 以外の C 系・Fortran・SWIG のファイルがあると、`go list` は `C source files not allowed when not using cgo or SWIG: x.c` をその package のエラーにし、上流は typecheck の指摘だけを出す。guff は何も言わずに linter の指摘を出していた。`load/pkg.go` の判定を移植した（1 つの package で報告する言語は最初の 1 つだけ。ビルド制約で外れたファイルは数えない。標準ライブラリは対象外）。`[P.test]` も同じエラーを引き継ぐ。一覧のキャッシュは、これらのファイルの大きさと時刻も照合する（鍵は v23）。
+
+**食い違う `vendor/`**: `modules.txt` が go.mod と合わないと、上流は exit 3 で終わる。guff は古い `vendor/` のまま指摘を出していた。`checkVendorConsistency` を移植し、合わない木は `go list` に任せる。`module_lookup.rs` の fixture 3 つは、`go list` が実際に断る木だったので、`modules.txt` を go.mod に合わせた。
+
+制約の読み方は、2 秒以上変わっていないディレクトリに `cmd/go` が使う `modindex` に合わせた（書いた直後だけは `go/build` が読み、答えが違うことがある）。先頭のコメントを読めないファイル（NUL、閉じないコメント、`//go:build` の重複）は制約なしとして数える。構文が壊れた `//go:build` は package のエラーなので `go list` に任せる。
+
+空の `vendor/` を後から作ったときも、一覧のキャッシュを使わない（`go list` は断る）。
+
+**測定**: ファイルの形 26 通り × cgo の有無を go 1.27.5 の `go list` と比べて全部一致。guff の出力は、1 package ずつ 2.16.0 と比べて一致（SWIG だけは手元に `swig` が無く、比べていない）。
+
+テスト: golden `gowork-vendor`・`typecheck-c-source`・`typecheck-dep-c-source`、`vendored_workspace.rs`、`misplaced_sources.rs`。
+
+残り（どちらも native lister が見ていない形で、`go list` はエラーにする）: `.s`・`.h`・`.sx` にある構文の壊れた `//go:build`。`import "ex.com/a/vendor/ex.com/d"` のように `vendor/` を含む import パス（`must be imported as ex.com/d`）。
