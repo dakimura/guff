@@ -14,7 +14,6 @@ path = "src/lib.rs"
 [dependencies]
 guff-ast = { path = "../guff-ast" }
 guff-analysis = { path = "../guff-analysis" }
-guff-types = { path = "../guff-types" }
 rustc-hash = "2"
 
 [dev-dependencies]

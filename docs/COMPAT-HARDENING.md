@@ -42107,4 +42107,24 @@ ST1006 は既定の設定で有効で、`func (self *List[T]) Len()` のよう�
 
 テスト: golden `staticcheck-typeparam-bounds`・`unparam-rangefunc`、単体テスト `unused_type_params_get_their_constraint_interface`・`sa5008_reads_single_type_constraints`・`sa6001_reads_the_core_type_of_the_map`・`unparam_keeps_code_after_a_range_over_a_panicking_iterator`。
 
-残り: `for m[k] = range 3 {}` で、guff の ineffassign は `k` への代入を無駄と報告する（上流は報告しない。直す前から）。
+残り: `for m[k] = range 3 {}` で、guff の ineffassign は `k` への代入を無駄と報告していた（次の項で修正）。
+
+### 2026-12-30 — ineffassign: 歩き方と変数の同一性を上流に揃える
+
+ineffassign は既定で有効。上流（v0.2.0）は `ast.Visitor` で、case の無いノードは `ast.Walk` の既定どおり中を歩き、変数は go/parser の `Ident.Obj` で区別する。guff は手書きの腕にある文と式だけを歩き、変数を go/types の object で区別していた。`cfg.rs` を `builder.Visit` の移植に書き直した（残りのノードは `for_each_child`、変数の鍵は parser の `Object`）。型情報は読まなくなった。
+
+**直った誤報**:
+- `for m[k] = range xs`・`for s.f = range`・`for *p = range` の `k`・`s`・`p`（range の左辺は代入の左辺として歩く）。
+- 複合リテラルの型・型引数・型アサーションの型・`case` の型で読む変数（`[len(a)]int{}`）。
+- 名前付き戻り値と `defer` のある関数で、`go f()` と、リテラルの型の中の `pkg.T`・`*T` は panic しうる操作として扱う。tailscale の `res = reconcile.Result{}` の後に `return reconcile.Result{}, nil` が続く形がこれで、corpus の実コードで出ていた誤報。
+- type switch の `x` は全節で 1 つの object。ある節の `&x` やクロージャでの捕捉は、ほかの節の `x` にも効く。
+
+**直った見落とし**: 全節が先に上書きする `switch x := v.(type)` の `x`、`for (k) = range` の `k`、同じファイルで関数より後に宣言した package 変数への、続けて 2 回の代入。
+
+**歩かないもの**（上流も同じ）: 局所の `const`・`type` 宣言の中と、`var x [len(a)]int` の型。上流の `GenDecl` の case は VAR 以外でも nil を返す。`len(a)` にしか使わない `a` への代入は無駄と報告される。
+
+**測定**: 乱数の 57 package（4,560 関数。ラベル・goto・select・type switch・range の左辺・defer・クロージャを混ぜた）で、2.16.0 の 23,151 件と全部一致した。`check-escaping-errors: true` でも一致した。直す前は 4,293 行の差があった。corpus の 127 repo では、両方の設定で差は上の tailscale の 1 件だけ（消えた側で、上流も 0 件）。
+
+テスト: golden `ineffassign-walk`（35 件。直す前は 29 行の差）、単体テスト `ineffassign_walks_range_targets_as_expressions`・`ineffassign_tracks_one_type_switch_variable_for_all_clauses`・`ineffassign_walks_the_types_and_statements_upstream_walks`。
+
+残り: `+` が 25,000 段つながった式を、生成ファイルでない対象パッケージに置くと、guff はスタックを使い切って落ちる（直す前から。15,000 段は通る）。

@@ -21,44 +21,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let check_escaping_errors = pass
         .settings::<Options>("ineffassign")
         .is_some_and(|o| o.check_escaping_errors);
-    let info = pass
-        .types_info()
-        .ok_or_else(|| "ineffassign requires types info".to_string())?;
-
-    // Upstream keys its variable table on `*ast.Object`, which the *parser*
-    // fills in — so an identifier it cannot resolve within the file has a nil
-    // `Obj` and is never tracked at all. The two that matter are a name that
-    // arrives through a dot import and anything from the universe scope: guff
-    // resolves both through the type checker, which does know them, and then
-    // reported an assignment to another package's variable as an ineffectual
-    // assignment to a local (velero's `ReportData`, reached through
-    // `. "github.com/vmware-tanzu/velero/test"`).
-    let own = pass.type_pkg().zip(
-        pass.pkg()
-            .type_artifacts
-            .as_ref()
-            .map(|a| &a.objects),
-    );
-    // Without the arena there is nothing to filter on; keeping every object
-    // is what guff did before and stays the safer default.
-    let objs = cfg::Objs::new(info, own);
-
-    // Package-level vars are declared in one file and assigned/read in others
-    // (e.g. gin `codec/json` `var API` + `init` in build-tagged files). Mark
-    // them as escaping once for the whole package before per-file CFGs.
-    let package_escape_objs = cfg::package_level_var_objs(pass.files(), objs);
-
     let mut pending = Vec::new();
     for file in pass.files() {
         if is_generated_at(pass, file.file_start.0 as u32) {
             continue;
         }
-        pending.extend(cfg::analyze_file(
-            &file.decls,
-            objs,
-            &package_escape_objs,
-            check_escaping_errors,
-        ));
+        pending.extend(cfg::analyze_file(file, check_escaping_errors));
     }
 
     for (pos, message) in pending {

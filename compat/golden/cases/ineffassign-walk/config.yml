@@ -1,0 +1,22 @@
+# Golden case: which nodes ineffassign v0.2.0 walks, and whose objects it uses.
+#
+# Upstream is an `ast.Visitor` keyed on go/parser's `Ident.Obj`. guff used to
+# walk the statements and expressions it had an arm for and to key on go/types
+# objects, which both reported live stores (`for m[k] = range xs`, a variable
+# read only in a composite literal's type) and missed dead ones (the variable of
+# a type switch every clause overwrites, a package-level variable declared below
+# the function).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - ineffassign
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

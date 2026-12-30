@@ -1,0 +1,3 @@
+walk/ranges.go  crates/guff-ineffassign/tests/testdata/walk/ranges.go
+walk/typeswitch.go  crates/guff-ineffassign/tests/testdata/walk/typeswitch.go
+walk/types.go  crates/guff-ineffassign/tests/testdata/walk/types.go
