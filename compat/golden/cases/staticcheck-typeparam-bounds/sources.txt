@@ -1,0 +1,6 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+sa5008/uncalled/uncalled.go    crates/guff-staticcheck/tests/testdata/sa5008/typeparam_uncalled.go
+sa5008/called/called.go        crates/guff-staticcheck/tests/testdata/sa5008/typeparam_called.go
+sa6001/typeparam/typeparam.go  crates/guff-staticcheck/tests/testdata/sa6001/typeparam.go
+sa6001/shapes/shapes.go        crates/guff-staticcheck/tests/testdata/sa6001/shapes.go

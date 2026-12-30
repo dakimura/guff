@@ -42091,3 +42091,20 @@ ST1006 は既定の設定で有効で、`func (self *List[T]) Len()` のよう�
 **測定**: corpus の 122 repo（consul・grafana・containerd・kubernetes・teleport を除く）から、影響しうる 267 package（`_` メソッド、alias のレシーバ、`self`・`this`・`_` の generic なレシーバ）を抜き出して main と比べた。消えたのは 67 件（lazygit の ST1006 が 66 件、opentofu の ST1016 が 1 件）で、増えたものは無い。この 2 つの repo の該当 package は、直した後は 2.16.0 と全部一致（lazygit は 1,405 件）。
 
 テスト: golden `staticcheck-st-receivers`（15 件）、単体テスト `st1006_counts_the_receivers_upstream_counts`・`st1016_counts_the_receivers_upstream_counts`。`staticcheck-st` に入れなかったのは、括弧付きのレシーバで上流の ST1020 が panic するため（run 全体が失敗する）。
+
+### 2026-12-30 — 使われない型引数の制約（`Checker.cleanup`）、SA6001 の型引数の map、unparam の `for range seq {}`
+
+**1. checker の `cleanup`。** go/types は package の検査の最後に、全部の型引数で `iface()` を呼ぶ。`[P int]` の制約はそこで暗黙のインタフェースに包まれ、type set も計算される。guff はこれを移植しておらず、包まれるのは型引数を最初に使ったときだった。誰も instantiate しない ``type Q[P int] struct { F P `json:",string"` }`` では制約が `int` のまま残り、SA5008（既定で有効）が誤報していた。`check_files` の `process_delayed` の直後で、その package が作った型引数を全部たどるようにした（`rename_tparams` とメソッドの置換が作る複製も含む）。
+
+**2. SA6001。** 構文で「`k := string(b)` の後の `k` が全部 map の添字か」を数える近似を捨て、上流と同じく変換命令の referrers を go/ir の view（`irview`）で見るようにした。直ったのは、見落とし（map の型が型引数のとき、`var k = string(b)` など）と、誤報（クロージャに捕捉された `k`、`(m[k]) = 1` と `for m[k] = range` の書き込み、`map[any]int`、到達しない読み取り）。`_ = k` を使用として数えるので、`buildir_global_debug` の一覧に SA6001 を足した。
+
+**3. unparam。** `boom` が必ず panic するとき、`for range boom {}` の後ろのコードを guff は死んでいるとみなし、そこで使う引数を未使用と報告していた。go/ssa の `rangeFunc` は呼び出しを直接 emit し、`emitCall` の `Panic` を付けない。普通の呼び出し `boom(nil)` と、`for range mk()` の `mk()` は従来どおり切れる。
+
+**測定**:
+- 制約 15 種 × 式の形を 1 つの package に並べ、呼ぶ版と呼ばない版で 32 linter を 2.16.0 と比べた。差は 2 の SA6001 だけだった。
+- SA6001 は、使い方 50 種 × map・変換元の 5 種を 2.16.0 と比べて全部一致（159 件。直す前は 110 行の差）。
+- corpus の 120 repo（consul・grafana・containerd・kubernetes・teleport を除く）で、1 と 3 は 23 linter の 1,438,742 件が main と全部同じ。SA6001 を含む最後の版は、SA5008・SA6001・unparam の 4,854 件が main と全部同じ。実コードにはまれな形ということになる。
+
+テスト: golden `staticcheck-typeparam-bounds`・`unparam-rangefunc`、単体テスト `unused_type_params_get_their_constraint_interface`・`sa5008_reads_single_type_constraints`・`sa6001_reads_the_core_type_of_the_map`・`unparam_keeps_code_after_a_range_over_a_panicking_iterator`。
+
+残り: `for m[k] = range 3 {}` で、guff の ineffassign は `k` への代入を無駄と報告する（上流は報告しない。直す前から）。

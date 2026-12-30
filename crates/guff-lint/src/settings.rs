@@ -3584,8 +3584,8 @@ impl LinterSettings {
         bag.insert(
             "buildir_global_debug",
             [
-                "SA4006", "SA4009", "SA4010", "SA4017", "SA4023", "SA4031", "SA5009", "SA9007",
-                "SA9008",
+                "SA4006", "SA4009", "SA4010", "SA4017", "SA4023", "SA4031", "SA5009", "SA6001",
+                "SA9007", "SA9008",
             ]
             .iter()
             .any(|c| staticcheck_check_enabled(&self.staticcheck, c)),

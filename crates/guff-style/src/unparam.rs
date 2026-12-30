@@ -366,7 +366,7 @@ fn reachable_instrs(ir: &ParamIr<'_>) -> HashSet<guff_ssa::ids::InstrId> {
         for &iid in &block.instrs {
             live.insert(iid);
             if let InstrData::Call(c) = func.instrs.get(iid) {
-                if callee_never_returns(ir.prog, &c.call, ir.flow) {
+                if callee_never_returns(ir.prog, func, iid, &c.call, ir.flow) {
                     falls_through = false;
                     break;
                 }
@@ -2469,7 +2469,7 @@ fn dummy_impl(
                     // return (`log.Fatal(…)`), and the next turn of this loop
                     // reads it as "stub". guff's IR has no such instruction
                     // (`guff_ssa::emit::emit_call`), so ask `ctrlflow` here.
-                    if callee_never_returns(prog, &c.call, flow) {
+                    if callee_never_returns(prog, func, iid, &c.call, flow) {
                         return true;
                     }
                     continue;
@@ -2510,10 +2510,16 @@ fn inserted_store(
     real_referrers(func, Value::Instr(addr), live).count() == 1
 }
 
-/// The printed callee of a call, for `rxHarmlessCall`.
-/// Whether a call's static callee is one `ctrlflow` proved cannot return.
+/// Whether upstream's IR has a `Panic` behind this call: its static callee is
+/// one `ctrlflow` proved cannot return, and go/ssa made it with `emitCall`.
+///
+/// The call `for range seq {}` makes of `seq` is not: `rangeFunc` emits that
+/// instruction directly, so what follows the loop stays even when `seq` always
+/// panics. It is the only call without a position.
 fn callee_never_returns(
     prog: &guff_ssa::program::Program,
+    func: &guff_ssa::function::Function,
+    iid: guff_ssa::ids::InstrId,
     common: &guff_ssa::instr::CallCommon,
     flow: Option<&CtrlFlowResult>,
 ) -> bool {
@@ -2524,6 +2530,9 @@ fn callee_never_returns(
     if common.method.is_some() {
         return false; // interface call: no static callee, as upstream has none
     }
+    if !func.pos(iid).is_valid() {
+        return false;
+    }
     let Value::Function(fid) = common.value else {
         return false;
     };
@@ -2533,6 +2542,7 @@ fn callee_never_returns(
         .is_some_and(|obj| flow.is_no_return(obj))
 }
 
+/// The printed callee of a call, for `rxHarmlessCall`.
 fn call_target_name(
     prog: &guff_ssa::program::Program,
     func: &guff_ssa::function::Function,

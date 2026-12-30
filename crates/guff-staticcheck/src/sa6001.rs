@@ -1,21 +1,29 @@
 //! SA6001 — map indexing with `string(key)` should inline conversion.
 //!
-//! AST simplification of `honnef.co/go/tools/staticcheck/sa6001`.
+//! Port of `honnef.co/go/tools/staticcheck/sa6001`: a `[]byte` to `string`
+//! conversion whose every referrer is a map lookup written `m[k]`. Referrers
+//! are those of honnef's view of the IR ([`guff_ssa::irview`]), so a map write,
+//! a closure capturing `k`, a φ and `_ = k` all count against it, and code that
+//! is never reached does not count at all.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use guff::ast::{AssignStmt, CallExpr, Expr, Ident, IndexExpr};
-use guff::node_mask;
-use guff::walk::NodeRef;
-use guff_analysis::code::object_of;
-use guff_analysis::passes::inspect;
-use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
-use guff_types::arena::{ObjectId, TypeData, TypeId};
+use guff::ast::Expr;
+use guff::walk::{preorder, NodeRef};
+use guff_analysis::passes::buildir;
+use guff_analysis::{referrers, AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_ssa::function::Function;
+use guff_ssa::ids::InstrId;
+use guff_ssa::instr::InstrData;
+use guff_ssa::irview::survives;
+use guff_ssa::program::{value_type_of, Program};
+use guff_ssa::value::Value;
+use guff_types::arena::{TypeData, TypeId};
 use guff_types::basic::BasicKind;
 
-/// Whether the operand of `string(x)` has a byte slice among its type-set
-/// terms. Upstream asks it of the conversion's source type, with
+/// Whether the operand of a conversion has a byte slice among its type-set
+/// terms. Upstream asks
 ///
 /// ```go
 /// tset := typeutil.NewTypeSet(fromType)
@@ -28,17 +36,8 @@ use guff_types::basic::BasicKind;
 /// so a type parameter `T ~string | ~[]byte` counts (its conversion is a
 /// `MultiConvert`, which upstream accepts beside `Convert`). A type parameter
 /// without specific terms has none.
-fn is_byte_slice_type(pass: &Pass<'_>, expr: &Expr) -> bool {
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let Some(tav) = info.types.get(&expr.id()) else {
-        return false;
-    };
-    let arena = &artifacts.types;
+fn has_byte_slice(prog: &Program, t: TypeId) -> bool {
+    let arena = &prog.type_arena;
     // `== types.Universe.Lookup("byte").Type()` is pointer equality with the
     // predeclared `byte` basic, which is not `Typ[Uint8]`: `[]byte` and
     // `[]B` for `type B byte` match, `[]uint8` does not.
@@ -49,211 +48,114 @@ fn is_byte_slice_type(pass: &Pass<'_>, expr: &Expr) -> bool {
         let elem = s.elem().underlying(arena);
         matches!(arena.get(elem), TypeData::Basic(b) if b.kind() == BasicKind::Uint8 && b.name() == "byte")
     };
-    let t = guff_types::alias::unalias_readonly(arena, tav.typ);
-    match arena.get(t) {
-        // `typeparams.NormalTerms` of a type parameter: its constraint's terms.
-        TypeData::TypeParam(tp) => {
-            let Some(c) = tp.constraint() else {
-                return false;
-            };
-            match arena.get(c.underlying(arena)) {
-                TypeData::Interface(i) => i
-                    .cached_typeset()
-                    .and_then(|ts| ts.term_types())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .any(is_byte_slice),
-                _ => false,
-            }
-        }
-        _ => is_byte_slice(t),
+    let t = guff_types::alias::unalias_readonly(arena, t);
+    let TypeData::TypeParam(tp) = arena.get(t) else {
+        return is_byte_slice(t);
+    };
+    let Some(c) = tp.constraint() else {
+        return false;
+    };
+    match arena.get(c.underlying(arena)) {
+        TypeData::Interface(i) => i
+            .cached_typeset()
+            .and_then(|ts| ts.term_types())
+            .unwrap_or_default()
+            .into_iter()
+            .any(is_byte_slice),
+        _ => false,
     }
 }
 
-fn is_string_convert(call: &CallExpr) -> bool {
-    matches!(&*call.fun, Expr::Ident(Ident { name, .. }) if name == "string")
+/// `toType == types.Universe.Lookup("string").Type()`: neither a named string
+/// type nor an alias of `string`.
+fn is_predeclared_string(prog: &Program, t: TypeId) -> bool {
+    matches!(prog.type_arena.get(t), TypeData::Basic(b) if b.kind() == BasicKind::String)
 }
 
-/// Everything the per-candidate test needs, collected in one pass.
-///
-/// Two things keep this off the hot path. Nothing here runs unless the package
-/// actually contains a `k := string(b)` — most do not — and the walks only
-/// account for the handful of objects those assignments bind, rather than
-/// every identifier in the package. Walking all of them cost prometheus
-/// `./...` about 0.7s of a 2.0s run.
-struct Uses {
-    /// Node ids of identifiers that index a map for *reading*.
-    map_read_index_idents: HashSet<u32>,
-    /// How many times each candidate key is mentioned at all.
-    mentions: HashMap<ObjectId, usize>,
-    /// How many of those mentions are map reads.
-    map_reads: HashMap<ObjectId, usize>,
+/// Whether `r` looks `v` up in a map.
+fn is_lookup_of(f: &Function, r: InstrId, v: Value) -> bool {
+    matches!(f.instrs.get(r), InstrData::Lookup(l) if l.index == v)
 }
 
-fn collect_uses(
-    pass: &Pass<'_>,
-    inspect: &inspect::InspectResult,
-    keys: &HashSet<ObjectId>,
-) -> Uses {
-    // An index expression on the left of an assignment is a map *write*, and
-    // `m[k]++` writes too. In upstream's IR those are `MapUpdate`, which lands
-    // on the `default:` arm that abandons the conversion.
-    let mut written: HashSet<u32> = HashSet::new();
-    inspect.preorder_typed(
-        node_mask!(AssignStmt, IncDecStmt),
-        pass.files(),
-        |n| match n {
-            NodeRef::AssignStmt(a) => {
-                for lhs in &a.lhs {
-                    if let Expr::IndexExpr(ix) = lhs {
-                        written.insert(ix.id);
-                    }
+/// The `[` of every index expression whose index is a plain identifier.
+fn ident_indexes(pass: &Pass<'_>) -> HashSet<u32> {
+    let mut out = HashSet::new();
+    for file in pass.files() {
+        preorder(NodeRef::File(file), |n| {
+            if let NodeRef::IndexExpr(ix) = n {
+                if matches!(ix.index.as_ref(), Expr::Ident(_)) {
+                    out.insert(ix.lbrack.0 as u32);
                 }
             }
-            NodeRef::IncDecStmt(st) => {
-                if let Expr::IndexExpr(ix) = &st.x {
-                    written.insert(ix.id);
-                }
-            }
-            _ => {}
-        },
-    );
-
-    let mut map_read_index_idents: HashSet<u32> = HashSet::new();
-    let mut map_reads: HashMap<ObjectId, usize> = HashMap::new();
-    inspect.preorder_typed(node_mask!(IndexExpr), pass.files(), |n| {
-        let NodeRef::IndexExpr(ix) = n else {
-            return;
-        };
-        if written.contains(&ix.id) {
-            return;
-        }
-        let Expr::Ident(id) = ix.index.as_ref() else {
-            return;
-        };
-        let Some(obj) = object_of(pass, id) else {
-            return;
-        };
-        if !keys.contains(&obj) {
-            return;
-        }
-        let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
-        else {
-            return;
-        };
-        let is_map = info.types.get(&ix.x.id()).is_some_and(|t| {
-            matches!(
-                artifacts.types.get(t.typ.underlying(&artifacts.types)),
-                TypeData::Map(_)
-            )
+            true
         });
-        if is_map {
-            map_read_index_idents.insert(id.id);
-            *map_reads.entry(obj).or_default() += 1;
-        }
-    });
-
-    let mut mentions: HashMap<ObjectId, usize> = HashMap::new();
-    inspect.preorder_typed(node_mask!(Ident), pass.files(), |n| {
-        let NodeRef::Ident(id) = n else {
-            return;
-        };
-        // `object_of` is a map lookup per identifier, so ask only about the
-        // ones that can matter: an identifier that is not one of the keys has
-        // a different name, and names are cheap to reject.
-        if let Some(obj) = object_of(pass, id) {
-            if keys.contains(&obj) {
-                *mentions.entry(obj).or_default() += 1;
-            }
-        }
-    });
-
-    Uses {
-        map_read_index_idents,
-        mentions,
-        map_reads,
     }
-}
-
-/// `k := string(b)` where `b` is a byte slice — the shape upstream's IR sees as
-/// a `Convert` to string.
-fn candidate<'a>(pass: &Pass<'_>, assign: &'a AssignStmt) -> Option<&'a Ident> {
-    if assign.lhs.len() != 1 || assign.rhs.len() != 1 {
-        return None;
-    }
-    let Expr::Ident(key) = &assign.lhs[0] else {
-        return None;
-    };
-    let Expr::CallExpr(call) = &assign.rhs[0] else {
-        return None;
-    };
-    if !is_string_convert(call) || call.args.len() != 1 || !is_byte_slice_type(pass, &call.args[0]) {
-        return None;
-    }
-    Some(key)
+    out
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
-    let inspect = pass
-        .result_of::<inspect::InspectResult>(inspect::analyzer())
-        .ok_or_else(|| "SA6001 requires inspect analyzer".to_string())?
-        .clone();
-
-    let mut candidates: Vec<(ObjectId, u32, u32)> = Vec::new();
-    let mut keys: HashSet<ObjectId> = HashSet::new();
-    inspect.preorder_typed(node_mask!(AssignStmt), pass.files(), |n| {
-        let NodeRef::AssignStmt(assign) = n else {
-            return;
-        };
-        let Some(key) = candidate(pass, assign) else {
-            return;
-        };
-        let Some(obj) = object_of(pass, key) else {
-            return;
-        };
-        keys.insert(obj);
-        // Upstream reports the conversion instruction, whose source node is the
-        // `string(key)` call — not the `:=`.
-        candidates.push((obj, key.id, assign.rhs[0].pos().0 as u32));
-    });
+    let ir = pass
+        .result_of::<buildir::BuildIrResult>(buildir::analyzer())
+        .ok_or_else(|| "SA6001 requires buildir analyzer".to_string())?;
+    let prog = &ir.prog;
+    // The conversion and the `[` of each lookup of it.
+    let mut candidates: Vec<(u32, Vec<u32>)> = Vec::new();
+    for &fid in ir.ir_src_funcs() {
+        let orig = prog.functions.get(fid);
+        for (_, block) in orig.live_blocks() {
+            for &iid in &block.instrs {
+                let (x, typ) = match orig.instrs.get(iid) {
+                    InstrData::Convert(c) => (c.x, c.typ),
+                    InstrData::MultiConvert(c) => (c.x, c.typ),
+                    _ => continue,
+                };
+                if !is_predeclared_string(prog, typ)
+                    || !has_byte_slice(prog, value_type_of(prog, orig, x))
+                {
+                    continue;
+                }
+                let v = Value::Instr(iid);
+                if referrers(orig, v)
+                    .iter()
+                    .any(|&r| survives(orig, r) && !is_lookup_of(orig, r, v))
+                {
+                    continue; // used by something else in any view
+                }
+                let view = ir.view(fid);
+                let func = view.func(orig);
+                if func
+                    .lift_notes
+                    .as_ref()
+                    .is_some_and(|n| n.useless_phi_uses.contains(&v))
+                {
+                    continue;
+                }
+                let mut lookups = Vec::new();
+                let only_lookups = referrers(func, v).iter().all(|&r| {
+                    if matches!(func.instrs.get(r), InstrData::DebugRef(d) if !d.blank_store) {
+                        return true; // not an instruction of honnef's IR
+                    }
+                    lookups.push(func.pos(r).0 as u32);
+                    is_lookup_of(func, r, v)
+                });
+                if only_lookups && !lookups.is_empty() {
+                    candidates.push((orig.pos(iid).0 as u32, lookups));
+                }
+            }
+        }
+    }
     if candidates.is_empty() {
         return Ok(None);
     }
-
-    let uses = collect_uses(pass, &inspect, &keys);
-    let mut pending = Vec::new();
-    for (obj, key_id, pos) in candidates {
-        // Every use of the converted string has to be a map *read* index.
-        //
-        // Upstream walks the IR referrers of the `string(b)` conversion and
-        // accepts exactly two kinds: a `DebugRef` naming the identifier it was
-        // bound to, and a `MapLookup`. Everything else — the `MapUpdate` of
-        // `m[k] = v`, a call argument, a return — hits the `default:` arm and
-        // abandons the conversion entirely. One lookup is enough; there is no
-        // count threshold.
-        //
-        // This port only looked at `IndexExpr` nodes whose index is the key, so
-        // a map *write* counted as a lookup and every other use of the variable
-        // was invisible. gitea writes `attributesMap[filename] = attribute2info`
-        // next to its read, and argo-cd both writes `paramSetsByMergeKey[k]` and
-        // interpolates `k` into an error message; neither is a finding upstream.
-        // The old `>= 2` threshold was a recall gap in the other direction.
-        let reads = uses.map_reads.get(&obj).copied().unwrap_or(0);
-        if reads == 0 {
-            continue;
-        }
-        // The declaration itself plus the reads is the whole of it; anything
-        // else is a use upstream refuses to see past. The bound identifier is a
-        // mention too, and it is never a map index, so it is the `+ 1`.
-        let mentions = uses.mentions.get(&obj).copied().unwrap_or(0);
-        if mentions != reads + 1 || uses.map_read_index_idents.contains(&key_id) {
-            continue;
-        }
-        pending.push(pos);
-    }
-    for pos in pending {
+    // `m[string(b)]` and `m[(k)]` are not what the check is about.
+    let by_ident = ident_indexes(pass);
+    candidates.retain(|(_, lookups)| lookups.iter().all(|l| by_ident.contains(l)));
+    let call_starts = (!candidates.is_empty())
+        .then(|| guff_analysis::call_node_starts(pass))
+        .unwrap_or_default();
+    for (pos, _) in candidates {
         pass.reportf(
-            pos,
+            call_starts.get(&pos).copied().unwrap_or(pos),
             "m[string(key)] would be more efficient than k := string(key); m[k]",
         );
     }
@@ -267,7 +169,7 @@ fn sa6001_analyzer_impl() -> Analyzer {
         url: "https://staticcheck.dev/docs/checks/#SA6001",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![inspect::analyzer()],
+        requires: vec![buildir::analyzer()],
         fact_types: vec![],
     }
 }

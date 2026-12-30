@@ -16,7 +16,7 @@
 //! ## Deferrals (chunk-18c, see §8 / D15)
 //!
 //! - `handleBailout` (panic recovery), `initFiles` version processing,
-//!   `_aliasAny` legacy state, `cleanup`/`cleaners`, `pkgPathMap`/`seenPkgMap`,
+//!   `_aliasAny` legacy state, `cleaners`, `pkgPathMap`/`seenPkgMap`,
 //!   `recordTypeAndValueInSyntax` (StoreTypesInSyntax) — all omitted.
 //! - `files`/`obj_map`/`obj_list`/`methods` land here in chunk 22 (the
 //!   resolver phase). `imports`/`untyped`/`used_vars` are added when
@@ -1048,10 +1048,11 @@ impl Checker {
     /// sort them, type-check all package objects, then run delayed actions
     /// (function bodies). Marks the package complete.
     ///
-    /// **Deferred**: `initFiles` multi-file version reconciliation, `cleanup`,
-    /// and `unusedImports` (later chunks). Returns nothing; errors accumulate in
+    /// **Deferred**: `initFiles` multi-file version reconciliation (a later
+    /// chunk). Returns nothing; errors accumulate in
     /// `self.errors`.
     pub fn check_files(&mut self, files: Vec<guff::ast::File>) {
+        let first_type = self.types.len() + 1;
         self.files = files;
         self.collect_objects();
         self.sort_objects();
@@ -1059,6 +1060,7 @@ impl Checker {
         self.package_objects();
         self.resolve_deferred_instances();
         self.process_delayed(0); // includes all function bodies (once stmt.go lands)
+        self.cleanup(first_type);
         self.record_untyped(); // flush still-untyped expressions into Info.Types
         // init_order only fills Info.init_order (+ soft cycle errors). Seed
         // workers discard Info, so skip the graph walk when not recording.
@@ -1095,6 +1097,49 @@ impl Checker {
         let pkg = self.packages.get_mut(self.pkg);
         pkg.set_go_version(go_version);
         pkg.mark_complete();
+    }
+
+    /// Give every type parameter made since `first_type` its constraint
+    /// interface.
+    ///
+    /// Equivalent to `Checker.cleanup` as far as `TypeParam.cleanup` goes,
+    /// which calls `iface()`: a constraint that is not an interface
+    /// (`[P int]`) is replaced by the implicit interface around it, and the
+    /// type set is computed. During checking that happens on first use, so
+    /// without this pass the bound of a type parameter that nothing
+    /// instantiates or operates on stays `int`, and an analyzer (which cannot
+    /// mutate the arena) finds neither the interface nor its type set.
+    ///
+    /// Go keeps a list of the types to clean up. Here the types the package
+    /// allocated are walked instead, which also reaches the copies made by
+    /// `rename_tparams` and by substituting a generic method.
+    fn cleanup(&mut self, first_type: usize) {
+        // Wrapping a bound appends interfaces, never type parameters.
+        for i in first_type..=self.types.len() {
+            let id = TypeId::from_index(i);
+            let crate::arena::TypeData::TypeParam(tp) = self.types.get(id) else {
+                continue;
+            };
+            let Some(bound) = tp.constraint() else {
+                continue;
+            };
+            // A bound whose own underlying was never settled (an instance that
+            // expands without end) says nothing about being an interface.
+            if matches!(
+                self.types.get(bound.underlying(&self.types)),
+                crate::arena::TypeData::Named(_)
+                    | crate::arena::TypeData::Alias(_)
+                    | crate::arena::TypeData::TypeParam(_)
+            ) {
+                continue;
+            }
+            crate::typeparam::type_param_iface(
+                &mut self.types,
+                &self.objects,
+                &self.packages,
+                id,
+            );
+        }
     }
 
     /// Fill in the underlying of generic instances that were created before
@@ -1464,5 +1509,75 @@ mod open_instance_tests {
         assert_eq!(listed(&c.types), open);
         child.freeze();
         assert_eq!(listed(&child), open[1..]);
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    fn check(src: &str) -> super::Checker {
+        let fset = guff::position::FileSet::new();
+        let file =
+            guff::parser::parse_file(&fset, "p.go", src.as_bytes(), guff::parser::Mode::NONE)
+                .expect("parse");
+        let mut c = super::Checker::new(crate::api::Config::default());
+        c.check_files(vec![file]);
+        c
+    }
+
+    /// `Checker.cleanup`: a constraint that is not an interface ends up inside an
+    /// implicit one with its type set computed, whether or not anything used the
+    /// type parameter. It still prints as it was written.
+    #[test]
+    fn unused_type_params_get_their_constraint_interface() {
+        let check = check(
+            "package p\n\
+             type N int\n\
+             type T[P int] struct{ f P }\n\
+             func (t T[Q]) m() {}\n\
+             func f[A, B string, C []A, D N, E interface{ int }, F any](A, B, C, D, E, F) {}\n",
+        );
+        assert!(check.errors.is_empty(), "{:?}", check.errors);
+
+        let mut seen = Vec::new();
+        for i in 1..=check.types.len() {
+            let id = crate::TypeId::from_index(i);
+            let crate::TypeData::TypeParam(tp) = check.types.get(id) else {
+                continue;
+            };
+            let bound = tp.constraint().expect("a constraint");
+            let crate::TypeData::Interface(iface) =
+                check.types.get(bound.underlying(&check.types))
+            else {
+                panic!("the constraint of type {i} is not an interface");
+            };
+            let terms = iface
+                .cached_typeset()
+                .expect("a computed type set")
+                .term_types()
+                .map_or(0, |t| t.len());
+            let bound = crate::typestring::type_string(
+                &check.types,
+                &check.objects,
+                &check.packages,
+                bound,
+                None,
+            );
+            let name = tp.obj().name(&check.objects).to_string();
+            seen.push(format!("{name} {bound} {terms}"));
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                "A string 1",
+                "B string 1",
+                "C []A 1",
+                "D N 1",
+                "E interface{int} 1",
+                "F any 0",
+                "P int 1",
+                "Q int 1",
+            ]
+        );
     }
 }
