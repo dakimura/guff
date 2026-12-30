@@ -225,3 +225,87 @@ fn ineffassign_allows_zero_init_define_overwritten() {
         "expected no findings for zero-init := overwritten before use, got {messages:?}"
     );
 }
+
+/// Every line of `file` holding one of `dead` is reported and none holding one
+/// of `live` is. The golden case `ineffassign-walk` checks the full sets.
+fn assert_walk(file: &str, dead: &[&str], live: &[&str]) {
+    let path = support::testdata("walk").join(file);
+    let src = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<&str> = src.lines().collect();
+    let pkg = support::typecheck_pkg("example.com/ineffassign/walk", &path);
+    assert!(!pkg.ill_typed, "{:?}", pkg.errors);
+    let reported = support::run_analyzer_lines(analyzer(), &pkg);
+    let at = |needle: &str| {
+        let hits: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].contains(needle)).collect();
+        assert_eq!(hits.len(), 1, "{needle:?} must name one line of {file}");
+        hits[0] + 1
+    };
+    for d in dead {
+        assert!(reported.contains(&at(d)), "not reported: {d}\n{reported:?}");
+    }
+    for l in live {
+        assert!(!reported.contains(&at(l)), "reported: {l}\n{reported:?}");
+    }
+}
+
+#[test]
+fn ineffassign_walks_range_targets_as_expressions() {
+    assert_walk(
+        "ranges.go",
+        &["for (k) = range xs", "x = i // flagged", "for m[k], v = range seq"],
+        &[
+            "k = 2 // not flagged",
+            "i, j = 3, 4",
+            "i = 0 // not flagged",
+            "s = rec{2}",
+            "p = new(int)",
+            "n = 1 // not flagged",
+        ],
+    );
+}
+
+#[test]
+fn ineffassign_tracks_one_type_switch_variable_for_all_clauses() {
+    assert_walk(
+        "typeswitch.go",
+        &[
+            "// flagged: every clause overwrites x first",
+            "// flagged: its own object",
+            "// flagged: the inner x",
+            "x = 3 // flagged",
+        ],
+        &[
+            "// not flagged: x escaped into the closure",
+            "// not flagged: the same object",
+            "// not flagged: &x above is the same object",
+            "// not flagged: x escapes in the next clause",
+            "// not flagged: x.Error lets x escape",
+        ],
+    );
+}
+
+#[test]
+fn ineffassign_walks_the_types_and_statements_upstream_walks() {
+    assert_walk(
+        "types.go",
+        &[
+            "// flagged: a deferred call is not a call here",
+            "// flagged: no pointer in the type",
+            "// flagged: a var's declared type is not walked",
+            "// flagged: constant declarations are not walked",
+            "// flagged: nor are type declarations",
+            "// flagged: overwritten in the same block",
+            "// flagged: a key is only looked up among the names declared so far",
+        ],
+        &[
+            "// not flagged: the go statement's call may panic",
+            "// not flagged: the literal's type uses a",
+            "// not flagged: the walk meets *elem as a dereference",
+            "// not flagged: a escapes into the literal",
+            "// not flagged: it has escaped by the time it is checked",
+            "// not flagged: it already escaped",
+            "// not flagged: go/parser binds the field key to it",
+            "// not flagged: the field key binds to it inside the closure",
+        ],
+    );
+}
