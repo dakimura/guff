@@ -42128,3 +42128,28 @@ ineffassign は既定で有効。上流（v0.2.0）は `ast.Visitor` で、case 
 テスト: golden `ineffassign-walk`（35 件。直す前は 29 行の差）、単体テスト `ineffassign_walks_range_targets_as_expressions`・`ineffassign_tracks_one_type_switch_variable_for_all_clauses`・`ineffassign_walks_the_types_and_statements_upstream_walks`。
 
 残り: `+` が 25,000 段つながった式を、生成ファイルでない対象パッケージに置くと、guff はスタックを使い切って落ちる（直す前から。15,000 段は通る）。
+
+### 2026-12-30 — govet copylocks: ロックの判定・経路・文言を上流に揃える
+
+copylocks は govet の既定で有効。x/tools v0.53.0 の `copylock.go` と突き合わせ、`lockpath.rs` の判定を `lockPath` の移植に直した。
+
+**直った誤報**: struct でない型（`type spin uint32` に `Lock`・`Unlock` があるもの）と、`Lock`・`Unlock` が `func()` でない型（`Lock() error`、`Lock(exclusive bool)`）。上流は `types.Implements(*T, sync.Locker)` を struct にだけ聞く。guff は名前だけを見ていた。
+
+**直った見落とし**:
+- `m[k]`・`<-ch`・`x.(T)` の値。1 値の文脈でも報告していなかった。`v, ok :=` の文脈では、経路の先頭に tuple の型 `(S, bool)` が付く。
+- 型引数。制約の項を辿り、`~T` の項には `~` を付ける（`T contains ~struct{mu sync.Mutex} contains sync.Mutex`）。
+- `for _, s.f = range xs` のような、識別子でない range の左辺。
+- `(len)(arr)`。上流は呼び出し先の括弧を外さない。
+
+**直った文言**:
+- 式の描画。`a[i]`・`m["k"]`・`(*p)`・`f().g`・関数リテラルが `_` になっていた。go/printer は、宣言・フィールド・メソッドに付いたコメントを node 単体でも印字するので、その形だけファイルを読み直して描く（`ExprFormatter`）。
+- 配列の経路。`[3]S contains sync.Mutex` ではなく `S contains sync.Mutex`。
+- 同じロックを直接と alias 経由で 2 回埋め込んだ struct。`Lock` が曖昧なのでロックそのものではなく、経路は中の `sync.Mutex` まで続く。
+
+**直ったハング**: 不正な再帰の配列 `type G[P any] [2]G[P]` の instance は自分自身の配列になっていて、配列を剥がすループが終わらなかった。
+
+**測定**: 乱数の 240 package（配列・alias・埋め込み・generic・型引数・メソッドの有無とシグネチャを混ぜた型に、代入・comma-ok・range・select・リテラル・呼び出しの各形）で、2.16.0 の 31,216 件と全文が一致した。直す前は 33,051 行の差があった。corpus の 127 repo では vault だけが変わり、`call of _.Info` が `log.Default().Info` になる 6 件と、`Lock(exclusive bool)` を持つ `keysutil.Policy` の経路 1 件。どちらも上流と一致する。
+
+テスト: golden `govet-copylocks-shapes`（192 件。直す前は 184 行の差）・`govet-copylocks-upstream`、単体テスト `copylocks_finds_locks_the_way_upstream_does`。
+
+残り（どれも typecheck の文言で、直す前から。測ったのは 1 例ずつ）: 同名の宣言が重なるとき、上流には `other declaration of X` の行が続くが guff は出さない。generic の再帰型 `type G[P any] [2]G[P]` は、上流が `3:6` で `G[P] refers to itself`、guff は `3:18` で `G refers to itself`。

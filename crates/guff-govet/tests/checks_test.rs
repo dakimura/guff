@@ -160,6 +160,35 @@ fn copylocks_ignores_sizeof_family() {
     );
 }
 
+/// What counts as a lock, how its path reads, and which expressions copy one.
+/// The full set of forms is golden case `govet-copylocks-shapes`; the two type
+/// errors here cannot be (golangci-lint reports nothing else for the package).
+#[test]
+fn copylocks_finds_locks_the_way_upstream_does() {
+    let dir = support::testdata("copylocks");
+    let stub = dir.join("stub/sync/mutex.go");
+    let pkg = support::typecheck_with_deps(
+        "copylocks",
+        &dir.join("shapes_unit.go"),
+        &[("sync", &stub)],
+    );
+    let messages = support::run_analyzer(copylocks_analyzer(), &pkg);
+    assert_eq!(
+        messages,
+        vec![
+            "array passes lock by value: S contains sync.Mutex",
+            "terms passes lock by value: A contains S contains sync.Mutex",
+            "terms passes lock by value: B contains ~struct{m sync.Mutex} contains sync.Mutex",
+            "approx passes lock by value: M contains ~sync.Mutex",
+            "assignment copies lock value to xs[0]: S contains sync.Mutex",
+            "assignment copies lock value to *dst: S contains sync.Mutex",
+            "assignment copies lock value to v: (S, bool) contains S contains sync.Mutex",
+            "range var m[\"k\"] copies lock: S contains sync.Mutex",
+        ],
+        "{messages:#?}"
+    );
+}
+
 #[test]
 fn copylocks_allows_pointer_param() {
     let dir = support::testdata("copylocks");

@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-copylocks-upstream
+# Produced by running golangci-lint on compat/golden/cases/govet-copylocks-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+typeparams/typeparams.go:17:50:govet::copylocks: BadFunc1 passes lock by value: Struct contains ~struct{mu sync.Mutex} contains sync.Mutex
+typeparams/typeparams.go:33:35:govet::copylocks: BadFunc2 passes lock by value: Mutex contains sync.Mutex
+typeparams/typeparams.go:38:7:govet::copylocks: assignment copies lock value to *p: Mutex contains sync.Mutex
+unfortunate/local_go124.go:15:7:govet::copylocks: Bad passes lock by value: example.com/copylocksupstream/unfortunate.LocalOnce contains sync.noCopy
+unfortunate/local_go124.go:19:7:govet::copylocks: Bad passes lock by value: example.com/copylocksupstream/unfortunate.LocalMutex contains sync.noCopy

@@ -1,9 +1,13 @@
 //! Shared helpers for govet analyzers.
 
+use std::collections::HashMap;
 
 use guff::ast::{CallExpr, Expr, Field, FieldList, Ident, SelectorExpr};
+use guff::position::Pos;
 use guff::token::Token;
+use guff::walk::{self, NodeRef};
 use guff_analysis::code;
+use guff_analysis::comments::{self, Reparsed};
 use guff_analysis::Pass;
 use guff_types::arena::{ObjectData, TypeData};
 use guff_types::basic::BasicKind;
@@ -184,6 +188,98 @@ pub fn format_expr(pass: &Pass<'_>, expr: &Expr) -> String {
     }
 }
 
+/// [`format_expr`], with the comments go/printer writes.
+///
+/// go/printer drops the comments of a lone node except the ones the parser hung
+/// on a struct field, an interface method or a declaration, which it finds
+/// through the node. The analysis AST has none, so an expression that holds
+/// such a node and a comment is printed from a re-parse of its file, done at
+/// most once per file.
+#[derive(Default)]
+pub struct ExprFormatter {
+    /// Keyed on the package clause's position, which no two files share.
+    reparsed: HashMap<Pos, Option<Reparsed>>,
+}
+
+impl ExprFormatter {
+    pub fn format(&mut self, pass: &Pass<'_>, expr: &Expr) -> String {
+        self.with_comments(pass, expr)
+            .unwrap_or_else(|| format_expr(pass, expr))
+    }
+
+    fn with_comments(&mut self, pass: &Pass<'_>, expr: &Expr) -> Option<String> {
+        let mut commentable = false;
+        walk::preorder(walk::expr_ref(expr), |n| {
+            commentable |= matches!(
+                n,
+                NodeRef::FuncLit(_) | NodeRef::StructType(_) | NodeRef::InterfaceType(_)
+            );
+            !commentable
+        });
+        if !commentable {
+            return None;
+        }
+        let (pos, end) = (expr.pos(), expr.end());
+        let src = comments::source_between(pass, pos, end)?;
+        if !src.windows(2).any(|w| w == b"//" || w == b"/*") {
+            return None;
+        }
+        let file = pass
+            .files()
+            .iter()
+            .filter(|f| f.package <= pos)
+            .max_by_key(|f| f.package)?;
+        let rep = self
+            .reparsed
+            .entry(file.package)
+            .or_insert_with(|| comments::reparse_with_comments(pass, file))
+            .as_ref()?;
+        let kind = walk::expr_ref(expr).kind();
+        let decl = rep
+            .file
+            .decls
+            .iter()
+            .find(|d| rep.rebase(d.pos()) <= pos && end <= rep.rebase(d.end()))?;
+        let mut twin = None;
+        walk::preorder(walk::decl_ref(decl), |n| {
+            if twin.is_none() && n.kind() == kind {
+                twin = owned_expr(n)
+                    .filter(|e| rep.rebase(e.pos()) == pos && rep.rebase(e.end()) == end);
+            }
+            twin.is_none()
+        });
+        let mut buf: Vec<u8> = Vec::new();
+        guff::printer::fprint(&mut buf, &rep.fset, guff::printer::PrintNode::Expr(&twin?)).ok()?;
+        String::from_utf8(buf).ok()
+    }
+}
+
+/// The expression `n` refers to, for the kinds that can hold a function
+/// literal, a struct type or an interface type.
+fn owned_expr(n: NodeRef<'_>) -> Option<Expr> {
+    Some(match n {
+        NodeRef::FuncLit(x) => Expr::FuncLit(Box::new(x.clone())),
+        NodeRef::CompositeLit(x) => Expr::CompositeLit(x.clone()),
+        NodeRef::ParenExpr(x) => Expr::ParenExpr(x.clone()),
+        NodeRef::SelectorExpr(x) => Expr::SelectorExpr(x.clone()),
+        NodeRef::IndexExpr(x) => Expr::IndexExpr(x.clone()),
+        NodeRef::IndexListExpr(x) => Expr::IndexListExpr(x.clone()),
+        NodeRef::SliceExpr(x) => Expr::SliceExpr(x.clone()),
+        NodeRef::TypeAssertExpr(x) => Expr::TypeAssertExpr(x.clone()),
+        NodeRef::CallExpr(x) => Expr::CallExpr(x.clone()),
+        NodeRef::StarExpr(x) => Expr::StarExpr(x.clone()),
+        NodeRef::UnaryExpr(x) => Expr::UnaryExpr(x.clone()),
+        NodeRef::BinaryExpr(x) => Expr::BinaryExpr(x.clone()),
+        NodeRef::ArrayType(x) => Expr::ArrayType(x.clone()),
+        NodeRef::StructType(x) => Expr::StructType(x.clone()),
+        NodeRef::FuncType(x) => Expr::FuncType(Box::new(x.clone())),
+        NodeRef::InterfaceType(x) => Expr::InterfaceType(x.clone()),
+        NodeRef::MapType(x) => Expr::MapType(x.clone()),
+        NodeRef::ChanType(x) => Expr::ChanType(x.clone()),
+        _ => return None,
+    })
+}
+
 /// Port of `typesinternal.NoEffects`: can this expression be evaluated without
 /// observable side effects?
 ///
@@ -192,7 +288,7 @@ pub fn format_expr(pass: &Pass<'_>, expr: &Expr) -> String {
 /// deleting the statement would delete them. guff had no equivalent and
 /// reported it.
 pub fn no_effects(pass: &Pass<'_>, expr: &Expr) -> bool {
-    use guff::walk::{inspect, NodeRef};
+    use guff::walk::inspect;
 
     let mut ok = true;
     inspect(guff::walk::expr_ref(expr), |n| {

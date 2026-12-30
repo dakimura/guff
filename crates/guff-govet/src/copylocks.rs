@@ -3,8 +3,8 @@
 use std::sync::OnceLock;
 
 use guff::ast::{
-    AssignStmt, CallExpr, CompositeLit, Expr, FieldList, ForStmt, FuncType, GenDecl, Ident,
-    RangeStmt, ReturnStmt, Spec, Stmt, ValueSpec,
+    AssignStmt, CallExpr, CompositeLit, Expr, FieldList, ForStmt, FuncType, GenDecl, RangeStmt,
+    ReturnStmt, Spec, Stmt, ValueSpec,
 };
 use guff::node_mask;
 use guff::token::Token;
@@ -12,6 +12,8 @@ use guff::walk::{NodeMask, NodeRef};
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
+
+use guff_types::operand::OperandMode;
 
 use crate::expreq::unparen;
 use crate::lockpath::{lock_path_display, LockChecker};
@@ -32,16 +34,23 @@ fn lock_path_expr(
     }
     let info = pass.types_info()?;
     let tv = info.types.get(&e.id())?;
-    // Upstream flags both rvalues and addressable locals (`return sg` where
-    // `sg` is Variable mode). Restricting to Value missed vault-style
-    // `return copies lock value` / call-arg hits.
-    if !matches!(
-        tv.mode,
-        guff_types::operand::OperandMode::Value | guff_types::operand::OperandMode::Variable
-    ) {
-        return None;
+    // `tv.IsValue()`. The value of a map index, receive or type assertion is
+    // its own mode; in a comma-ok context its type is the tuple `(T, bool)`.
+    match tv.mode {
+        OperandMode::Constant
+        | OperandMode::Variable
+        | OperandMode::MapIndex
+        | OperandMode::Value
+        | OperandMode::NilValue
+        | OperandMode::CommaOk
+        | OperandMode::CommaErr
+        | OperandMode::CgoFunc => {}
+        OperandMode::Invalid
+        | OperandMode::NoValue
+        | OperandMode::Builtin
+        | OperandMode::TypeExpr => return None,
     }
-    checker.lock_path_rhs(pass, tv.typ)
+    checker.lock_path(pass, tv.typ)
 }
 
 /// Upstream `checkCopyLocksAssign`. `for_init` is true when `assign` is the
@@ -60,7 +69,7 @@ fn collect_assign(
         let lhs = assign
             .lhs
             .get(i)
-            .map(|e| expr_format(e))
+            .map(|e| checker.fmt.format(pass, e))
             .unwrap_or_else(|| "_".into());
         out.push((
             rhs.pos().0 as u32,
@@ -98,7 +107,7 @@ fn collect_assign(
         let Some(t) = obj.typ(&artifacts.objects) else {
             continue;
         };
-        if let Some(path) = checker.lock_path_rhs(pass, t) {
+        if let Some(path) = checker.lock_path(pass, t) {
             out.push((
                 l.pos().0 as u32,
                 format!(
@@ -171,7 +180,7 @@ fn collect_composite_lit(
             value.pos().0 as u32,
             format!(
                 "literal copies lock value from {}: {}",
-                expr_format(value),
+                checker.fmt.format(pass, value),
                 lock_path_display(&path)
             ),
         ));
@@ -214,7 +223,7 @@ fn collect_call(
             arg.pos().0 as u32,
             format!(
                 "call of {} copies lock value: {}",
-                expr_format(&call.fun),
+                checker.fmt.format(pass, &call.fun),
                 lock_path_display(&path)
             ),
         ));
@@ -238,7 +247,8 @@ fn collect_call(
 /// `lib/promutil/labelscompressor.go:26`). Asking the object rather than the
 /// spelling also keeps a package function of the same name out of it.
 fn is_sizeof_family(pass: &Pass<'_>, fun: &Expr) -> bool {
-    let id = match unparen(fun) {
+    // Not unparenthesized upstream: `(len)(arr)` is reported.
+    let id = match fun {
         Expr::Ident(id) => id,
         Expr::SelectorExpr(sel) => &sel.sel,
         _ => return false,
@@ -300,7 +310,7 @@ fn collect_field(
     let Some(tv) = info.types.get(&expr.id()) else {
         return Vec::new();
     };
-    let Some(path) = checker.lock_path_rhs(pass, tv.typ) else {
+    let Some(path) = checker.lock_path(pass, tv.typ) else {
         return Vec::new();
     };
     vec![(
@@ -330,48 +340,39 @@ fn collect_range_var(
     tok: Option<Token>,
     e: &Expr,
 ) -> Vec<(u32, String)> {
-    let Expr::Ident(id) = e else {
-        return Vec::new();
+    let id = match e {
+        Expr::Ident(id) if id.name == "_" => return Vec::new(),
+        Expr::Ident(id) => Some(id),
+        _ => None,
     };
-    if id.name == "_" {
-        return Vec::new();
-    }
     let Some(info) = pass.types_info() else {
         return Vec::new();
     };
     let typ = if tok == Some(Token::DEFINE) {
-        let Some(obj) = info.defs.get(&id.id).and_then(|o| *o) else {
+        let (Some(id), Some(artifacts)) = (id, pass.pkg().type_artifacts.as_ref()) else {
             return Vec::new();
         };
-        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-            return Vec::new();
-        };
-        let Some(t) = obj.typ(&artifacts.objects) else {
-            return Vec::new();
-        };
-        t
+        info.defs
+            .get(&id.id)
+            .and_then(|o| *o)
+            .and_then(|obj| obj.typ(&artifacts.objects))
     } else {
-        let Some(tv) = info.types.get(&id.id) else {
-            return Vec::new();
-        };
-        tv.typ
+        info.types.get(&e.id()).map(|tv| tv.typ)
     };
-    let Some(path) = checker.lock_path_rhs(pass, typ) else {
+    let Some(typ) = typ else {
+        return Vec::new();
+    };
+    let Some(path) = checker.lock_path(pass, typ) else {
         return Vec::new();
     };
     vec![(
         e.pos().0 as u32,
-        format!("range var {} copies lock: {}", id.name, lock_path_display(&path)),
+        format!(
+            "range var {} copies lock: {}",
+            checker.fmt.format(pass, e),
+            lock_path_display(&path)
+        ),
     )]
-}
-
-fn expr_format(e: &Expr) -> String {
-    match e {
-        Expr::Ident(Ident { name, .. }) => name.clone(),
-        Expr::SelectorExpr(sel) => format!("{}.{}", expr_format(&sel.x), sel.sel.name),
-        Expr::StarExpr(s) => format!("*{}", expr_format(&s.x)),
-        _ => "_".into(),
-    }
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
