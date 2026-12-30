@@ -344,14 +344,6 @@ fn inline_target(
     set.get(&obj).cloned()
 }
 
-fn format_expr_name(expr: &Expr) -> String {
-    match unparen(expr) {
-        Expr::Ident(id) => id.name.clone(),
-        Expr::SelectorExpr(sel) => format!("{}.{}", format_expr_name(&sel.x), sel.sel.name),
-        _ => "?".into(),
-    }
-}
-
 /// True when this package directly imports an x/exp package that carries
 /// generic `//go:fix inline` funcs. Prometheus (and most targets) do not —
 /// skip CallExpr resolution entirely in that common case.
@@ -1563,7 +1555,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 if within_test_of(pass, sel.x.pos().0 as u32, obj) {
                     return;
                 }
-                let name = format_expr_name(&Expr::SelectorExpr(sel.clone()));
+                let name = format_expr(pass, &Expr::SelectorExpr(sel.clone()));
                 // `reportInline` spans the *selector* when the name is
                 // qualified — `cur.ParentEdgeKind() == edge.SelectorExpr_Sel`
                 // upstream (inline.go:554) — not just the `Sel` ident.

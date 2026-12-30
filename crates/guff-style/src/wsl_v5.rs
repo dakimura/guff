@@ -163,6 +163,8 @@ struct Wsl<'a, 'p> {
     /// Start positions (pass `FileSet`) of `ValueSpec`s with a `Doc` or
     /// `Comment` in the comment-bearing re-parse; built on first use.
     commented_specs: OnceCell<HashSet<i64>>,
+    /// The comment-bearing re-parse, for the text of a grouped declaration.
+    reparsed: OnceCell<Option<comments::Reparsed>>,
     config: &'a WslV5Options,
     skip: &'a HashSet<u32>,
     err_iface: &'a mut Option<ErrIface>,
@@ -1453,6 +1455,49 @@ impl<'a, 'p> Wsl<'a, 'p> {
         Some(g)
     }
 
+    /// `specs` as the comment-bearing re-parse has them, when a comment lies
+    /// between `from` and `to`: `format.Node` prints the ones that hang on a
+    /// struct's fields, and joining the declarations without them would delete
+    /// them from the source.
+    fn specs_with_comments(
+        &self,
+        specs: &[&Spec],
+        from: Pos,
+        to: Pos,
+    ) -> Option<(Arc<guff::position::FileSet>, Vec<Spec>)> {
+        if !self.comments.iter().any(|cg| from.0 <= cg.pos.0 && cg.pos.0 < to.0) {
+            return None;
+        }
+        let r = self
+            .reparsed
+            .get_or_init(|| comments::reparse_with_comments(self.pass, self.ast_file))
+            .as_ref()?;
+        let mut twins: HashMap<i64, Spec> = HashMap::new();
+        preorder_prune(NodeRef::File(&r.file), |n| {
+            if let NodeRef::ValueSpec(vs) = n {
+                let pos = r.rebase(value_spec_pos(vs)).0;
+                if (from.0..to.0).contains(&pos) {
+                    // The parser copies an ungrouped declaration's doc onto its
+                    // spec; go/parser keeps it on the declaration. (A spec with
+                    // comments of its own does not get here.)
+                    let mut vs = vs.clone();
+                    vs.doc = None;
+                    vs.comment = None;
+                    twins.insert(pos, Spec::ValueSpec(vs));
+                }
+            }
+            true
+        });
+        let specs = specs
+            .iter()
+            .map(|s| match s {
+                Spec::ValueSpec(vs) => twins.remove(&value_spec_pos(vs).0),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((Arc::clone(&r.fset), specs))
+    }
+
     fn maybe_group_decl(&mut self, stmt: &'a Stmt, cursor: &mut Cursor<'a>) -> bool {
         let Some(first) = self.as_gen_decl_with_value_specs(cursor.previous_node()) else {
             return false;
@@ -1490,9 +1535,14 @@ impl<'a, 'p> Wsl<'a, 'p> {
 
         let tok = first.tok.map(|t| t.to_string()).unwrap_or_default();
         let mut buf = format!("{tok} (\n").into_bytes();
-        for spec in specs {
+        let twins = self.specs_with_comments(&specs, first_pos, last_end);
+        for (i, spec) in specs.into_iter().enumerate() {
             let mut spec_buf = Vec::new();
-            if format::node(&mut spec_buf, self.pass.fset(), PrintNode::Spec(spec)).is_err() {
+            let (fset, spec) = match &twins {
+                Some((fset, twins)) => (fset, &twins[i]),
+                None => (self.pass.fset(), spec),
+            };
+            if format::node(&mut spec_buf, fset, PrintNode::Spec(spec)).is_err() {
                 return false;
             }
             buf.extend_from_slice(&spec_buf);
@@ -1706,6 +1756,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 ast_file: file,
                 comments: comments_out,
                 commented_specs: OnceCell::new(),
+                reparsed: OnceCell::new(),
                 config: &options,
                 skip: &skip,
                 err_iface: &mut err_iface,

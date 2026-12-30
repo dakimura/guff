@@ -1,0 +1,52 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh multiline-messages-forbidigo-types
+# Produced by running golangci-lint on compat/golden/cases/multiline-messages-forbidigo-types/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+forbid/forbid.go:12:2:forbidigo::use of `fmt.Println` forbidden by pattern `^fmt\\.Println$`
+forbid/forbid.go:13:2:forbidigo::use of `fmt.\n	Println` forbidden by pattern `^fmt\\.Println$`
+forbid/forbid.go:15:2:forbidigo::use of `fmt.\n	Println` forbidden by pattern `^fmt\\.Println$`
+forbid/forbid.go:17:2:forbidigo::use of `b.p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:17:6:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:18:2:forbidigo::use of `b.\n	p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:19:5:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:20:2:forbidigo::use of `(*b).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:20:9:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:21:2:forbidigo::use of `(*b.p).String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:21:9:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:22:2:forbidigo::use of `bs[0].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:22:10:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:23:2:forbidigo::use of `bs[1+\n	2].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:24:8:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:25:2:forbidigo::use of `m["a"].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:25:11:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:26:2:forbidigo::use of `f(1,\n	2).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:27:8:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:28:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:28:20:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:29:2:forbidigo::use of `(b).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:29:8:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:30:2:forbidigo::use of `func() *box { return b }().p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:30:31:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:31:2:forbidigo::use of `b.p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:31:6:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:32:3:forbidigo::use of `b.p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:32:7:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:33:2:forbidigo::use of `m["a"+"b"].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:33:15:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:39:1:forbidigo::use of `StringLabel` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:42:10:forbidigo::use of `StringLabel` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:44:12:forbidigo::use of `StringLabel` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:4:2:forbidigo::use of `f(1,\n	2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:5:6:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:6:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:6:11:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:7:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:7:12:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:8:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:8:14:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:9:2:forbidigo::use of `f(0XF, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:9:14:forbidigo::use of `String` forbidden by pattern `String(Label)?$`

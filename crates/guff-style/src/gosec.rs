@@ -2318,7 +2318,8 @@ impl G402Ctx<'_, '_> {
     /// the version check never runs).
     fn field(&self, field: &str, value: &Expr, versions: &mut G402Versions) -> Option<(u32, u32, String)> {
         let value_pos = value.pos().0 as u32;
-        let at_value = |msg: &str| Some((value_pos, value_pos, format!("G402: {msg}")));
+        let value_end = value.end().0 as u32;
+        let at_value = |msg: &str| Some((value_pos, value_end, format!("G402: {msg}")));
         match field {
             "InsecureSkipVerify" => match self.resolve_bool(value) {
                 Some(true) => at_value("TLS InsecureSkipVerify set to true."),
@@ -2356,7 +2357,7 @@ impl G402Ctx<'_, '_> {
                         let pos = sel.x.pos().0 as u32;
                         return Some((
                             pos,
-                            pos,
+                            sel.sel.end().0 as u32,
                             format!("G402: TLS Bad Cipher Suite: {}", sel.sel.name),
                         ));
                     }

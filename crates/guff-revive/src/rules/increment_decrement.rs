@@ -1,11 +1,11 @@
 //! `increment-decrement` — suggest `++`/`--` over `+= 1`/`-= 1`.
 
-use guff::ast::{AssignStmt, BasicLit, Expr};
+use guff::ast::{AssignStmt, BasicLit, Expr, Stmt};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
-use crate::failure::Failure;
+use crate::failure::{node_end, Failure};
 use crate::util::render_node;
 
 pub struct Checker<'a> {
@@ -64,9 +64,9 @@ fn check_assign(pass: &Pass<'_>, assign: &AssignStmt, failures: &mut Vec<Failure
     if !is_one(&assign.rhs[0]) {
         return;
     }
-    let (op_text, suffix) = match assign.tok {
-        Some(Token::AddAssign) => ("+= 1", "++"),
-        Some(Token::SubAssign) => ("-= 1", "--"),
+    let suffix = match assign.tok {
+        Some(Token::AddAssign) => "++",
+        Some(Token::SubAssign) => "--",
         _ => return,
     };
     // `fmt.Sprintf("should replace %s with %s%s", w.file.Render(as),
@@ -76,6 +76,9 @@ fn check_assign(pass: &Pass<'_>, assign: &AssignStmt, failures: &mut Vec<Failure
     // photoprism's `internal/entity` findings, and the rule never fires on a
     // method's own state, which is most of where `+= 1` is written.
     let lhs = render_node(pass, &assign.lhs[0]);
+    let Some(stmt) = guff_analysis::code::stmt_text(pass, &Stmt::AssignStmt(assign.clone())) else {
+        return;
+    };
     if lhs.is_empty() {
         return;
     }
@@ -87,7 +90,8 @@ fn check_assign(pass: &Pass<'_>, assign: &AssignStmt, failures: &mut Vec<Failure
             .first()
             .map(|e| e.pos().0)
             .unwrap_or(assign.tok_pos.0) as u32,
-        message: format!("should replace {lhs} {op_text} with {lhs}{suffix}"),
+        message: format!("should replace {stmt} with {lhs}{suffix}"),
+        end: node_end(NodeRef::AssignStmt(assign)),
         ..Failure::default()
     });
 }

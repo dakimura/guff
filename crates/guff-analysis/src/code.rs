@@ -1467,6 +1467,16 @@ pub fn node_text(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
+/// `format.Node(&buf, token.NewFileSet(), n)`: with an **empty** `FileSet` no
+/// position resolves, so the line breaks and the comments of the source are
+/// gone.
+pub fn node_text_unlined(expr: &Expr) -> Option<String> {
+    let mut buf: Vec<u8> = Vec::new();
+    let fset = FileSet::new();
+    guff::format::node(&mut buf, &fset, guff::printer::PrintNode::Expr(expr)).ok()?;
+    String::from_utf8(buf).ok()
+}
+
 /// [`node_text`] for a statement.
 pub fn stmt_text(pass: &Pass<'_>, stmt: &guff::ast::Stmt) -> Option<String> {
     let mut buf: Vec<u8> = Vec::new();

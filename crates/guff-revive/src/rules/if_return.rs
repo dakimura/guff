@@ -5,7 +5,7 @@ use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
-use crate::failure::Failure;
+use crate::failure::{node_end, Failure};
 use crate::util::{scan_comments, ScannedComment};
 
 pub struct Checker<'a> {
@@ -64,6 +64,7 @@ impl<'a> Checker<'a> {
                 rule: "if-return",
                 pos: if_stmt.if_.0 as u32,
                 message: "redundant if ...; err != nil check, just return error instead.".into(),
+                end: node_end(NodeRef::IfStmt(if_stmt)),
                 ..Failure::default()
             });
         }

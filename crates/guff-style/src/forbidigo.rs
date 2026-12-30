@@ -9,13 +9,14 @@
 //! as the package the `pkg` filter sees.
 
 use std::cell::OnceCell;
-use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use guff::ast::{
-    Decl, Expr, Field, FieldList, File, FuncDecl, FuncType, GenDecl, Spec, Stmt, TypeSpec,
+    Decl, Expr, Field, FieldList, File, FuncDecl, FuncType, GenDecl, Ident, Spec, Stmt, TypeSpec,
     ValueSpec,
 };
+use guff::position::Pos;
+use guff::token::Token;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use guff_types::alias::unalias_readonly;
@@ -196,54 +197,92 @@ fn compile_patterns(opts: &ForbidigoOptions) -> Vec<CompiledPattern> {
         .collect()
 }
 
-/// Appends the source text of `expr` to `out`.
-fn write_expr_text(expr: &Expr, out: &mut String) {
+/// `textFor`: appends `expr` as go/printer writes it to `out`.
+///
+/// Every selector of the package comes through here, so the ones that sit in
+/// the source exactly as the printer would write them — a chain of names,
+/// indexes and calls with no blank, comment or line break in it — are put
+/// together from the tree.
+fn write_expr_text(pass: &Pass<'_>, expr: &Expr, out: &mut String) {
+    let start = out.len();
+    if !write_plain_text(pass, expr, out) {
+        out.truncate(start);
+        out.push_str(&guff_analysis::code::node_text(pass, expr).unwrap_or_default());
+    }
+}
+
+/// The plain half of [`write_expr_text`]: `false`, with `out` in any state,
+/// when `expr` has to be printed.
+fn write_plain_text(pass: &Pass<'_>, expr: &Expr, out: &mut String) -> bool {
+    let line = |p: Pos| pass.fset().file(p).map(|f| f.line_for(p, false));
+    let all = |list: &[Expr], open: Pos, close: Pos, out: &mut String| {
+        let mut next = open.0 + 1;
+        for (i, e) in list.iter().enumerate() {
+            if i > 0 {
+                out.push_str(", ");
+                next += 2;
+            }
+            // One byte after the comma may also be a line break.
+            if e.pos().0 != next
+                || (i > 0 && line(e.pos()) != line(list[i - 1].end()))
+                || !write_plain_text(pass, e, out)
+            {
+                return false;
+            }
+            next = e.end().0;
+        }
+        close.0 == next
+    };
     match expr {
-        Expr::Ident(id) => out.push_str(&id.name),
+        Expr::Ident(id) => {
+            out.push_str(&id.name);
+            true
+        }
+        // The printer may respell a number (`0XFF`); decimals and strings stay.
+        Expr::BasicLit(lit)
+            if match lit.kind {
+                Some(Token::STRING) => !lit.value.starts_with('`'),
+                Some(Token::INT) => lit.value.bytes().all(|b| b.is_ascii_digit()),
+                _ => false,
+            } =>
+        {
+            out.push_str(&lit.value);
+            true
+        }
         Expr::SelectorExpr(sel) => {
-            write_expr_text(&sel.x, out);
+            if sel.sel.name_pos.0 != sel.x.end().0 + 1 || !write_plain_text(pass, &sel.x, out) {
+                return false;
+            }
             out.push('.');
             out.push_str(&sel.sel.name);
+            true
         }
-        Expr::ParenExpr(p) => write_expr_text(&p.x, out),
-        Expr::StarExpr(s) => {
-            out.push('*');
-            write_expr_text(&s.x, out);
-        }
-        Expr::CallExpr(c) => {
-            write_expr_text(&c.fun, out);
-            out.push('(');
-            for (i, a) in c.args.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                write_expr_text(a, out);
+        Expr::CallExpr(c) if !c.ellipsis.is_valid() => {
+            if !matches!(&*c.fun, Expr::Ident(_) | Expr::SelectorExpr(_))
+                || c.lparen != c.fun.end()
+                || !write_plain_text(pass, &c.fun, out)
+            {
+                return false;
             }
-            if c.ellipsis.is_valid() {
-                if !c.args.is_empty() {
-                    out.push_str(", ");
-                }
-                out.push_str("...");
+            out.push('(');
+            if !all(&c.args, c.lparen, c.rparen, out) {
+                return false;
             }
             out.push(')');
+            true
         }
         Expr::IndexExpr(i) => {
-            write_expr_text(&i.x, out);
+            if i.lbrack != i.x.end() || !write_plain_text(pass, &i.x, out) {
+                return false;
+            }
             out.push('[');
-            write_expr_text(&i.index, out);
+            if !all(std::slice::from_ref(&*i.index), i.lbrack, i.rbrack, out) {
+                return false;
+            }
             out.push(']');
+            true
         }
-        Expr::UnaryExpr(u) => {
-            let _ = write!(out, "{}", u.op);
-            write_expr_text(&u.x, out);
-        }
-        Expr::BinaryExpr(b) => {
-            write_expr_text(&b.x, out);
-            let _ = write!(out, " {} ", b.op);
-            write_expr_text(&b.y, out);
-        }
-        Expr::BasicLit(lit) => out.push_str(&lit.value),
-        _ => {}
+        _ => false,
     }
 }
 
@@ -414,21 +453,38 @@ fn expr_pkg_path(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
 }
 
 fn check_ident_or_selector(st: &mut ForbidState<'_>, expr: &Expr) {
+    check_text(st, expr, false);
+}
+
+/// `used_label`: `expr` is the label of a `break`, `continue` or `goto`.
+/// `Info.Uses` has the label, an object of the package being checked; guff's
+/// type checker does not record it.
+fn check_text(st: &mut ForbidState<'_>, expr: &Expr, used_label: bool) {
     match expr {
         Expr::Ident(id) if !id.name.is_empty() => {}
         Expr::SelectorExpr(_) => {}
         _ => return,
     }
-    let (text, pkg) = if st.analyze_types {
+    let used_label = used_label && st.analyze_types;
+    let (text, pkg) = if used_label {
+        st.resolved.clear();
+        st.resolved.push_str(&st.pass.pkg().name);
+        st.resolved.push('.');
+        if let Expr::Ident(id) = expr {
+            st.resolved.push_str(&id.name);
+        }
+        (MatchText::ResolvedOrSource, None)
+    } else if st.analyze_types {
         expand_match_text(st.pass, expr, &mut st.resolved)
     } else {
         (MatchText::Source, None)
     };
     // An identifier is its own source text; a selector's is only put together
     // when something reads it.
+    let pass = st.pass;
     let write_src = |src: &mut String| {
         src.clear();
-        write_expr_text(expr, src);
+        write_expr_text(pass, expr, src);
     };
     let src: &str = match expr {
         Expr::Ident(id) => &id.name,
@@ -449,7 +505,7 @@ fn check_ident_or_selector(st: &mut ForbidState<'_>, expr: &Expr) {
     if !st.matcher.may_match(texts) {
         return;
     }
-    let mut pkg_path = "";
+    let mut pkg_path = if used_label { st.pass.pkg().pkg_path.as_str() } else { "" };
     if let (Some(pkg), Some(artifacts)) = (pkg, st.pass.pkg().type_artifacts.as_ref()) {
         pkg_path = artifacts.packages.get(pkg).path();
     }
@@ -483,6 +539,14 @@ fn check_ident_or_selector(st: &mut ForbidState<'_>, expr: &Expr) {
     }
 }
 
+/// An identifier the AST does not hold as an expression: a selected name, a
+/// label.
+fn visit_name(id: &Ident, st: &mut ForbidState<'_>) {
+    if st.analyze_types || st.matcher.may_match(&[&id.name]) {
+        check_ident_or_selector(st, &Expr::Ident(id.clone()));
+    }
+}
+
 fn visit_expr(expr: &Expr, st: &mut ForbidState<'_>) {
     match expr {
         Expr::Ident(_) => {
@@ -490,9 +554,11 @@ fn visit_expr(expr: &Expr, st: &mut ForbidState<'_>) {
         }
         Expr::SelectorExpr(sel) => {
             check_ident_or_selector(st, expr);
-            // Upstream: only descend into X when it is not a bare Ident.
+            // Upstream descends when X is not a bare Ident, into both halves:
+            // `a.b.C` is also the name `C`.
             if !matches!(sel.x.as_ref(), Expr::Ident(_)) {
                 visit_expr(&sel.x, st);
+                visit_name(&sel.sel, st);
             }
         }
         Expr::ParenExpr(p) => visit_expr(&p.x, st),
@@ -726,8 +792,16 @@ fn visit_stmt(stmt: &Stmt, st: &mut ForbidState<'_>) {
             visit_expr(&r.x, st);
             visit_block(&r.body.list, st);
         }
-        Stmt::LabeledStmt(l) => visit_stmt(&l.stmt, st),
-        Stmt::BranchStmt(_) | Stmt::EmptyStmt(_) | Stmt::BadStmt(_) => {}
+        Stmt::LabeledStmt(l) => {
+            visit_name(&l.label, st);
+            visit_stmt(&l.stmt, st);
+        }
+        Stmt::BranchStmt(b) => {
+            if let Some(label) = &b.label {
+                check_text(st, &Expr::Ident(label.clone()), true);
+            }
+        }
+        Stmt::EmptyStmt(_) | Stmt::BadStmt(_) => {}
     }
 }
 
@@ -786,7 +860,7 @@ fn visit_file(
         return;
     }
     // `ast.Walk` starts with the name in the package clause.
-    check_ident_or_selector(st, &Expr::Ident(file.name.clone()));
+    visit_name(&file.name, st);
     for decl in &file.decls {
         match decl {
             Decl::GenDecl(g) => visit_gen_decl(g, st),

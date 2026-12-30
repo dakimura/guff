@@ -675,6 +675,33 @@ macro_rules! concrete_slot {
     };
 }
 
+/// Calls `f` on every expression slot below and at `expr`, children first:
+/// the `post` half of `astutil.Apply` for a callback that only looks at, and
+/// only replaces, expressions. What `f` puts in a slot is not visited again.
+pub fn apply_post_expr(expr: &mut Expr, f: &mut dyn FnMut(&mut Expr)) {
+    PostExpr(f).expr(expr);
+}
+
+struct PostExpr<'f>(&'f mut dyn FnMut(&mut Expr));
+
+impl Mutator for PostExpr<'_> {
+    fn expr(&mut self, e: &mut Expr) {
+        self.expr_children(e);
+        (self.0)(e);
+    }
+
+    fn ident(&mut self, _: &mut Ident) {}
+    fn basic_lit(&mut self, _: &mut BasicLit) {}
+
+    fn call(&mut self, call: &mut CallExpr) {
+        self.call_children(call);
+    }
+
+    fn func_type(&mut self, ty: &mut FuncType) {
+        self.func_type_children(ty);
+    }
+}
+
 impl Mutator for Rewriter<'_> {
     fn node(&mut self) {
         self.next += 1;

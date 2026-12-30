@@ -77,7 +77,7 @@ use guff::ast::{
     AssignStmt, BasicLit, BinaryExpr, BlockStmt, CallExpr, ChanDir, ChanType, CommentGroup, CompositeLit,
     Decl, DeferStmt, Expr, Field, FieldList, File, ForStmt, FuncDecl, FuncLit, FuncType, Ident,
     IfStmt, ImportSpec, IndexExpr, LabeledStmt, RangeStmt, ReturnStmt, SelectorExpr, SliceExpr,
-    Spec, StarExpr, Stmt, SwitchStmt, TypeAssertExpr, TypeSwitchStmt, ValueSpec,
+    ParenExpr, Spec, StarExpr, Stmt, SwitchStmt, TypeAssertExpr, TypeSwitchStmt, UnaryExpr, ValueSpec,
 };
 use guff::parser::{parse_file, Mode, COMMENTS_ONLY, SKIP_FUNC_BODIES, SKIP_STAMP_NODE_IDS};
 use guff::position::{FileSet, Pos, NO_POS};
@@ -462,6 +462,19 @@ fn enabled(set: &CheckSet, name: &str) -> bool {
 /// blanks around every binary operator, so any message that embeds a node must
 /// go through here instead to stay byte-identical with upstream.
 use guff_analysis::code::{node_text, stmt_text as node_text_stmt};
+
+/// `astfmt.Sprint`, the package-level function: go/printer over an **empty**
+/// `FileSet`, so no line break of the source survives. Only `exitAfterDefer`
+/// uses it; every `ctx.Warn` goes through the printer bound to the file set.
+fn unlined_text(node: PrintNode<'_>) -> Option<String> {
+    print_node(&FileSet::new(), node)
+}
+
+/// A comparison of two operands as `ctx.Warn` prints it: `%s` of the whole
+/// binary expression.
+fn binary_text(pass: &Pass<'_>, bin: &BinaryExpr) -> Option<String> {
+    node_text(pass, &Expr::BinaryExpr(bin.clone()))
+}
 
 /// [`node_text`] for a call the checker only holds as a `&CallExpr`. This is
 /// what the ruleguard rules spell `$$` when the matched pattern is a call.
@@ -1072,7 +1085,7 @@ fn check_new_deref(pass: &Pass<'_>, star: &StarExpr, pending: &mut Pending) {
     let Some(arg) = node_text(pass, type_expr) else {
         return;
     };
-    let Some(cause_arg) = node_text(pass, &call.args[0]) else {
+    let Some(cause) = node_text(pass, &Expr::StarExpr(star.clone())) else {
         return;
     };
     let Some(typ) = type_of(pass, &call.args[0]) else {
@@ -1085,7 +1098,7 @@ fn check_new_deref(pass: &Pass<'_>, star: &StarExpr, pending: &mut Pending) {
         pending,
         star.star.0 as u32,
         "newDeref",
-        format!("replace `*new({cause_arg})` with `{suggestion}`"),
+        format!("replace `{cause}` with `{suggestion}`"),
     );
 }
 
@@ -1262,7 +1275,7 @@ fn check_append_assign(pass: &Pass<'_>, assign: &AssignStmt, pending: &mut Pendi
     }
 }
 
-fn check_dup_case_switch(stmt: &SwitchStmt, pending: &mut Pending) {
+fn check_dup_case_switch(pass: &Pass<'_>, stmt: &SwitchStmt, pending: &mut Pending) {
     let mut seen = HashSet::new();
     for s in &stmt.body.list {
         let Stmt::CaseClause(cc) = s else {
@@ -1273,6 +1286,7 @@ fn check_dup_case_switch(stmt: &SwitchStmt, pending: &mut Pending) {
                 continue;
             };
             if !seen.insert(text.clone()) {
+                let text = node_text(pass, x).unwrap_or(text);
                 report(
                     pending,
                     x.pos().0 as u32,
@@ -1449,13 +1463,13 @@ struct ExitAfterDeferState {
 
 /// Upstream renders the whole `defer` statement, but collapses a function
 /// literal to `func(…){...}(...)` so the warning stays on one line.
-fn exit_after_defer_label(pass: &Pass<'_>, stmt: &Stmt, d: &DeferStmt) -> String {
+fn exit_after_defer_label(stmt: &Stmt, d: &DeferStmt) -> String {
     if let Expr::FuncLit(fl) = d.call.fun.as_ref() {
-        let sig = node_text(pass, &Expr::FuncType(Box::new(fl.ty.clone())))
+        let sig = unlined_text(PrintNode::Expr(&Expr::FuncType(Box::new(fl.ty.clone()))))
             .unwrap_or_else(|| "func()".into());
         return format!("defer {sig}{{...}}(...)");
     }
-    node_text_stmt(pass, stmt).unwrap_or_else(|| "defer ...".into())
+    unlined_text(PrintNode::Stmt(stmt)).unwrap_or_else(|| "defer ...".into())
 }
 
 fn exit_after_defer_walk(
@@ -1507,7 +1521,7 @@ fn exit_after_defer_walk(
     match node {
         NodeRef::DeferStmt(d) => {
             let stmt = Stmt::DeferStmt(d.clone());
-            st.defer_label = Some(exit_after_defer_label(pass, &stmt, d));
+            st.defer_label = Some(exit_after_defer_label(&stmt, d));
         }
         NodeRef::CallExpr(call) => {
             // `defer os.Exit(…)` is allowed (go-critic #995).
@@ -1530,7 +1544,10 @@ fn exit_after_defer_walk(
                 pending,
                 call.fun.pos().0 as u32,
                 "exitAfterDefer",
-                format!("{name} will exit, and `{defer_label}` will not run"),
+                format!(
+                    "{} will exit, and `{defer_label}` will not run",
+                    node_text(pass, &call.fun).unwrap_or(name)
+                ),
             );
             st.done = true;
         }
@@ -2253,6 +2270,7 @@ fn check_map_key_duplicates(
             continue;
         };
         if !seen_non_basic.insert(text.clone()) {
+            let text = node_text(pass, &kv.key).unwrap_or(text);
             report(
                 pending,
                 kv.key.pos().0 as u32,
@@ -2599,7 +2617,7 @@ fn check_bad_cond_expr(pass: &Pass<'_>, bin: &BinaryExpr, pending: &mut Pending)
         && side_effect_free(pass, &lhs.y)
         && side_effect_free(pass, &rhs.y)
     {
-        let text = expr_text(&Expr::BinaryExpr(bin.clone())).unwrap_or_else(|| "cond".into());
+        let text = binary_text(pass, bin).unwrap_or_else(|| "cond".into());
         report(
             pending,
             bin.x.pos().0 as u32,
@@ -2608,16 +2626,14 @@ fn check_bad_cond_expr(pass: &Pass<'_>, bin: &BinaryExpr, pending: &mut Pending)
         );
         return;
     }
-    // `x < a && x > b` where a < b (int literals)
+    // `x < a && x > b` where a < b (constants)
     if lhs.op == Token::LSS && rhs.op == Token::GTR && exprs_equal(&lhs.x, &rhs.x) {
-        let Some(a) = int_lit_value(&lhs.y) else {
+        let value = |e: &Expr| pass.types_info()?.types.get(&e.id())?.val.clone();
+        let (Some(a), Some(b)) = (value(&lhs.y), value(&rhs.y)) else {
             return;
         };
-        let Some(b) = int_lit_value(&rhs.y) else {
-            return;
-        };
-        if a < b {
-            let text = expr_text(&Expr::BinaryExpr(bin.clone())).unwrap_or_else(|| "cond".into());
+        if guff_constant::compare(a, Token::LSS, b) {
+            let text = binary_text(pass, bin).unwrap_or_else(|| "cond".into());
             report(
                 pending,
                 bin.x.pos().0 as u32,
@@ -2628,22 +2644,55 @@ fn check_bad_cond_expr(pass: &Pass<'_>, bin: &BinaryExpr, pending: &mut Pending)
     }
 }
 
-fn int_lit_value(expr: &Expr) -> Option<i64> {
-    match expr {
-        Expr::BasicLit(lit) => lit.value.parse().ok(),
-        Expr::UnaryExpr(u) if u.op == Token::SUB => int_lit_value(&u.x).map(|v| -v),
-        _ => None,
+/// `lintutil.CouldBeMutated`: whether `dst` can be modified inside `body`.
+fn could_be_mutated(pass: &Pass<'_>, body: &BlockStmt, dst: &Expr) -> bool {
+    // `IsImmutable`
+    if matches!(dst, Expr::BasicLit(_)) {
+        return false;
     }
+    let tv = pass.types_info().and_then(|info| info.types.get(&dst.id()));
+    if tv.is_some_and(|tv| !matches!(tv.mode, OperandMode::Variable | OperandMode::MapIndex)) {
+        return false;
+    }
+    if tv.is_some_and(|tv| {
+        pass.pkg().type_artifacts.as_ref().is_some_and(|a| {
+            matches!(a.types.get(tv.typ.underlying(&a.types)), TypeData::Pointer(_))
+        })
+    }) {
+        return true;
+    }
+    // For anything but an identifier upstream compares a variable that shadows
+    // `dst` and is always nil there, so `xs[0] = 1` does not count.
+    let Expr::Ident(dst) = dst else {
+        return false;
+    };
+    let Some(object) = object_of(pass, dst) else {
+        return true;
+    };
+    let is_dst = |x: &Expr| {
+        matches!(x, Expr::Ident(id) if id.name == dst.name && object_of(pass, id) == Some(object))
+    };
+    let mut found = false;
+    guff::walk::preorder(NodeRef::BlockStmt(body), |n| {
+        found |= match n {
+            NodeRef::UnaryExpr(u) => u.op == Token::AND && is_dst(&u.x),
+            NodeRef::AssignStmt(a) => a.lhs.iter().any(is_dst),
+            NodeRef::IncDecStmt(s) => is_dst(&s.x),
+            _ => false,
+        };
+        !found
+    });
+    found
 }
 
-fn check_bad_cond_for(stmt: &guff::ast::ForStmt, pending: &mut Pending) {
+fn check_bad_cond_for(pass: &Pass<'_>, stmt: &guff::ast::ForStmt, pending: &mut Pending) {
     let Some(Stmt::AssignStmt(init)) = stmt.init.as_deref() else {
         return;
     };
     if init.tok != Some(Token::DEFINE) || init.lhs.len() != 1 || init.rhs.len() != 1 {
         return;
     }
-    if !is_int_lit(&init.rhs[0], 0) {
+    if !matches!(&init.rhs[0], Expr::BasicLit(l) if l.value == "0") {
         return;
     }
     let Expr::Ident(iter) = &init.lhs[0] else {
@@ -2655,31 +2704,32 @@ fn check_bad_cond_for(stmt: &guff::ast::ForStmt, pending: &mut Pending) {
     let Expr::BinaryExpr(bin) = cond else {
         return;
     };
-    let (op_suggest, cond_ok) = match bin.op {
+    let (op_suggest, bound) = match bin.op {
         Token::GTR if matches!(&*bin.x, Expr::Ident(id) if id.name == iter.name) => {
-            (Token::LSS, true)
+            (Token::LSS, &*bin.y)
         }
         Token::LSS if matches!(&*bin.y, Expr::Ident(id) if id.name == iter.name) => {
-            (Token::GTR, true)
+            (Token::GTR, &*bin.x)
         }
-        _ => (Token::LSS, false),
+        _ => return,
     };
-    if !cond_ok {
+    if !side_effect_free(pass, bound) {
         return;
     }
     let Some(Stmt::IncDecStmt(post)) = stmt.post.as_deref() else {
         return;
     };
-    if post.tok != Token::INC || !matches!(&post.x, Expr::Ident(id) if id.name == iter.name) {
+    // (Upstream does not ask what the post statement increments.)
+    if post.tok != Token::INC
+        || could_be_mutated(pass, &stmt.body, bound)
+        || could_be_mutated(pass, &stmt.body, &init.lhs[0])
+    {
         return;
     }
-    let Some(cond_t) = expr_text(cond) else {
+    let mut suggest = bin.clone();
+    suggest.op = op_suggest;
+    let (Some(cond_t), Some(suggest)) = (node_text(pass, cond), binary_text(pass, &suggest)) else {
         return;
-    };
-    let suggest = match (bin.op, op_suggest) {
-        (Token::GTR, Token::LSS) => cond_t.replacen('>', "<", 1),
-        (Token::LSS, Token::GTR) => cond_t.replacen('<', ">", 1),
-        _ => return,
     };
     report(
         pending,
@@ -2833,18 +2883,63 @@ fn check_underef(pass: &Pass<'_>, sel: &SelectorExpr, skip_recv_deref: bool, pen
     if !underef_check_star_expr(pass, &star.x) {
         return;
     }
-    let Some(inner) = expr_text(&star.x) else {
+    let (Some(whole), Some(inner)) = (
+        node_text(pass, &Expr::SelectorExpr(sel.clone())),
+        underef_text(pass, star),
+    ) else {
         return;
     };
     report(
         pending,
         sel.x.pos().0 as u32,
         "underef",
-        format!(
-            "could simplify (*{inner}).{} to {inner}.{}",
-            sel.sel.name, sel.sel.name
-        ),
+        format!("could simplify {whole} to {inner}.{}", sel.sel.name),
     );
+}
+
+/// The `*ast.IndexExpr` half of the checker: `(*a)[0]` on a pointer to an
+/// unnamed array. `checkArray` looks at the types as they are, not at what
+/// they are underneath.
+fn check_underef_array(pass: &Pass<'_>, ix: &IndexExpr, pending: &mut Pending) {
+    let Expr::ParenExpr(paren) = &*ix.x else {
+        return;
+    };
+    let Expr::StarExpr(star) = &*paren.x else {
+        return;
+    };
+    let (Some(typ), Some(artifacts)) = (type_of(pass, &star.x), pass.pkg().type_artifacts.as_ref()) else {
+        return;
+    };
+    let TypeData::Pointer(p) = artifacts.types.get(typ) else {
+        return;
+    };
+    if !matches!(artifacts.types.get(p.elem()), TypeData::Array(_)) {
+        return;
+    }
+    let (Some(whole), Some(inner), Some(index)) = (
+        node_text(pass, &Expr::IndexExpr(ix.clone())),
+        underef_text(pass, star),
+        node_text(pass, &ix.index),
+    ) else {
+        return;
+    };
+    report(
+        pending,
+        ix.x.pos().0 as u32,
+        "underef",
+        format!("could simplify {whole} to {inner}[{index}]"),
+    );
+}
+
+/// `underefChecker.underef`: the operand without its `*`, in parentheses when
+/// it is itself a dereference.
+fn underef_text(pass: &Pass<'_>, star: &StarExpr) -> Option<String> {
+    let text = node_text(pass, &star.x)?;
+    Some(if matches!(&*star.x, Expr::StarExpr(_)) {
+        format!("({text})")
+    } else {
+        text
+    })
 }
 
 /// go-critic `checkStarExpr`: the dereferenced operand must be a pointer, and
@@ -3677,7 +3772,7 @@ fn check_case_order(pass: &Pass<'_>, stmt: &TypeSwitchStmt, pending: &mut Pendin
         };
         for x in &cc.list {
             let Some(typ) = type_of(pass, x) else {
-                let concrete = expr_text(x).unwrap_or_else(|| "?".into());
+                let concrete = node_text(pass, x).unwrap_or_else(|| "?".into());
                 report(
                     pending,
                     cc.case.0 as u32,
@@ -3688,7 +3783,7 @@ fn check_case_order(pass: &Pass<'_>, stmt: &TypeSwitchStmt, pending: &mut Pendin
             };
             for iface in &ifaces {
                 if type_implements(pass, typ, iface.typ) {
-                    let concrete = expr_text(x).unwrap_or_else(|| "?".into());
+                    let concrete = node_text(pass, x).unwrap_or_else(|| "?".into());
                     report(
                         pending,
                         cc.case.0 as u32,
@@ -3703,7 +3798,7 @@ fn check_case_order(pass: &Pass<'_>, stmt: &TypeSwitchStmt, pending: &mut Pendin
             }
             if type_is_interface(pass, typ) {
                 ifaces.push(IfaceSeen {
-                    node_text: expr_text(x).unwrap_or_else(|| "?".into()),
+                    node_text: node_text(pass, x).unwrap_or_else(|| "?".into()),
                     typ,
                 });
             }
@@ -4676,12 +4771,15 @@ fn check_nil_val_return(pass: &Pass<'_>, stmt: &IfStmt, pending: &mut Pending) {
     if expr.op != Token::EQL {
         return;
     }
-    if !code::is_nil(pass, &expr.y) {
+    // A call has to run twice, so what it returned the first time says nothing.
+    if !side_effect_free(pass, &expr.x)
+        || !matches!(&*expr.y, Expr::Ident(id) if id.name == "nil")
+    {
         return;
     }
     for res in &ret.results {
         if exprs_equal(&expr.x, res) {
-            let Some(val) = expr_text(&expr.x) else {
+            let Some(val) = node_text(pass, &expr.x) else {
                 continue;
             };
             report(
@@ -5298,13 +5396,9 @@ fn check_weak_cond(pass: &Pass<'_>, bin: &BinaryExpr, pending: &mut Pending) {
     if !contains_index_of(rhs, &lhs_bin.x) {
         return;
     }
-    let Some(x_t) = expr_text(&bin.x) else {
+    let Some(whole) = binary_text(pass, bin) else {
         return;
     };
-    let Some(y_t) = expr_text(&bin.y) else {
-        return;
-    };
-    let whole = format!("{x_t} {} {y_t}", bin.op.as_str());
     report(
         pending,
         bin.x.pos().0 as u32,
@@ -5390,6 +5484,7 @@ fn check_dup_option(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pending) {
             continue;
         };
         if !seen.insert(code.clone()) {
+            let code = node_text(pass, arg).unwrap_or(code);
             report(
                 pending,
                 arg.pos().0 as u32,
@@ -5422,7 +5517,7 @@ fn check_method_expr_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pendin
     if !is_type_expr(pass, &sel.x) {
         return;
     }
-    let Some(fun_t) = expr_text(&call.fun) else {
+    let Some(fun_t) = node_text(pass, &call.fun) else {
         return;
     };
     let mut recv = &call.args[0];
@@ -5431,17 +5526,19 @@ fn check_method_expr_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Pendin
             recv = &u.x;
         }
     }
-    let Some(recv_t) = expr_text(recv) else {
+    // `&ast.SelectorExpr{X: call.Args[0], Sel: selector.Sel}`, printed.
+    let suggestion = Expr::SelectorExpr(SelectorExpr {
+        x: Box::new(recv.clone()),
+        ..sel.clone()
+    });
+    let Some(suggestion) = node_text(pass, &suggestion) else {
         return;
     };
     report(
         pending,
         call.fun.pos().0 as u32,
         "methodExprCall",
-        format!(
-            "consider to change `{fun_t}` to `{recv_t}.{}`",
-            sel.sel.name
-        ),
+        format!("consider to change `{fun_t}` to `{suggestion}`"),
     );
 }
 
@@ -5751,7 +5848,7 @@ fn check_sort_slice(pass: &Pass<'_>, call: &CallExpr, name: &CallName<'_>, pendi
         return;
     }
     if !contains_expr(&bin.x, slice) && !contains_expr(&bin.y, slice) {
-        let Some(slice_t) = expr_text(slice) else {
+        let Some(slice_t) = node_text(pass, slice) else {
             return;
         };
         report(
@@ -5935,7 +6032,7 @@ fn check_sql_query(pass: &Pass<'_>, assign: &AssignStmt, pending: &mut Pending) 
     let Some(recv_ty) = type_of(pass, &sel.x) else {
         return;
     };
-    let Some(recv_t) = expr_text(&sel.x) else {
+    let Some(recv_t) = node_text(pass, &sel.x) else {
         return;
     };
     if type_has_exec_method(pass, recv_ty) {
@@ -9988,49 +10085,19 @@ fn check_unchecked_inline_err(pass: &Pass<'_>, ifs: &IfStmt, pending: &mut Pendi
     );
 }
 
-fn negate_cmp_op(op: Token) -> Option<&'static str> {
-    match op {
-        Token::EQL => Some("!="),
-        Token::NEQ => Some("=="),
-        Token::LSS => Some(">="),
-        Token::GTR => Some("<="),
-        Token::LEQ => Some(">"),
-        Token::GEQ => Some("<"),
-        _ => None,
-    }
-}
-
-fn negate_op_str(op: &str) -> Option<&'static str> {
-    match op {
-        "==" => Some("!="),
-        "!=" => Some("=="),
-        "<" => Some(">="),
-        ">" => Some("<="),
-        "<=" => Some(">"),
-        ">=" => Some("<"),
-        _ => None,
-    }
-}
-
-fn expr_contains_float_cmp(pass: &Pass<'_>, expr: &Expr) -> bool {
-    match expr {
-        Expr::ParenExpr(p) => expr_contains_float_cmp(pass, &p.x),
-        Expr::UnaryExpr(u) => expr_contains_float_cmp(pass, &u.x),
-        Expr::BinaryExpr(b) => {
-            if matches!(
-                b.op,
-                Token::EQL | Token::NEQ | Token::LSS | Token::GTR | Token::LEQ | Token::GEQ
-            ) {
-                if type_of(pass, &b.x).is_some_and(|t| type_has_float(pass, t))
-                    || type_of(pass, &b.y).is_some_and(|t| type_has_float(pass, t))
-                {
-                    return true;
-                }
-            }
-            expr_contains_float_cmp(pass, &b.x) || expr_contains_float_cmp(pass, &b.y)
+/// `c.hasFloats`: some binary expression in `expr`, inside a call or a function
+/// literal too, has an operand with a float in it.
+fn contains_float_binary(pass: &Pass<'_>, expr: &Expr) -> bool {
+    let mut found = false;
+    guff::walk::preorder(guff::walk::expr_ref(expr), |n| {
+        if let NodeRef::BinaryExpr(b) = n {
+            found |= [&b.x, &b.y]
+                .into_iter()
+                .any(|e| type_of(pass, e).is_some_and(|t| type_has_float(pass, t)));
         }
-        _ => false,
-    }
+        !found
+    });
+    found
 }
 
 /// go-ruleguard's `isPure` (`ruleguard/utils.go`) — the `m["x"].Pure` filter
@@ -10094,257 +10161,191 @@ fn side_effect_free(pass: &Pass<'_>, expr: &Expr) -> bool {
         Expr::TypeAssertExpr(e) => side_effect_free(pass, &e.x),
         Expr::CompositeLit(e) => e.elts.iter().all(|x| side_effect_free(pass, x)),
         Expr::CallExpr(e) => {
-            is_type_expr(pass, &e.fun) && e.args.iter().all(|x| side_effect_free(pass, x))
+            is_type_expr_syntax(pass, &e.fun) && e.args.iter().all(|x| side_effect_free(pass, x))
         }
         _ => false,
     }
 }
 
-/// Approximate `typep.SideEffectFree` for combineChecks / foldRanges.
-fn expr_is_safe(expr: &Expr) -> bool {
-    match unparen_expr(expr) {
-        Expr::Ident(_) | Expr::BasicLit(_) => true,
-        Expr::SelectorExpr(s) => expr_is_safe(&s.x),
-        Expr::IndexExpr(i) => expr_is_safe(&i.x) && expr_is_safe(&i.index),
-        Expr::StarExpr(s) => expr_is_safe(&s.x),
-        Expr::UnaryExpr(u)
-            if matches!(
-                u.op,
-                Token::ADD | Token::SUB | Token::NOT | Token::XOR | Token::AND | Token::MUL
-            ) =>
-        {
-            expr_is_safe(&u.x)
-        }
-        Expr::BinaryExpr(b) => expr_is_safe(&b.x) && expr_is_safe(&b.y),
-        Expr::ParenExpr(p) => expr_is_safe(&p.x),
-        _ => false,
+/// `boolExprSimplifyChecker.simplifyBool`: `astutil.Apply` over a copy of the
+/// expression, each node offered to the six rewrites after its children, the
+/// first that applies winning. The copy keeps its positions, so what is left
+/// of the source keeps its line breaks when it is printed.
+struct SimplifyBool<'p, 'a> {
+    pass: &'p Pass<'a>,
+    has_floats: bool,
+}
+
+impl SimplifyBool<'_, '_> {
+    /// `None` when nothing was rewritten.
+    fn run(&self, expr: &Expr) -> Option<Expr> {
+        let mut out = expr.clone();
+        let mut changed = false;
+        guff::rewrite::apply_post_expr(&mut out, &mut |e| changed |= self.post(e));
+        changed.then_some(out)
     }
-}
 
-fn basic_lit_is_one(expr: &Expr) -> bool {
-    matches!(unparen_expr(expr), Expr::BasicLit(lit) if lit.value == "1")
-}
-
-fn int64_lit(expr: &Expr) -> Option<i64> {
-    let Expr::BasicLit(lit) = unparen_expr(expr) else {
-        return None;
-    };
-    lit.value.parse().ok()
-}
-
-/// `removeIncDec`: `x > y-1` → `x >= y`, `x+1 > y` → `x >= y`, etc.
-fn try_remove_inc_dec(cmp: &BinaryExpr) -> Option<(String, &'static str, String)> {
-    let match_one_way = |op: Token, x: &Expr, y: &Expr| -> bool {
-        let Expr::BinaryExpr(xb) = unparen_expr(x) else {
-            return false;
-        };
-        if xb.op != op || !basic_lit_is_one(&xb.y) {
-            return false;
-        }
-        // Balanced ±1 on both sides is intentional — skip.
-        if let Expr::BinaryExpr(yb) = unparen_expr(y) {
-            if yb.op == op && basic_lit_is_one(&yb.y) {
-                return false;
+    fn post(&self, e: &mut Expr) -> bool {
+        let new = match e {
+            Expr::UnaryExpr(u) if u.op == Token::NOT => {
+                Self::double_negation(u).or_else(|| self.invert_comparison(u))
             }
+            Expr::BinaryExpr(b) => Self::negated_equals(b)
+                .or_else(|| self.combine_checks(b))
+                .or_else(|| Self::remove_inc_dec(b))
+                .or_else(|| self.fold_ranges(b)),
+            _ => None,
+        };
+        match new {
+            Some(new) => {
+                *e = new;
+                true
+            }
+            None => false,
         }
-        true
-    };
+    }
 
-    let replace = |lhs_op: Token,
-                   rhs_op: Token,
-                   replacement: &'static str|
-     -> Option<(String, &'static str, String)> {
-        // `matchOneWay(lhsOp, lhs, rhs)` → strip ±1 from left
-        if match_one_way(lhs_op, &cmp.x, &cmp.y) {
-            let Expr::BinaryExpr(lhs) = unparen_expr(&cmp.x) else {
-                return None;
-            };
-            return Some((expr_text(&lhs.x)?, replacement, expr_text(&cmp.y)?));
+    /// `!!x` → `x`
+    fn double_negation(neg: &UnaryExpr) -> Option<Expr> {
+        match unparen_expr(&neg.x) {
+            Expr::UnaryExpr(n) if n.op == Token::NOT => Some(unparen_expr(&n.x).clone()),
+            _ => None,
         }
-        // `matchOneWay(rhsOp, rhs, lhs)` → strip ±1 from right
-        if match_one_way(rhs_op, &cmp.y, &cmp.x) {
-            let Expr::BinaryExpr(rhs) = unparen_expr(&cmp.y) else {
-                return None;
-            };
-            return Some((expr_text(&cmp.x)?, replacement, expr_text(&rhs.x)?));
+    }
+
+    /// `!x == !y` → `x == y`
+    fn negated_equals(b: &BinaryExpr) -> Option<Expr> {
+        if b.op != Token::EQL {
+            return None;
+        }
+        match (&*b.x, &*b.y) {
+            (Expr::UnaryExpr(x), Expr::UnaryExpr(y)) if x.op == Token::NOT && y.op == Token::NOT => {
+                Some(Expr::BinaryExpr(BinaryExpr { x: x.x.clone(), y: y.x.clone(), ..b.clone() }))
+            }
+            _ => None,
+        }
+    }
+
+    /// `!(a < b)` → `a >= b`
+    fn invert_comparison(&self, neg: &UnaryExpr) -> Option<Expr> {
+        if self.has_floats {
+            return None;
+        }
+        let Expr::BinaryExpr(cmp) = unparen_expr(&neg.x) else {
+            return None;
+        };
+        let op = match cmp.op {
+            Token::EQL => Token::NEQ,
+            Token::NEQ => Token::EQL,
+            Token::LSS => Token::GEQ,
+            Token::GTR => Token::LEQ,
+            Token::LEQ => Token::GTR,
+            Token::GEQ => Token::LSS,
+            _ => return None,
+        };
+        Some(Expr::BinaryExpr(BinaryExpr { op, ..cmp.clone() }))
+    }
+
+    /// `x > y || x == y` → `x >= y`
+    fn combine_checks(&self, or: &BinaryExpr) -> Option<Expr> {
+        if or.op != Token::LOR {
+            return None;
+        }
+        let (Expr::BinaryExpr(lhs), Expr::BinaryExpr(rhs)) =
+            (unparen_expr(&or.x), unparen_expr(&or.y))
+        else {
+            return None;
+        };
+        let op = match (lhs.op, rhs.op) {
+            (Token::GTR, Token::EQL) | (Token::EQL, Token::GTR) => Token::GEQ,
+            (Token::LSS, Token::EQL) | (Token::EQL, Token::LSS) => Token::LEQ,
+            _ => return None,
+        };
+        (exprs_equal(&lhs.x, &rhs.x)
+            && exprs_equal(&lhs.y, &rhs.y)
+            && self.is_safe(&lhs.x)
+            && self.is_safe(&lhs.y))
+        .then(|| Expr::BinaryExpr(BinaryExpr { op, ..lhs.clone() }))
+    }
+
+    /// `x > y-1` → `x >= y`, `x+1 > y` → `x >= y`, and the other three.
+    fn remove_inc_dec(cmp: &BinaryExpr) -> Option<Expr> {
+        let (lhs_op, rhs_op, op) = match cmp.op {
+            Token::GTR => (Token::ADD, Token::SUB, Token::GEQ),
+            Token::GEQ => (Token::SUB, Token::ADD, Token::GTR),
+            Token::LSS => (Token::SUB, Token::ADD, Token::LEQ),
+            Token::LEQ => (Token::ADD, Token::SUB, Token::LSS),
+            _ => return None,
+        };
+        // The operand of `x <op> 1`. A parenthesised one is not looked into.
+        let one_off = |e: &Expr, op: Token| match e {
+            Expr::BinaryExpr(b)
+                if b.op == op && matches!(&*b.y, Expr::BasicLit(l) if l.value == "1") =>
+            {
+                Some(b.x.clone())
+            }
+            _ => None,
+        };
+        // `±1` on both sides is intentional.
+        if let (Some(x), None) = (one_off(&cmp.x, lhs_op), one_off(&cmp.y, lhs_op)) {
+            return Some(Expr::BinaryExpr(BinaryExpr { x, op, ..cmp.clone() }));
+        }
+        if let (Some(y), None) = (one_off(&cmp.y, rhs_op), one_off(&cmp.x, rhs_op)) {
+            return Some(Expr::BinaryExpr(BinaryExpr { y, op, ..cmp.clone() }));
         }
         None
-    };
+    }
 
-    match cmp.op {
-        // `x > y-1` / `x+1 > y` → `x >= y`
-        Token::GTR => replace(Token::ADD, Token::SUB, ">="),
-        // `x >= y+1` / `x-1 >= y` → `x > y`
-        Token::GEQ => replace(Token::SUB, Token::ADD, ">"),
-        // `x < y+1` / `x-1 < y` → `x <= y`
-        Token::LSS => replace(Token::SUB, Token::ADD, "<="),
-        // `x <= y-1` / `x+1 <= y` → `x < y`
-        Token::LEQ => replace(Token::ADD, Token::SUB, "<"),
-        _ => None,
-    }
-}
-
-/// `foldRanges`: `x > 10 && x < 12` → `x == 11`, `x < 11 || x > 11` → `x != 11`.
-fn try_fold_ranges(e: &BinaryExpr, has_floats: bool) -> Option<String> {
-    if has_floats {
-        return None;
-    }
-    let lhs = match unparen_expr(&e.x) {
-        Expr::BinaryExpr(b) => b,
-        _ => return None,
-    };
-    let rhs = match unparen_expr(&e.y) {
-        Expr::BinaryExpr(b) => b,
-        _ => return None,
-    };
-    if !expr_is_safe(&lhs.x) || !expr_is_safe(&rhs.x) {
-        return None;
-    }
-    if !exprs_equal(&lhs.x, &rhs.x) {
-        return None;
-    }
-    let c1 = int64_lit(&lhs.y)?;
-    let c2 = int64_lit(&rhs.y)?;
-
-    // (lhsOp, rhsOp, rhsDiff=c2-c1, resDelta)
-    let match_comb =
-        |lhs_op: Token, rhs_op: Token, rhs_diff: i64, res_delta: i64| -> Option<String> {
-            if lhs.op != lhs_op || rhs.op != rhs_op {
-                return None;
-            }
-            if c2 - c1 != rhs_diff {
-                return None;
-            }
-            let x = expr_text(&lhs.x)?;
-            let v = c1 + res_delta;
-            let op = match e.op {
-                Token::LAND => "==",
-                Token::LOR => "!=",
-                _ => return None,
-            };
-            Some(format!("{x} {op} {v}"))
+    /// `x > 10 && x < 12` → `x == 11`, `x < 11 || x > 11` → `x != 11`
+    fn fold_ranges(&self, e: &BinaryExpr) -> Option<Expr> {
+        if self.has_floats {
+            return None;
+        }
+        let (Expr::BinaryExpr(lhs), Expr::BinaryExpr(rhs)) = (&*e.x, &*e.y) else {
+            return None;
         };
-
-    match e.op {
-        Token::LAND => {
-            // `x > c && x < c+2` → `x == c+1`
-            match_comb(Token::GTR, Token::LSS, 2, 1)
-                // `x >= c && x < c+1` → `x == c`
-                .or_else(|| match_comb(Token::GEQ, Token::LSS, 1, 0))
-                // `x > c && x <= c+1` → `x == c+1`
-                .or_else(|| match_comb(Token::GTR, Token::LEQ, 1, 1))
-                // `x >= c && x <= c` → `x == c`
-                .or_else(|| match_comb(Token::GEQ, Token::LEQ, 0, 0))
+        let (Expr::BasicLit(l1), Expr::BasicLit(l2)) = (&*lhs.y, &*rhs.y) else {
+            return None;
+        };
+        let (c1, c2) = (l1.value.parse::<i64>().ok()?, l2.value.parse::<i64>().ok()?);
+        // The value the result compares with, relative to `c1`.
+        let (op, delta) = match (e.op, lhs.op, rhs.op, c2.wrapping_sub(c1)) {
+            (Token::LAND, Token::GTR, Token::LSS, 2) => (Token::EQL, 1),
+            (Token::LAND, Token::GEQ, Token::LSS, 1) => (Token::EQL, 0),
+            (Token::LAND, Token::GTR, Token::LEQ, 1) => (Token::EQL, 1),
+            (Token::LAND, Token::GEQ, Token::LEQ, 0) => (Token::EQL, 0),
+            (Token::LOR, Token::LSS, Token::GTR, 0) => (Token::NEQ, 0),
+            (Token::LOR, Token::LEQ, Token::GTR, 1) => (Token::NEQ, 1),
+            (Token::LOR, Token::LSS, Token::GEQ, 1) => (Token::NEQ, 0),
+            (Token::LOR, Token::LEQ, Token::GEQ, 2) => (Token::NEQ, 1),
+            _ => return None,
+        };
+        if !self.is_safe(&lhs.x) || !self.is_safe(&rhs.x) || !exprs_equal(&lhs.x, &rhs.x) {
+            return None;
         }
-        Token::LOR => {
-            // `x < c || x > c` → `x != c`
-            match_comb(Token::LSS, Token::GTR, 0, 0)
-                // `x <= c || x > c+1` → `x != c+1`
-                .or_else(|| match_comb(Token::LEQ, Token::GTR, 1, 1))
-                // `x < c || x >= c+1` → `x != c`
-                .or_else(|| match_comb(Token::LSS, Token::GEQ, 1, 0))
-                // `x <= c || x >= c+2` → `x != c+1`
-                .or_else(|| match_comb(Token::LEQ, Token::GEQ, 2, 1))
-        }
-        _ => None,
+        let mut out = lhs.clone();
+        out.op = op;
+        let mut lit = l1.clone();
+        lit.value = c1.wrapping_add(delta).to_string();
+        *out.y = Expr::BasicLit(lit);
+        Some(Expr::BinaryExpr(out))
     }
-}
 
-fn simplify_bool_expr(expr: &Expr, has_floats: bool) -> Option<String> {
-    let expr = unparen_expr(expr);
-    match expr {
-        Expr::UnaryExpr(u) if u.op == Token::NOT => {
-            let x = unparen_expr(&u.x);
-            // doubleNegation: !!x → x
-            if let Expr::UnaryExpr(u2) = x {
-                if u2.op == Token::NOT {
-                    let inner = unparen_expr(&u2.x);
-                    return simplify_bool_expr(inner, has_floats).or_else(|| expr_text(inner));
+    /// `typep.SideEffectFree` on the copy. The copy has no type information,
+    /// so a conversion to a *named* type is a call like any other.
+    fn is_safe(&self, expr: &Expr) -> bool {
+        let mut named_call = false;
+        guff::walk::preorder(guff::walk::expr_ref(expr), |n| {
+            if let NodeRef::CallExpr(c) = n {
+                let mut fun = &*c.fun;
+                while let Expr::StarExpr(StarExpr { x, .. }) | Expr::ParenExpr(ParenExpr { x, .. }) = fun {
+                    fun = x;
                 }
+                named_call |= matches!(fun, Expr::Ident(_) | Expr::SelectorExpr(_));
             }
-            // invertComparison: !(a op b) → a negated_op b
-            // Apply removeIncDec on the comparison first (upstream Apply post-order).
-            if !has_floats {
-                if let Expr::BinaryExpr(cmp) = x {
-                    if let Some((lx, op, ly)) = try_remove_inc_dec(cmp) {
-                        if let Some(neg) = negate_op_str(op) {
-                            return Some(format!("{lx} {neg} {ly}"));
-                        }
-                    } else if let Some(neg) = negate_cmp_op(cmp.op) {
-                        let lx =
-                            simplify_bool_expr(&cmp.x, has_floats).or_else(|| expr_text(&cmp.x))?;
-                        let ly =
-                            simplify_bool_expr(&cmp.y, has_floats).or_else(|| expr_text(&cmp.y))?;
-                        return Some(format!("{lx} {neg} {ly}"));
-                    }
-                }
-            }
-            // nested: !{simplified}
-            if let Some(sx) = simplify_bool_expr(&u.x, has_floats) {
-                let orig_x = expr_text(&u.x)?;
-                if sx != orig_x {
-                    return Some(format!("!{sx}"));
-                }
-            }
-            None
-        }
-        Expr::BinaryExpr(b) => {
-            // negatedEquals: !x == !y → x == y
-            if b.op == Token::EQL {
-                let lx = unparen_expr(&b.x);
-                let ry = unparen_expr(&b.y);
-                if let (Expr::UnaryExpr(nx), Expr::UnaryExpr(ny)) = (lx, ry) {
-                    if nx.op == Token::NOT && ny.op == Token::NOT {
-                        let x =
-                            simplify_bool_expr(&nx.x, has_floats).or_else(|| expr_text(&nx.x))?;
-                        let y =
-                            simplify_bool_expr(&ny.x, has_floats).or_else(|| expr_text(&ny.x))?;
-                        return Some(format!("{x} == {y}"));
-                    }
-                }
-            }
-            // combineChecks: x > y || x == y → x >= y (and permutations)
-            if b.op == Token::LOR {
-                let lhs = unparen_expr(&b.x);
-                let rhs = unparen_expr(&b.y);
-                if let (Expr::BinaryExpr(l), Expr::BinaryExpr(r)) = (lhs, rhs) {
-                    if exprs_equal(&l.x, &r.x)
-                        && exprs_equal(&l.y, &r.y)
-                        && expr_is_safe(&l.x)
-                        && expr_is_safe(&l.y)
-                    {
-                        let comb = match (l.op, r.op) {
-                            (Token::GTR, Token::EQL) | (Token::EQL, Token::GTR) => Some(">="),
-                            (Token::LSS, Token::EQL) | (Token::EQL, Token::LSS) => Some("<="),
-                            _ => None,
-                        };
-                        if let Some(op) = comb {
-                            let x = expr_text(&l.x)?;
-                            let y = expr_text(&l.y)?;
-                            return Some(format!("{x} {op} {y}"));
-                        }
-                    }
-                }
-            }
-            // removeIncDec
-            if let Some((lx, op, ly)) = try_remove_inc_dec(b) {
-                return Some(format!("{lx} {op} {ly}"));
-            }
-            // foldRanges
-            if let Some(s) = try_fold_ranges(b, has_floats) {
-                return Some(s);
-            }
-            // Recurse into sides then rebuild if either side simplified.
-            let sx = simplify_bool_expr(&b.x, has_floats);
-            let sy = simplify_bool_expr(&b.y, has_floats);
-            if sx.is_some() || sy.is_some() {
-                let lx = sx.or_else(|| expr_text(&b.x))?;
-                let ly = sy.or_else(|| expr_text(&b.y))?;
-                return Some(format!("{lx} {} {ly}", b.op.as_str()));
-            }
-            None
-        }
-        _ => None,
+            !named_call
+        });
+        !named_call && side_effect_free(self.pass, expr)
     }
 }
 
@@ -10374,22 +10375,13 @@ fn check_bool_expr_simplify(
     if !type_is_boolean(pass, typ) {
         return;
     }
-    let has_floats = expr_contains_float_cmp(pass, expr);
-    let Some(orig) = expr_text(expr) else {
+    let has_floats = contains_float_binary(pass, expr);
+    let Some(simplified) = (SimplifyBool { pass, has_floats }).run(expr) else {
         return;
     };
-    let Some(simplified) = simplify_bool_expr(expr, has_floats) else {
+    let (Some(orig), Some(simplified)) = (node_text(pass, expr), node_text(pass, &simplified)) else {
         return;
     };
-    if simplified == orig {
-        return;
-    }
-    // The "before" half of the message is the untouched source expression, so
-    // render it through go/printer: gofmt drops the blanks around a nested
-    // higher-precedence operator (`a < b+1`, not `a < b + 1`) and [`expr_text`]
-    // does not. `simplified` is built as a string by the rewriter above, hence
-    // the guard still compares the two `expr_text` renderings.
-    let orig = node_text(pass, expr).unwrap_or(orig);
     *reported_end = expr.end().0 as u32;
     report(
         pending,
@@ -10630,7 +10622,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                         check_switch_true(pass, s, &mut pending);
                     }
                     if scoped("dupCase", s.switch) {
-                        check_dup_case_switch(s, &mut pending);
+                        check_dup_case_switch(pass, s, &mut pending);
                     }
                     if scoped("emptyFallthrough", s.switch) {
                         check_empty_fallthrough(s, &mut pending);
@@ -10657,8 +10649,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     }
                 }
                 NodeRef::ForStmt(s) => {
-                    if enabled(&set, "badCond") {
-                        check_bad_cond_for(s, &mut pending);
+                    if scoped("badCond", s.for_) {
+                        check_bad_cond_for(pass, s, &mut pending);
                     }
                     if scoped("nestingReduce", s.for_) {
                         check_nesting_reduce_for(&s.body, params.nesting_reduce_body_width, &mut pending);
@@ -10695,7 +10687,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     if enabled(&set, "dupSubExpr") {
                         check_dup_sub_expr(pass, b, &mut pending);
                     }
-                    if enabled(&set, "badCond") {
+                    if scoped("badCond", b.op_pos) {
                         check_bad_cond_expr(pass, b, &mut pending);
                     }
                     if enabled(&set, "emptyStringTest") {
@@ -10773,6 +10765,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     }
                     if enabled(&set, "preferDecodeRune") {
                         check_prefer_decode_rune(pass, ix, &mut pending);
+                    }
+                    if enabled(&set, "underef") {
+                        check_underef_array(pass, ix, &mut pending);
                     }
                 }
                 NodeRef::CompositeLit(lit) if enabled(&set, "mapKey") => {
