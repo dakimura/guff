@@ -54,7 +54,7 @@ impl MetaFormatter {
                 "goimports" => formatters.push(Box::new(Goimports::new(goimports.clone()))),
                 "gci" => {
                     let gci = Gci::new(gci.clone());
-                    gci.check_local_module()?;
+                    gci.check_sections()?;
                     formatters.push(Box::new(gci));
                 }
                 "golines" => formatters.push(Box::new(Golines::new(golines.clone()))),
@@ -79,6 +79,28 @@ impl MetaFormatter {
     }
 
     pub fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
+        self.format_chain(filename, src, None)
+    }
+
+    /// [`format`](Self::format) for a result that replaces the file. Leaves out
+    /// a formatter that [`refuses`](Formatter::refuses) its answer, and returns
+    /// the names of those.
+    pub fn format_to_write(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<(Vec<u8>, Vec<String>), FormatError> {
+        let mut refused = Vec::new();
+        let out = self.format_chain(filename, src, Some(&mut refused))?;
+        Ok((out, refused))
+    }
+
+    fn format_chain(
+        &self,
+        filename: &str,
+        src: &[u8],
+        mut refused: Option<&mut Vec<String>>,
+    ) -> Result<Vec<u8>, FormatError> {
         // golangci's `MetaFormatter.Format` runs `format.Source` — plain gofmt
         // — when no formatter is configured, and only falls back to the input
         // on error. `cli.rs::validate_formatters` already documents that
@@ -99,7 +121,16 @@ impl MetaFormatter {
         let chain = CHAIN.iter().filter_map(|name| self.formatters.iter().find(|f| f.name() == *name));
         for formatter in chain {
             match formatter.format(filename, &data) {
-                Ok(next) => data = next,
+                Ok(next) => {
+                    if let Some(refused) = refused.as_deref_mut() {
+                        if let Some(why) = formatter.refuses(filename, &data, &next) {
+                            eprintln!("guff fmt: ({}) formatting {filename}: {why}", formatter.name());
+                            refused.push(formatter.name().to_string());
+                            continue;
+                        }
+                    }
+                    data = next;
+                }
                 Err(e) => {
                     // Match golangci: log warning and keep previous bytes.
                     // Callers that want hard failure can use individual formatters.

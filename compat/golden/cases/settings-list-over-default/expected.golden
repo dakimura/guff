@@ -1,0 +1,21 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh settings-list-over-default
+# Produced by running golangci-lint on compat/golden/cases/settings-list-over-default/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:4:1:gci::File is not properly formatted
+a.go:13:1:decorder::var must not be placed after var (desired order: type,var,var,func)
+a.go:15:1:decorder::type must not be placed after var (desired order: type,var,var,func)
+a.go:30:7:goconst::string `assigned` has 3 occurrences, make it a constant
+a.go:36:1:decorder::var must not be placed after var (desired order: type,var,var,func)
+a.go:36:12:gosmopolitan::string literal contains rune in Han script
+a.go:37:1:decorder::var must not be placed after var (desired order: type,var,var,func)
+a.go:37:15:gosmopolitan::string literal contains rune in Hangul script
+a.go:38:1:decorder::var must not be placed after var (desired order: type,var,var,func)
+a.go:40:13:predeclared::len: same name as predeclared identifier
+a.go:40:13:predeclared::len: shadows predeclared identifier
+a.go:42:1:decorder::type must not be placed after var (desired order: type,var,var,func)
+named/n_test.go:1:9:testpackage::package should be `named_test` instead of `named`

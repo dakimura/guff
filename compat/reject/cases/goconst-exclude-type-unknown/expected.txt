@@ -1,0 +1,1 @@
+can't run linter goanalysis_metalinter\ngoconst: unknown type foo

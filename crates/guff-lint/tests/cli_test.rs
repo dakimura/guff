@@ -626,6 +626,82 @@ formatters:
     );
 }
 
+/// `[default]` is decoded over `[standard, default]` and two `default`s match
+/// every import equally well, for which gci deletes them all. guff reports what
+/// golangci-lint 2.16.0 does and shows it with `--diff`, but does not write it.
+#[test]
+fn gci_does_not_delete_the_imports_when_two_sections_tie() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cfg = tmp.path().join("c.yml");
+    std::fs::write(
+        &cfg,
+        "version: \"2\"\nlinters: { default: none }\nformatters:\n  enable: [gci]\n  \
+         settings: { gci: { sections: [default] } }\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    let src = "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nvar _ = fmt.Sprint(os.Args)\n";
+    let path = tmp.path().join("p.go");
+    std::fs::write(&path, src).unwrap();
+    let guff = |args: &[&str]| {
+        let out = Command::new(bin())
+            .current_dir(tmp.path())
+            .args(args)
+            .args(["-c", "c.yml"])
+            .output()
+            .expect("spawn guff");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), src, "{args:?}");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    let (code, out, _) = guff(&["run", "--no-cache"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("p.go:3:1: File is not properly formatted (gci)"), "{out}");
+
+    let (code, out, _) = guff(&["fmt", "--diff"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("+import ()"), "{out}");
+
+    // Not written, so not fixed either.
+    let (code, out, err) = guff(&["run", "--no-cache", "--fix"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("p.go:3:1: File is not properly formatted (gci)"), "{out}");
+    assert!(err.contains("the file is left as it is"), "{err}");
+
+    let (code, _, err) = guff(&["fmt"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("the file is left as it is"), "{err}");
+}
+
+/// A section that is not one ends the run before any file is formatted.
+#[test]
+fn gci_refuses_an_unknown_section() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("c.yml"),
+        "version: \"2\"\nlinters: { default: none }\nformatters:\n  enable: [gci]\n  \
+         settings: { gci: { sections: [foo] } }\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(tmp.path().join("p.go"), "package p\n").unwrap();
+    for args in [&["run", "--no-cache"][..], &["fmt"]] {
+        let out = Command::new(bin())
+            .current_dir(tmp.path())
+            .args(args)
+            .args(["-c", "c.yml"])
+            .output()
+            .expect("spawn guff");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{args:?}: {err}");
+        assert!(err.contains("gci: creating formatter: invalid params: foo"), "{args:?}: {err}");
+    }
+}
+
 #[test]
 fn cli_fmt_gci_sections_from_config() {
     if Command::new("gci")

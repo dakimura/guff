@@ -114,6 +114,8 @@ the rules themselves are asserted at the unit level in
 | `revive-unknown-rule`, `revive-argument-{type,option,regex,json}` | `reviveConfig.GetLintingRules`: the rule has to exist and take its arguments (a JSON number is a `float64`) |
 | `revive-argument-null` | `getConfig` writes the settings as TOML, which has no null |
 | `revive-exclude-glob` | `RuleConfig.Initialize` |
+| `goconst-exclude-type-unknown` | goconst's `toType`: the analyzer fails, and with it the run |
+| `gosmopolitan-script-unknown` | `validateUnicodeScriptName`: a key of Go's `unicode.Scripts`, spelled exactly |
 | `run-go-patch-of-build`, `run-go-v-prefix` | accepted (control cases) |
 
 guff matches with Rust's `regex`, but the check is a port of Go's

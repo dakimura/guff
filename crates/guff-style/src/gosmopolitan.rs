@@ -28,7 +28,6 @@ use guff::walk::{preorder, preorder_stack, NodeRef};
 use guff_analysis::code::{object_of, selector_name};
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
-use regex::Regex;
 
 use crate::options::GosmopolitanOptions;
 
@@ -44,28 +43,34 @@ fn unquote_fqn(x: &str) -> String {
     }
 }
 
-/// Compiles one regexp per watched script, skipping invalid script names
-/// (upstream errors out; we ignore unknown scripts to stay non-fatal).
-fn compile_scripts(scripts: &[String]) -> Vec<(String, Regex)> {
+/// A watched script: its name and `unicode.Scripts` ranges.
+type Script = (String, &'static [(u32, u32, u32)]);
+
+/// `validateUnicodeScriptName`, which fails the run: the name has to be a key
+/// of `unicode.Scripts`, so neither `han` nor a category such as `Lu` is one.
+fn compile_scripts(scripts: &[String]) -> Result<Vec<Script>, RunError> {
     scripts
         .iter()
-        .filter_map(|s| guff_analysis::regex_cache::cached_regex(&format!(r"\p{{{s}}}")).ok().map(|re| (s.clone(), re)))
+        .map(|s| match guff_gostd::regexp::unicode_script(s) {
+            Some(ranges) => Ok((s.clone(), ranges)),
+            None => Err(guff_analysis::run_failure(format!("invalid Unicode script name: {s}"))),
+        })
         .collect()
+}
+
+fn in_ranges(ranges: &[(u32, u32, u32)], c: char) -> bool {
+    let c = c as u32;
+    let i = ranges.partition_point(|&(_, hi, _)| hi < c);
+    ranges.get(i).is_some_and(|&(lo, _, stride)| lo <= c && (c - lo) % stride == 0)
 }
 
 /// Returns the watched-script name and byte offset of the earliest matching
 /// rune in `value` (the raw literal text, including quotes).
-fn first_script_match(scripts: &[(String, Regex)], value: &str) -> Option<(String, usize)> {
-    let mut best: Option<(String, usize)> = None;
-    for (name, re) in scripts {
-        if let Some(m) = re.find(value) {
-            let start = m.start();
-            if best.as_ref().map(|(_, b)| start < *b).unwrap_or(true) {
-                best = Some((name.clone(), start));
-            }
-        }
-    }
-    best
+fn first_script_match<'a>(scripts: &'a [Script], value: &str) -> Option<(&'a str, usize)> {
+    value.char_indices().find_map(|(at, c)| {
+        let (name, _) = scripts.iter().find(|(_, ranges)| in_ranges(ranges, c))?;
+        Some((name.as_str(), at))
+    })
 }
 
 /// Fully-qualified name (`pkg/path.Name`) of the referent of a call/composite
@@ -99,10 +104,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     } else {
         opts.watch_for_scripts.clone()
     };
-    let script_res = compile_scripts(&scripts);
-    if script_res.is_empty() {
-        return Ok(None);
-    }
+    let script_res = compile_scripts(&scripts)?;
 
     let escape: HashSet<String> = opts
         .escape_hatches
@@ -198,9 +200,18 @@ mod tests {
 
     #[test]
     fn han_regexp_matches_chinese_runes() {
-        let scripts = compile_scripts(&["Han".to_string()]);
+        let scripts = compile_scripts(&["Han".to_string()]).unwrap();
         assert!(first_script_match(&scripts, "\"你好\"").is_some());
         assert!(first_script_match(&scripts, "\"hello\"").is_none());
+    }
+
+    #[test]
+    fn a_script_is_a_key_of_unicode_scripts() {
+        for name in ["", "han", "Lu", " Han", "Olditalic"] {
+            assert!(compile_scripts(&[name.to_string()]).is_err(), "{name:?}");
+        }
+        let old_italic = compile_scripts(&["Old_Italic".to_string()]).unwrap();
+        assert_eq!(first_script_match(&old_italic, "a\u{10300}"), Some(("Old_Italic", 1)));
     }
 
     #[test]

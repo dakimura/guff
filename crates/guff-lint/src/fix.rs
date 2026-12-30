@@ -147,6 +147,11 @@ pub fn apply_fixes(
         clean_slash(&absolutize(&path).unwrap_or(path))
     };
     let mut to_format: BTreeSet<String> = BTreeSet::new();
+    // Formatters that keep their hands off a file, whose issues there stay.
+    let mut refused: HashSet<(String, String)> = HashSet::new();
+    let mut note = |filename: &str, names: Vec<String>| {
+        refused.extend(names.into_iter().map(|name| (one_name(filename), name)));
+    };
 
     for (issue_idx, issue) in issues.iter().enumerate() {
         if guff_fmt::is_formatter(&issue.from_linter) {
@@ -247,10 +252,13 @@ pub fn apply_fixes(
         // text keeps the indentation of the replacement string rather than the
         // file's.
         let out = match formatter {
-            Some(f) => f
-                .format(&filename, content.as_bytes())
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or(content),
+            Some(f) => match f.format_to_write(&filename, content.as_bytes()) {
+                Ok((out, names)) => {
+                    note(&filename, names);
+                    String::from_utf8_lossy(&out).into_owned()
+                }
+                Err(_) => content,
+            },
             None => content,
         };
         fs::write(path, &out).map_err(FixError::Io)?;
@@ -260,12 +268,20 @@ pub fn apply_fixes(
     if let Some(formatter) = formatter {
         for filename in &to_format {
             let content = fs::read(filename).map_err(FixError::Io)?;
-            if let Ok(out) = formatter.format(filename, &content) {
+            if let Ok((out, names)) = formatter.format_to_write(filename, &content) {
+                note(filename, names);
                 if out != content {
                     fs::write(filename, out).map_err(FixError::Io)?;
                 }
             }
         }
+    }
+
+    if !refused.is_empty() {
+        applied_issues.retain(|&i| {
+            let issue = &issues[i];
+            !refused.contains(&(one_name(&issue.filename), issue.from_linter.clone()))
+        });
     }
 
     let remaining: Vec<Issue> = issues

@@ -721,11 +721,9 @@ pub fn parse_gci_settings(settings: &serde_yaml::Value) -> guff_fmt::GciOptions 
     let Some(gci) = formatter_block(settings, "gci") else {
         return opts;
     };
-    let mut sections: Vec<String> = weak::get(gci, "sections").unwrap_or_default();
-    sections.retain(|s| !s.is_empty());
-    if !sections.is_empty() {
-        opts.sections = sections;
-    }
+    // Decoded over `[standard, default]`: `[prefix(x)]` is `[prefix(x), default]`.
+    opts.sections =
+        crate::settings::list_over_default(&weak::get(gci, "sections"), opts.sections);
     if let Some(b) = weak::get(gci, "custom-order") {
         opts.custom_order = b;
     }

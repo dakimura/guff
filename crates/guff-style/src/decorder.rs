@@ -161,8 +161,11 @@ fn check_init_first(file_decls: &[Decl], pending: &mut Vec<(u32, String)>) {
 fn check_file(decls: &[Decl], opts: &DecorderOptions, pending: &mut Vec<(u32, String)>) {
     if !opts.disable_dec_num_check || !opts.disable_dec_order_check {
         let mut counts: HashMap<&'static str, usize> = HashMap::new();
-        let dec_order = opts.dec_order.clone();
-        let desired_order = dec_order.join(",");
+        // Upstream's option is one comma-separated string: the message quotes
+        // it as it is, the check trims what it splits out of it.
+        let desired_order = opts.dec_order.join(",");
+        let dec_order: Vec<String> =
+            desired_order.split(',').map(|k| k.trim().to_owned()).collect();
 
         for decl in decls {
             match decl {

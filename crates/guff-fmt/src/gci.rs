@@ -73,9 +73,16 @@ impl Gci {
         }
     }
 
-    /// The error upstream ends the run with when there is a `localmodule`
-    /// section and no module for it.
-    pub(crate) fn check_local_module(&self) -> Result<(), FormatError> {
+    /// The error upstream ends the run with when a section is not one, or when
+    /// there is a `localmodule` section and no module for it.
+    pub(crate) fn check_sections(&self) -> Result<(), FormatError> {
+        if let Some(message) = native::gci::invalid_sections(&self.options.sections) {
+            return Err(FormatError::Message {
+                formatter: NAME.to_string(),
+                path: "creating formatter".into(),
+                message,
+            });
+        }
         if self.local_module.is_none() && uses_local_module(&self.options) {
             return Err(FormatError::Message {
                 formatter: NAME.to_string(),
@@ -112,7 +119,9 @@ impl Gci {
 }
 
 fn uses_local_module(options: &GciOptions) -> bool {
-    options.sections.iter().any(|s| s.eq_ignore_ascii_case("localmodule"))
+    // An empty one makes them the default sections.
+    !options.sections.iter().any(String::is_empty)
+        && options.sections.iter().any(|s| s.eq_ignore_ascii_case("localmodule"))
 }
 
 impl Formatter for Gci {
@@ -179,6 +188,19 @@ impl Formatter for Gci {
         } else {
             Ok(out)
         }
+    }
+
+    fn refuses(&self, filename: &str, src: &[u8], formatted: &[u8]) -> Option<String> {
+        const EMPTIED: &[u8] = b"import ()";
+        if !formatted.windows(EMPTIED.len()).any(|w| w == EMPTIED) {
+            return None;
+        }
+        let import = native::gci::tied_import(src, &self.native_opts(filename))?;
+        Some(format!(
+            "two of the sections {:?} match the import {import} equally well, for which gci \
+             deletes all imports; the file is left as it is",
+            self.options.sections,
+        ))
     }
 
     fn native_shared_skip_object(&self, filename: &str) -> Option<native::SharedSkipObject> {

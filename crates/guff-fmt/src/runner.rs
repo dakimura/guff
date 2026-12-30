@@ -209,7 +209,7 @@ impl Runner {
                 stdout.write_all(&input).map_err(FormatError::Walk)?;
                 return Ok(stats);
             }
-            let output = self.meta.format("<standard input>", &input)?;
+            let (output, _) = self.meta.format_to_write("<standard input>", &input)?;
             stdout.write_all(&output).map_err(FormatError::Walk)?;
             return Ok(stats);
         }
@@ -402,7 +402,13 @@ impl Runner {
             return Ok(());
         }
 
-        let output = self.siblings.with(|| self.meta.format(&path_str, &input))?;
+        let output = self.siblings.with(|| {
+            if self.opts.diff {
+                self.meta.format(&path_str, &input)
+            } else {
+                self.meta.format_to_write(&path_str, &input).map(|(out, _)| out)
+            }
+        })?;
         if output == input {
             stats.unchanged += 1;
             return Ok(());

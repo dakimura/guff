@@ -413,7 +413,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .unwrap_or_default();
     // golangci's `toType` fails the run on an unknown `exclude-types` entry.
     if let Some(bad) = &options.exclude_types_error {
-        return Err(format!("unknown type {bad}").into());
+        return Err(guff_analysis::run_failure(format!("unknown type {bad}")));
     }
 
     let mut issues: Vec<(u32, String)> = Vec::new();

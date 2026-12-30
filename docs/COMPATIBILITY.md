@@ -167,7 +167,7 @@ Used by `guff fmt` and by `guff run` for formatter findings.
 | gofmt | ✅ | Native Rust, including `simplify` and `rewrite-rules`. No Go toolchain is needed. |
 | gofumpt | ✅ | Native. `extra-rules` and the newer `extra.*` keys, `module-path`, `-lang` from `run.go`. |
 | goimports | ✅ | Native, with `local-prefixes`. A file whose missing import has to be searched for in the module cache falls back to the system `goimports`. |
-| gci | ✅ | Native. `sections`, `custom-order`, `no-lex-order`, `no-inline-comments`, `no-prefix-comments`. |
+| gci | ✅ | Native. `sections`, `custom-order`, `no-lex-order`, `no-inline-comments`, `no-prefix-comments`. As in golangci-lint, a `sections` list shorter than the default `[standard, default]` keeps the rest of it: `[prefix(x)]` is `[prefix(x), default]`. When two sections match an import equally well (`[default]` is `[default, default]`), golangci-lint's `fmt` and `--fix` delete all imports of the file; guff reports the file but leaves it as it is. |
 | golines | ✅ | Native. `max-len`, `tab-len`, `shorten-comments`, `reformat-tags`, `chain-split-dots`. |
 | swaggo | ✅ | Native. It ends with goimports, so the note there applies. |
 
