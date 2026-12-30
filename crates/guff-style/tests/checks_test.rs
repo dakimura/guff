@@ -729,6 +729,18 @@ fn gosec_g115_follows_compound_assignments() {
     }
 }
 
+/// A range check whose body calls a function of the package that cannot return
+/// guards the conversion after it. Part of the golden case `gosec-noreturn`
+/// (golangci-lint 2.16.0).
+#[test]
+fn gosec_g115_ends_a_block_at_a_call_that_cannot_return() {
+    let got: Vec<i64> = g115_findings("example.com/gosec/noreturn", "noreturn/local.go")
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+    assert_eq!(got, vec![28, 35]);
+}
+
 /// A string range's value is go/ssa's `tRune` — int32 under the name "rune" —
 /// and gosec names every later conversion of the same kind pair after the
 /// first one it reached, so the `int32` parameter on line 28 reads "rune"

@@ -1,0 +1,62 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-noreturn
+# Produced by running golangci-lint on compat/golden/cases/gosec-noreturn/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+g115.go:51:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:163:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:177:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:184:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:198:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:205:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:212:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:219:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:226:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:233:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:240:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:247:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:254:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:261:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:268:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:275:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:282:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:289:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:296:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:304:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:312:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:319:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:326:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:333:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:365:24:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:392:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:399:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:408:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:415:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:422:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:429:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:436:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:443:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:471:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:492:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:499:14:gosec:high:G115: integer overflow conversion int -> uint8
+g115.go:522:14:gosec:high:G115: integer overflow conversion int -> uint8
+local.go:28:14:gosec:high:G115: integer overflow conversion int -> uint8
+local.go:35:14:gosec:high:G115: integer overflow conversion int -> uint8
+others.go:39:10:gosec:low:G602: slice index out of range
+others.go:53:35:gosec:medium:G118: context cancellation function returned by WithCancel/WithTimeout/WithDeadline is not called
+others.go:83:11:gosec:high:G118: Long-running loop performs calls without a ctx.Done() cancellation guard
+others.go:96:2:gosec:high:G118: Goroutine uses context.Background/TODO while request-scoped context is available
+others.go:121:18:gosec:high:G407: Use of hardcoded IV/nonce for encryption by passing converted string by passing hardcoded constant
+others.go:129:6:gosec:medium:G204: Subprocess launched with variable
+others.go:130:9:gosec:medium:G304: Potential file inclusion via variable
+others.go:137:6:gosec:medium:G204: Subprocess launched with variable
+others.go:137:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+others.go:138:9:gosec:medium:G304: Potential file inclusion via variable
+others.go:138:16:gosec:high:G703: Path traversal via taint analysis: os.Open
+others.go:139:16:gosec:medium:G705: XSS via taint analysis: (net/http.ResponseWriter).Write
+others.go:147:6:gosec:medium:G204: Subprocess launched with variable
+others.go:147:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command
+others.go:165:18:gosec:high:G702: Command injection via taint analysis: os/exec.Command

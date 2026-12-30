@@ -695,8 +695,17 @@ pub fn emit_no_return_panic(
     let InstrData::Call(Call { call, .. }) = f.instrs.get(call) else {
         return None;
     };
-    let callee = static_callee(prog, f, call)?;
-    let obj = prog.functions.get(callee).object?;
+    let callee = prog.functions.get(static_callee(prog, f, call)?);
+    let obj = callee.object?;
+    // The predicate is keyed by declared functions. An instance of a function
+    // (or of a generic method on a plain type) keeps the declared object, but
+    // `createInstance` gives a method of an instantiated type the instance's
+    // own `types.Func`, which the predicate has never heard of: go/ssa does
+    // not cut after `box[int]{}.die()`. guff's instance may hold the declared
+    // object (see `Canonizer::instantiate_method`), so ask the receiver.
+    if !callee.recv_type_args.is_empty() {
+        return None;
+    }
     if !prog.is_no_return(obj) {
         return None;
     }

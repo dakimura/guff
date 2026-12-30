@@ -12,10 +12,13 @@
 //! analyzers rather than done once per analyzer: enabling gosec must cost one
 //! SSA build, not one per SSA rule.
 //!
-//! The mode is `buildssa`'s, `ssa.BuilderMode(0)`: no `DebugRef`s.
+//! The mode is `buildssa`'s, `ssa.BuilderMode(0)`: no `DebugRef`s. Like there, a
+//! call to a function that cannot return ends its block — but gosec's `ctrlflow`
+//! has no facts to import, so only this package's own functions count.
 
 use std::collections::HashSet;
 
+use guff_analysis::passes::facts::ctrlflow;
 use guff_analysis::Pass;
 use guff_ssa::ids::{FuncId, PackageId};
 use guff_ssa::member::MemberData;
@@ -65,7 +68,7 @@ pub(crate) fn check_ssa_analyzers(
         files,
         pass.fset().clone(),
         BuilderMode::default(),
-        Default::default(),
+        ctrlflow::package_no_return(pass),
         &guff_analysis::code::module_go_version(pass),
     ) else {
         return;

@@ -1,0 +1,28 @@
+# Golden case: no-return methods of generic types. `ctrlflow` looks a callee up
+# by `Func.Origin()`, so `box[int]{}.die()` ends a block of the control-flow
+# graph lostcancel reads and makes its caller no-return. go/ssa looks up the
+# instance's own `types.Func`, so the SSA of nilness, unparam and wastedassign
+# goes on after the same call.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - unparam
+    - wastedassign
+  settings:
+    govet:
+      enable:
+        - nilness
+    staticcheck:
+      checks: [all]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

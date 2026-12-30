@@ -1,0 +1,18 @@
+# Golden case: calls that do not return. gosec builds its SSA with its own
+# `ctrlflow` result, which has no facts to import: a call to a function of this
+# package that always panics or loops ends the block, one to `os.Exit` or
+# `log.Fatal` (or to a local wrapper of it) does not.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
