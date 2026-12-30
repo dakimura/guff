@@ -1,6 +1,7 @@
 # wsl v4.7.0's analysistest tree (testdata/src), unedited; the `.go.golden` fix
-# outputs are left out (compat/fix records what `--fix` writes). shapes.go is
-# guff's own: comments around blocks, and the statements upstream does not try.
+# outputs are left out (compat/fix records what `--fix` writes). The files
+# under shapes/ are guff's own: comments around blocks, and the statements
+# upstream does not try.
 
 default_config/cgo/cgo.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/cgo/cgo.go
 default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go
@@ -19,3 +20,8 @@ default_config/remove_whitespace/remove_whitespace.go  crates/guff-style/tests/t
 wip/wip.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/wip/wip.go
 with_config/include_generated/code.go  crates/guff-style/tests/testdata/wsl/upstream-v4.7.0/with_config/include_generated/code.go
 shapes/shapes.go  crates/guff-style/tests/testdata/wsl/shapes.go
+shapes/ends_in_default.go  crates/guff-style/tests/testdata/wsl/ends_in_default.go
+shapes/ends_in_default_groups.go  crates/guff-style/tests/testdata/wsl/ends_in_default_groups.go
+shapes/ends_in_default_select.go  crates/guff-style/tests/testdata/wsl/ends_in_default_select.go
+shapes/ends_in_case.go  crates/guff-style/tests/testdata/wsl/ends_in_case.go
+shapes/not_gofmted.go  crates/guff-style/tests/testdata/wsl/not_gofmted.go

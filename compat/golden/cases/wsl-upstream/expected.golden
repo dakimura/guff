@@ -153,6 +153,18 @@ default_config/remove_whitespace/remove_whitespace.go:57:2:wsl::block should not
 default_config/remove_whitespace/remove_whitespace.go:62:1:wsl::block should not end with a whitespace (or comment)
 default_config/remove_whitespace/remove_whitespace.go:66:60:wsl::block should not start with a whitespace
 default_config/remove_whitespace/remove_whitespace.go:71:60:wsl::block should not start with a whitespace
+shapes/ends_in_case.go:12:2:wsl::block should not end with a whitespace (or comment)
+shapes/ends_in_default.go:15:2:wsl::block should not end with a whitespace (or comment)
+shapes/ends_in_default_groups.go:12:2:wsl::block should not end with a whitespace (or comment)
+shapes/ends_in_default_select.go:10:2:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:5:30:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:7:37:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:9:35:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:11:24:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:13:23:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:16:25:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:18:24:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:22:1:wsl::block should not end with a whitespace (or comment)
 shapes/shapes.go:20:57:wsl::block should not start with a whitespace
 shapes/shapes.go:30:34:wsl::block should not start with a whitespace
 shapes/shapes.go:36:35:wsl::block should not start with a whitespace

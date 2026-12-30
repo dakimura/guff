@@ -6,6 +6,11 @@
 
 # golangci-lint: 2.16.0
 
+shapes/ends_in_case.go:12:2:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:5:30:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:9:35:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:13:23:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:18:24:wsl::block should not start with a whitespace
 shapes/shapes.go:20:57:wsl::block should not start with a whitespace
 shapes/shapes.go:30:34:wsl::block should not start with a whitespace
 shapes/shapes.go:36:35:wsl::block should not start with a whitespace

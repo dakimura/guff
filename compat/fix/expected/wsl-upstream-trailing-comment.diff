@@ -8,6 +8,46 @@
 # guff must change nothing either.
 # golangci-lint: 2.16.0
 
+--- a/shapes/ends_in_case.go
++++ b/shapes/ends_in_case.go
+@@ -7,7 +7,6 @@
+ 	case 2:
+ 		println(1)
+ 	case 1:
+-
+ 		// nothing to do
+ 	}
+ }
+--- a/shapes/not_gofmted.go
++++ b/shapes/not_gofmted.go
+@@ -3,19 +3,20 @@
+ // Not gofmt'ed on purpose: comments on the lines of the braces.
+ 
+ func LeadingOnTheLastLine() {
+-
+-	/* above */ println(1) /* below */ }
++	println(1) /* below */
++}
+ 
+ func LeadingOnTheLastLineAlone() {
+-
+-	/* above */println(1) }
++	println(1)
++}
+ 
+ func LeadingGroups() {
+ 	// first
++	println(1)
++}
+ 
+-	/* above */ println(1) }
+-
+-func InsideTheFirst() { println( /* inside */ 1)
++func InsideTheFirst() {
++	println( /* inside */ 1)
+ 
+ 	println(2)
+ 
 --- a/shapes/shapes.go
 +++ b/shapes/shapes.go
 @@ -18,7 +18,6 @@

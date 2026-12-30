@@ -10,9 +10,10 @@
 //! Two places are not a translation:
 //!
 //! - Upstream builds an `ast.CommentMap` for every block and asks it what is
-//!   attached to the first and the last statement. That answer follows from
-//!   the lines involved ([`Wsl::leading_comments`],
-//!   [`Wsl::last_comment_of`]), so no map is built.
+//!   attached to the first and the last statement. That answer nearly always
+//!   follows from the lines involved ([`Wsl::leading_comments`],
+//!   [`Wsl::last_comment_of`]); the map is built only where it does not
+//!   ([`Wsl::needs_map`]).
 //! - Upstream ranges over that map to collect the trailing comments of a
 //!   block. With several, the order — and with it the edits — changes from
 //!   run to run; here they are in source order, one of upstream's outcomes.
@@ -21,7 +22,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use guff::ast::{BlockStmt, CallExpr, CommentGroup, Decl, Expr, Spec, Stmt};
-use guff::position::{File as PosFile, Pos, NO_POS};
+use guff::commentmap::{new_comment_map, CommentMap};
+use guff::position::{File as PosFile, FileSet, Pos, NO_POS};
 use guff::token::Token;
 use guff::walk::{preorder_prune, stmt_ref, NodeRef};
 use guff_analysis::comments;
@@ -299,16 +301,32 @@ fn is_leaf(s: &Stmt) -> bool {
         Stmt::ReturnStmt(r) => r.results.is_empty(),
         Stmt::BranchStmt(b) => b.label.is_none(),
         Stmt::BlockStmt(b) => b.list.is_empty(),
+        // `default:` with nothing under it.
+        Stmt::CaseClause(c) => c.list.is_empty() && c.body.is_empty(),
+        Stmt::CommClause(c) => c.comm.is_none() && c.body.is_empty(),
         _ => false,
     }
 }
 
 /// What `findLeadingAndTrailingWhitespaces` is called on: a block (`end` is
-/// its `Rbrace`), or a case / comm clause (no `end`).
+/// its `Rbrace`), or a case / comm clause (no `block`, no `end`).
 struct Body<'a> {
     list: &'a [Stmt],
     start: Pos,
     end: Option<Pos>,
+    block: Option<&'a BlockStmt>,
+}
+
+/// Where a comment group starts and ends.
+type Span = (Pos, Pos);
+
+fn span(c: &CommentGroup) -> Span {
+    (c.pos(), c.end())
+}
+
+/// The comment map's entry for `s`.
+fn entry(map: &CommentMap<'_>, s: &Stmt) -> Option<Vec<Span>> {
+    Some(map.get(stmt_ref(s))?.iter().map(span).collect())
 }
 
 /// One entry of `processor.result`.
@@ -319,6 +337,7 @@ struct Report {
 }
 
 struct Wsl<'a> {
+    fset: &'a Arc<FileSet>,
     file: Arc<PosFile>,
     config: &'a WslOptions,
     /// `file.Comments`, in source order.
@@ -371,7 +390,7 @@ impl<'a> Wsl<'a> {
 
     /// `parseBlockBody`.
     fn block_body(&mut self, name: Option<&str>, b: &'a BlockStmt) {
-        self.whitespace(name, &Body { list: &b.list, start: b.lbrace, end: Some(b.rbrace) }, None);
+        self.whitespace(name, &Body { list: &b.list, start: b.lbrace, end: Some(b.rbrace), block: Some(b) }, None);
         self.statements(&b.list);
     }
 
@@ -406,7 +425,7 @@ impl<'a> Wsl<'a> {
     }
 
     fn clause(&mut self, colon: Pos, body: &'a [Stmt], next: Option<&'a Stmt>) {
-        self.whitespace(None, &Body { list: body, start: colon, end: None }, next);
+        self.whitespace(None, &Body { list: body, start: colon, end: None, block: None }, next);
         self.statements(body);
     }
 
@@ -710,24 +729,42 @@ impl<'a> Wsl<'a> {
         }
     }
 
-    /// `firstStatementCommentGroups`: the comments between the start of the
-    /// body and its first statement.
+    /// Whether the comments of a block are attached in a way the lines alone
+    /// do not tell. `NewCommentMap` gives a comment above the first statement
+    /// to the *block* when it is on the line the block ends on, and the first
+    /// statement's entry may hold a comment that follows the statement on the
+    /// line of the `{`. gofmt leaves neither. With a `//line` directive the
+    /// lines are in no order at all.
+    fn needs_map(&self, first: Pos, start: Pos, rbrace: Pos) -> bool {
+        if self.file.has_line_directives() {
+            return true;
+        }
+        let (start_line, end_line) = (self.line(start), self.line(rbrace));
+        let inside = self.comments_from(Pos(start.0 + 1));
+        let after = inside.partition_point(|c| c.pos() < first);
+        inside[..after].last().is_some_and(|c| self.line(c.pos()) == end_line)
+            || inside.get(after).is_some_and(|c| self.line(c.end()) == start_line)
+    }
+
+    /// `firstStatementCommentGroups`: the first statement's entry in the
+    /// comment map or, in a clause (and when there is no entry), every comment
+    /// of the body that ends *before* the statement.
     ///
-    /// Upstream takes the first statement's entry in the comment map or, in a
-    /// clause (and when there is no entry), every comment that ends *before*
-    /// the statement. In a block both `/* c */ stmt` and `/* c */stmt` are in
-    /// the entry, as `NewCommentMap` hands a comment that ends at or before
-    /// the next node to that node.
-    ///
-    /// Known difference: when a `//line` directive in the block turns the line
-    /// number back so far that the block *ends* on a leading comment's line or
-    /// the one before it, upstream's map gives the comment to the block.
-    fn leading_comments(&self, body: &Body<'_>) -> Vec<&'a CommentGroup> {
+    /// Without a map, the entry of a block's first statement starts with every
+    /// comment above it: `NewCommentMap` hands a comment that ends at or before
+    /// the next node to that node, so `/* c */stmt` counts too. What else is in
+    /// the entry does not matter then.
+    fn leading_comments(&self, body: &Body<'_>, map: Option<&CommentMap<'_>>) -> Vec<Span> {
+        if let Some(entry) = map.and_then(|m| entry(m, &body.list[0])) {
+            return entry;
+        }
         let first = body.list[0].pos();
+        let tight = body.end.is_some() && map.is_none();
         self.comments_from(Pos(body.start.0 + 1))
             .iter()
             .take_while(|c| c.pos() < first)
-            .filter(|c| c.end() < first || (body.end.is_some() && c.end() == first))
+            .filter(|c| c.end() < first || (tight && c.end() == first))
+            .map(span)
             .collect()
     }
 
@@ -740,7 +777,16 @@ impl<'a> Wsl<'a> {
     /// *visited* otherwise: `last` itself when it has no children. The same
     /// goes for the comments after the block, with the block in the place of
     /// `last`; one of those in the entry hides the comments inside.
-    fn last_comment_of(&self, last: &Stmt, rbrace: Pos) -> Option<&'a CommentGroup> {
+    fn last_comment_of(
+        &self,
+        last: &Stmt,
+        rbrace: Pos,
+        map: Option<&CommentMap<'_>>,
+    ) -> Option<Span> {
+        if let Some(map) = map {
+            let c = *entry(map, last)?.last()?;
+            return (c.0 > last.end() && c.0 <= rbrace).then_some(c);
+        }
         let leaf = is_leaf(last);
         let near = |c: &CommentGroup, line: i64| (line..=line + 1).contains(&self.line(c.pos()));
         if leaf {
@@ -755,6 +801,7 @@ impl<'a> Wsl<'a> {
             .take_while(|c| c.pos() < rbrace)
             .filter(|c| leaf || near(c, end))
             .last()
+            .map(span)
     }
 
     /// `findLeadingAndTrailingWhitespaces`.
@@ -767,27 +814,41 @@ impl<'a> Wsl<'a> {
             return;
         }
 
+        // The comments above the block have no part in how the rest is
+        // attached.
+        let map = body
+            .block
+            .filter(|b| self.needs_map(first.pos(), b.lbrace, b.rbrace))
+            .map(|b| {
+                new_comment_map(self.fset, NodeRef::BlockStmt(b), self.comments_from(b.lbrace))
+            });
+
         let mut opening = Pos(body.start.0 + 1);
-        let mut leading: Option<&CommentGroup> = None;
-        for c in self.leading_comments(body) {
-            // A comment on the line of the `{` is not a leading one.
-            if self.line(c.end()) == start_line {
-                opening = c.end();
+        let mut leading: Option<Span> = None;
+        for c in self.leading_comments(body, map.as_ref()) {
+            // A comment on the line of the `{` is not a leading one. Upstream
+            // asks this before it asks whether the comment is a leading one at
+            // all: `{ stmt // c` moves `opening` past the statement.
+            if self.line(c.1) == start_line {
+                opening = c.1;
                 continue;
+            }
+            if c.0 > first.pos() {
+                break;
             }
             match leading {
                 None => {
-                    if self.line(c.pos()) - 1 != start_line {
-                        self.add_error_range(opening, opening, c.pos(), REASON_BLOCK_START);
+                    if self.line(c.0) - 1 != start_line {
+                        self.add_error_range(opening, opening, c.0, REASON_BLOCK_START);
                     }
                 }
                 // `+ 1`, not `- 1`: upstream's comparison, true of any two
                 // groups in source order.
                 Some(l) => {
                     if !self.config.allow_separated_leading_comment
-                        && self.line(c.pos()) + 1 != self.line(l.end())
+                        && self.line(c.0) + 1 != self.line(l.1)
                     {
-                        self.add_error_range(opening, l.end(), c.pos(), REASON_BLOCK_START);
+                        self.add_error_range(opening, l.1, c.0, REASON_BLOCK_START);
                     }
                 }
             }
@@ -796,27 +857,33 @@ impl<'a> Wsl<'a> {
 
         let mut last_node_end = opening;
         if let Some(l) = leading {
-            last_node_end = l.end();
-            start_line = self.line(l.end());
+            last_node_end = l.1;
+            start_line = self.line(l.1);
         }
         if self.start_line(first) - 1 != start_line {
             self.add_error_range(opening, last_node_end, first.pos(), REASON_BLOCK_START);
         }
 
         match body.end {
-            Some(rbrace) => self.block_end(name, last, rbrace),
+            Some(rbrace) => self.block_end(name, last, rbrace, map.as_ref()),
             None => self.clause_end(last, next, start_line),
         }
     }
 
-    fn block_end(&mut self, name: Option<&str>, last: &Stmt, rbrace: Pos) {
+    fn block_end(
+        &mut self,
+        name: Option<&str>,
+        last: &Stmt,
+        rbrace: Pos,
+        map: Option<&CommentMap<'_>>,
+    ) {
         // An example function has to end with a comment.
         if name.is_some_and(|n| n.starts_with("Example")) {
             return;
         }
         // The end of `lastNode`, as a position and as `nodeEnd`'s line.
-        let (mut end, mut end_line) = match self.last_comment_of(last, rbrace) {
-            Some(c) => (c.end(), self.line(c.end())),
+        let (mut end, mut end_line) = match self.last_comment_of(last, rbrace, map) {
+            Some(c) => (c.1, self.line(c.1)),
             None => (last.end(), self.end_line(last)),
         };
         for c in self.comments_from(end).iter().take_while(|c| c.pos() < rbrace) {
@@ -871,6 +938,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         }
         let comments = comments::scanned_file_comments(pass, file).unwrap_or_default();
         let mut w = Wsl {
+            fset: pass.fset(),
             file: pos_file,
             config: &options,
             comments: &comments,

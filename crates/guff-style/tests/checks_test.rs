@@ -13177,6 +13177,24 @@ fn wsl_edits_replace_only_blank_space() {
     assert!(spans >= 30, "{spans}");
 }
 
+/// A comment behind the first statement on the line of the `{`: upstream moves
+/// the start of its edit past it, so the edit ends before it starts. Offsets
+/// measured with golangci-lint 2.16.0, whose `--fix` then writes nothing;
+/// guff's skips the edit (`inverted_edit.go` is in no golden case for that).
+#[test]
+fn wsl_comment_behind_the_first_statement_inverts_the_edit() {
+    let pkg = support::typecheck_fixture("wsl", "example.com/wsl/inverted", "inverted_edit.go");
+    let base = pkg.fset.as_ref().unwrap().files()[0].base() as u32;
+    let got: Vec<_> = support::run_analyzer_diagnostics(wsl(), &pkg)
+        .iter()
+        .map(|d| {
+            let edits = d.suggested_fixes.iter().flat_map(|f| &f.text_edits);
+            (d.pos - base, edits.map(|e| (e.pos - base, e.end - base)).collect::<Vec<_>>())
+        })
+        .collect();
+    assert_eq!(got, [(319, vec![(319, 300)])]);
+}
+
 /// wsl v5 builds every fix from a slice (`[]byte{}` for a removed blank line,
 /// `[]byte("\n")` for an added one): an empty edit is `""`, never `null`.
 #[test]
