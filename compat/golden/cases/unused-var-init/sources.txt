@@ -1,0 +1,8 @@
+blank/blank.go  crates/guff-unused/tests/testdata/varinit/blank.go
+decls/decls.go  crates/guff-unused/tests/testdata/varinit/decls.go
+generated/generated.go  crates/guff-unused/tests/testdata/varinit/generated.go
+ignored/ignored.go  crates/guff-unused/tests/testdata/varinit/ignored.go
+names/names.go  crates/guff-unused/tests/testdata/varinit/names.go
+order/order.go  crates/guff-unused/tests/testdata/varinit/order.go
+sameline/sameline.go  crates/guff-unused/tests/testdata/varinit/sameline.go
+sizeof/sizeof.go  crates/guff-unused/tests/testdata/varinit/sizeof.go

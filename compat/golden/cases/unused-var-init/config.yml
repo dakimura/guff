@@ -1,0 +1,15 @@
+# Golden case: the fixtures of `unused-var-init-all` with `uniq-by-line` at its
+# default (on), so the golden holds the finding upstream reports first.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - unused
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
