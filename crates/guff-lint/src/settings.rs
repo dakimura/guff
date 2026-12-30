@@ -1857,9 +1857,45 @@ impl UnparamSettings {
     }
 }
 
+/// `linters.settings.unqueryvet.sql-builders`.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct UnqueryvetSqlBuildersSettings {
+    #[serde(default = "default_true")]
+    pub squirrel: bool,
+    #[serde(default = "default_true")]
+    pub gorm: bool,
+    #[serde(default = "default_true")]
+    pub sqlx: bool,
+    #[serde(default = "default_true")]
+    pub ent: bool,
+    #[serde(default = "default_true")]
+    pub pgx: bool,
+    #[serde(default = "default_true")]
+    pub bun: bool,
+    #[serde(default = "default_true")]
+    pub sqlboiler: bool,
+    #[serde(default = "default_true")]
+    pub jet: bool,
+}
+
+impl Default for UnqueryvetSqlBuildersSettings {
+    fn default() -> Self {
+        Self {
+            squirrel: true,
+            gorm: true,
+            sqlx: true,
+            ent: true,
+            pgx: true,
+            bun: true,
+            sqlboiler: true,
+            jet: true,
+        }
+    }
+}
+
 /// `linters.settings.unqueryvet` / `linters-settings.unqueryvet`.
 ///
-/// SQL builders / N+1 / injection / tx-leak are DEFERRED.
+/// N+1 / injection / tx-leak are DEFERRED.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct UnqueryvetSettings {
     #[serde(default = "default_true", rename = "check-aliased-wildcard")]
@@ -1870,6 +1906,10 @@ pub struct UnqueryvetSettings {
     pub check_string_concat: bool,
     #[serde(default = "default_true", rename = "check-format-strings")]
     pub check_format_strings: bool,
+    #[serde(default = "default_true", rename = "check-sql-builders")]
+    pub check_sql_builders: bool,
+    #[serde(default, rename = "sql-builders")]
+    pub sql_builders: UnqueryvetSqlBuildersSettings,
     /// Empty → upstream defaults (`COUNT(*)`, system catalogs, …).
     #[serde(default, rename = "allowed-patterns", deserialize_with = "string_or_seq")]
     pub allowed_patterns: Vec<String>,
@@ -1884,6 +1924,8 @@ impl Default for UnqueryvetSettings {
             check_subqueries: true,
             check_string_concat: true,
             check_format_strings: true,
+            check_sql_builders: true,
+            sql_builders: UnqueryvetSqlBuildersSettings::default(),
             allowed_patterns: Vec::new(),
             ignored_functions: Vec::new(),
         }
@@ -1897,6 +1939,17 @@ impl UnqueryvetSettings {
             check_subqueries: self.check_subqueries,
             check_string_concat: self.check_string_concat,
             check_format_strings: self.check_format_strings,
+            check_sql_builders: self.check_sql_builders,
+            sql_builders: guff_style::UnqueryvetSqlBuilders {
+                squirrel: self.sql_builders.squirrel,
+                gorm: self.sql_builders.gorm,
+                sqlx: self.sql_builders.sqlx,
+                ent: self.sql_builders.ent,
+                pgx: self.sql_builders.pgx,
+                bun: self.sql_builders.bun,
+                sqlboiler: self.sql_builders.sqlboiler,
+                jet: self.sql_builders.jet,
+            },
             allowed_patterns: self.allowed_patterns.clone(),
             ignored_functions: self.ignored_functions.clone(),
         }

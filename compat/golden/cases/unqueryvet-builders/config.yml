@@ -1,0 +1,16 @@
+# Golden case: unqueryvet-builders.
+#
+# The SQL builder checks. They ask for the type of the receiver, and unqueryvet
+# itself is loaded for syntax only: there are types because errcheck is on, which
+# also shows that its findings do not get in the way. The libraries are stubs,
+# modules of their own, so `./...` lints none of them.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet, errcheck]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

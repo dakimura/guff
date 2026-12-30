@@ -169,6 +169,7 @@ mod predeclared;
 mod tagalign;
 mod unparam;
 mod unqueryvet;
+mod unqueryvet_builders;
 mod promlinter;
 mod ginkgolinter;
 mod unconvert;
@@ -198,7 +199,7 @@ pub use options::{
     PredeclaredOptions, ReassignOptions, RecvcheckOptions, SloglintFunc, SloglintOptions,
     SuiteExtraAssertCallMode, TagalignOptions, TagliatelleOptions, TestifylintOptions,
     TestpackageOptions, ThelperKindOptions, ThelperOptions, UnconvertOptions, UnparamOptions,
-    GinkgolinterOptions, PromlinterOptions, UnqueryvetOptions, UsestdlibvarsOptions,
+    GinkgolinterOptions, PromlinterOptions, UnqueryvetOptions, UnqueryvetSqlBuilders, UsestdlibvarsOptions,
     UsetestingOptions, VarnamelenOptions, WhitespaceOptions, WslOptions, WslV5Check, WslV5Options,
 };
 pub use asasalint::analyzer as asasalint;

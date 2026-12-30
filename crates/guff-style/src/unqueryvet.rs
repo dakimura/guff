@@ -3,16 +3,19 @@
 //!
 //! Detects `SELECT *` in SQL string literals (assignments, const/var decls, call
 //! arguments), in the format of `fmt.Sprintf` and the like, and in what the
-//! literals of a `+` chain join to. Default `allowed-patterns` skip `COUNT(*)` /
+//! literals of a `+` chain join to; and what SQL builders make a `SELECT *` of
+//! ([`crate::unqueryvet_builders`]). Default `allowed-patterns` skip `COUNT(*)` /
 //! system catalogs.
 //!
 //! The name behind a constant is found as go/parser finds it (`ident.Obj`), with
-//! no types: upstream runs in the syntax load mode.
+//! no types: upstream runs in the syntax load mode. The builders are the one
+//! thing that needs them, and upstream reports those only when another enabled
+//! linter has the package type-checked; guff-lint turns them off otherwise.
 //!
-//! DEFERRED: SQL builders (upstream reports them only when another enabled
-//! linter has the package type-checked), and the detectors golangci-lint has off
-//! by default: N+1, SQL injection, tx-leak.
+//! DEFERRED: the detectors golangci-lint has off by default: N+1, SQL injection,
+//! tx-leak.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
@@ -27,6 +30,7 @@ use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 use regex::Regex;
 
 use crate::options::UnqueryvetOptions;
+use crate::unqueryvet_builders;
 
 const MESSAGE: &str = "avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability";
 const CONCAT_MESSAGE: &str =
@@ -87,7 +91,7 @@ fn is_go_space(c: char) -> bool {
 
 /// `unicode.ToUpper` as far as it can matter here: a letter whose upper case is
 /// more than one (`ß`) stays, where `char::to_uppercase` makes ASCII of it.
-fn to_upper(c: char) -> char {
+pub(crate) fn to_upper(c: char) -> char {
     let mut upper = c.to_uppercase();
     match (upper.next(), upper.next()) {
         (Some(u), None) => u,
@@ -315,7 +319,7 @@ fn call_name(call: &CallExpr, format: bool) -> Option<String> {
     })
 }
 
-fn string_literal(e: &Expr) -> Option<&str> {
+pub(crate) fn string_literal(e: &Expr) -> Option<&str> {
     match e {
         Expr::BasicLit(lit) if lit.kind == Some(Token::STRING) => Some(&lit.value),
         _ => None,
@@ -324,7 +328,7 @@ fn string_literal(e: &Expr) -> Option<&str> {
 
 /// Upstream `strings.Trim(value, "`\"")`: also a quote of the text itself, at its
 /// ends.
-fn trim_quotes(raw: &str) -> &str {
+pub(crate) fn trim_quotes(raw: &str) -> &str {
     raw.trim_matches(['`', '"'])
 }
 
@@ -416,18 +420,21 @@ fn chain_pieces<'a>(
     }
 }
 
+type Pending = Vec<(u32, Cow<'static, str>)>;
+
 struct FileWalk<'a, 'c> {
+    pass: Option<&'c Pass<'c>>,
     checker: &'c Checker<'c>,
     constants: Constants<'a>,
     /// Chains inside of one that cannot be a hit, and neither can its parts.
     ruled_out: HashSet<*const BinaryExpr>,
-    pending: &'c mut Vec<(u32, &'static str)>,
+    pending: &'c mut Pending,
 }
 
 impl<'a> FileWalk<'a, '_> {
     fn check_expr(&mut self, e: &Expr) {
         if string_literal(e).is_some_and(|raw| self.checker.is_select_star(raw)) {
-            self.pending.push((e.pos().0 as u32, MESSAGE));
+            self.pending.push((e.pos().0 as u32, MESSAGE.into()));
         }
     }
 
@@ -447,8 +454,16 @@ impl<'a> FileWalk<'a, '_> {
             return;
         }
         if self.checker.opts.check_format_strings && self.is_format_hit(call) {
-            self.pending.push((call.fun.pos().0 as u32, FORMAT_MESSAGE));
+            self.pending.push((call.fun.pos().0 as u32, FORMAT_MESSAGE.into()));
             return;
+        }
+        if let Some(pass) = self.pass.filter(|_| self.checker.opts.check_sql_builders) {
+            let found = unqueryvet_builders::check(pass, &self.checker.opts.sql_builders, call);
+            if !found.is_empty() {
+                let pos = call.fun.pos().0 as u32;
+                self.pending.extend(found.into_iter().map(|message| (pos, message)));
+                return;
+            }
         }
         call.args.iter().for_each(|arg| self.check_expr(arg));
     }
@@ -509,14 +524,25 @@ impl<'a> FileWalk<'a, '_> {
         if aligned && !may_select(&query) {
             self.ruled_out.extend(nested);
         } else if self.checker.is_select_star(&query) {
-            self.pending.push((b.x.pos().0 as u32, CONCAT_MESSAGE));
+            self.pending.push((b.x.pos().0 as u32, CONCAT_MESSAGE.into()));
         }
     }
 }
 
-fn check_file(file: &File, checker: &Checker<'_>, pending: &mut Vec<(u32, &'static str)>) {
-    let mut walk =
-        FileWalk { checker, constants: Constants::new(file), ruled_out: HashSet::new(), pending };
+/// Without a `pass` there are no types, and so no builders.
+fn check_file(
+    pass: Option<&Pass<'_>>,
+    file: &File,
+    checker: &Checker<'_>,
+    pending: &mut Pending,
+) {
+    let mut walk = FileWalk {
+        pass,
+        checker,
+        constants: Constants::new(file),
+        ruled_out: HashSet::new(),
+        pending,
+    };
     preorder(NodeRef::File(file), |n| {
         match n {
             NodeRef::AssignStmt(assign) => assign.rhs.iter().for_each(|e| walk.check_expr(e)),
@@ -540,9 +566,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .unwrap_or_default();
     let checker = Checker::new(&opts);
 
-    let mut pending: Vec<(u32, &'static str)> = Vec::new();
+    let mut pending = Pending::new();
     for file in pass.files() {
-        check_file(file, &checker, &mut pending);
+        check_file(Some(pass), file, &checker, &mut pending);
     }
 
     for (pos, msg) in pending {
@@ -643,6 +669,7 @@ mod tests {
         let checker = Checker::new(&opts);
         let mut pending = Vec::new();
         let mut walk = FileWalk {
+            pass: None,
             checker: &checker,
             constants: Constants::new(&file),
             ruled_out: HashSet::new(),
@@ -673,7 +700,7 @@ mod tests {
 
         let opts = UnqueryvetOptions::default();
         let mut found = Vec::new();
-        check_file(&file, &Checker::new(&opts), &mut found);
+        check_file(None, &file, &Checker::new(&opts), &mut found);
         let found: HashSet<_> = found.into_iter().collect();
         let count = |message| found.iter().filter(|(_, m)| *m == message).count();
         assert_eq!(
