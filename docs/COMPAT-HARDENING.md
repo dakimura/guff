@@ -42058,3 +42058,23 @@ guff の unqueryvet は、リテラル 1 個ずつしか見ていなかった。
 テスト: golden `unqueryvet-builders`（167 件）・`-first-on-line`（既定の `uniq-by-line`＝報告順）・`-no-types`・`-some`・`-others`・`-off`、単体テスト `unqueryvet_reports_sql_builders`・`sql_builders_need_a_linter_that_loads_types`。
 
 残り: N+1・SQL インジェクション・トランザクション漏れの検査（golangci-lint の既定で無効）は未移植。
+
+### 2026-12-30 — 戻らない関数の呼び出し: gosec と、generic な型のメソッド
+
+**gosec**: 上流の gosec は `ctrlflow` と `buildssa` を自分で回し、`panic` で終わる関数などの呼び出しの後でブロックを切る。guff は gosec の SSA にこの情報を渡しておらず、`if x < 0 || x > 255 { fail() }; uint8(x)` を G115 の誤報にしていた（既定の設定で出る）。G602・G118・G407 と taint の規則も同じ。
+
+2.16.0 で測った挙動:
+- **切れるのは、その package で宣言した関数とメソッドだけ**。gosec の `ImportObjectFact` は常に false なので、`os.Exit`・`log.Fatal`・`runtime.Goexit` も、それを包んだ関数も「戻る」扱いで、指摘は残る。共有の `ctrlflow` の結果には import 先の fact が混ざっているので使えない。`ctrlflow::package_no_return` を足した。
+- 判定は `go/cfg` の移植（`guff_analysis::cfg`）で行うので、`goto` を含む関数も分類できる。`for {}`・`select {}`・相互再帰・別ファイルの関数も一致。`(panic)("x")`、`defer` のある関数、interface のメソッド、関数値の呼び出しは「戻る」。
+
+**generic な型のメソッド**（`ctrlflow` を読む全 linter）: 上流は 2 か所で違う引き方をする。guff はどちらも片方しか合っていなかった。
+- `go/cfg` の側（lostcancel・spancheck と、関数が戻らないかの判定）は `StaticCallee` が `Func.Origin()` を返すので、`box[int]{}.die()` で切れる。guff は実体のコピーを引いて「戻る」としていた（lostcancel の誤報）。
+- go/ssa の側（nilness・unparam・wastedassign・gosec）は実体の `types.Func` で引くので、同じ呼び出しで切れない。guff は切っていた（nilness の誤報、unparam の見落とし）。generic 関数 `dieT[int](x)` と、generic でない型の generic メソッドは、go/ssa でも切れる。
+
+**戻らないかの判定そのもの**: 共有の `ctrlflow` は文の木をたどる近似で判定していた。これも `go/cfg` の移植に置き換えた。近似は `goto` のある関数を分類せず、到達しない `break`（`for { panic(n); break }`）を数え、到達しない文の呼び出し（相互再帰をどこで切るかが変わる）を見ず、括弧付きの呼び出し文 `(die())` を剥がしていた。セルフレビューが、generic のメソッドを正しく引くだけではこの誤りが表に出て lostcancel を見落とすことを見つけた。
+
+**測定**（乱数。`goto`・ラベル・`select`・相互再帰・generic を混ぜた関数の呼び出し）: gosec は 360 package、govet（nilness・lostcancel）・unparam・wastedassign は 240 package の 27,690 件が、2.16.0 と全部一致。直す前は、gosec が 40 package の 1,044 件に対して 355 件の余分、後者は 40 package あたり約 80 件の見落としと約 240 件の余分があった。corpus の 120 repo（consul・grafana・containerd・kubernetes・teleport を除く）で、gosec・govet・unparam・staticcheck・spancheck・wastedassign の 97,022 件は直す前と全部同じ＝実コードではまれな形。
+
+テスト: golden `gosec-noreturn`（54 件。直す前は 1 件の見落としと 46 件の余分）・`noreturn-generic-methods`（46 件。直す前は 10 件の見落としと 25 件の余分）、単体テスト `gosec_g115_ends_a_block_at_a_call_that_cannot_return`。
+
+残り: (1) `unparam` が使う `DeadCode` は、まだ文の木をたどる近似。(2) `for range seq {}` の `seq` が必ず panic するとき、上流の unparam は後の引数の使用を数えるが、guff は未使用と出す（直す前から）。

@@ -1,0 +1,54 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh noreturn-generic-methods
+# Produced by running golangci-lint on compat/golden/cases/noreturn-generic-methods/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+a.go:36:13:unparam::useBox - x is unused
+a.go:42:2:wastedassign::assigned to x, but reassigned without using the value
+a.go:74:16:unparam::useBoxPtr - x is unused
+a.go:80:2:wastedassign::assigned to x, but reassigned without using the value
+a.go:102:9:govet::nilness: nil dereference in load
+a.go:112:15:unparam::usePlain - x is unused
+a.go:112:22:unparam::usePlain - unusedParam is unused
+a.go:118:2:wastedassign::assigned to x, but reassigned without using the value
+a.go:140:9:govet::nilness: nil dereference in load
+a.go:150:13:unparam::useGen - x is unused
+a.go:150:20:unparam::useGen - unusedParam is unused
+a.go:156:2:wastedassign::assigned to x, but reassigned without using the value
+a.go:178:9:govet::nilness: nil dereference in load
+a.go:188:14:unparam::useWrap - x is unused
+a.go:188:21:unparam::useWrap - unusedParam is unused
+a.go:194:2:wastedassign::assigned to x, but reassigned without using the value
+a.go:226:14:unparam::useExpr - x is unused
+a.go:232:2:wastedassign::assigned to x, but reassigned without using the value
+a.go:254:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a.go:257:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 254
+a.go:264:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a.go:267:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 264
+a.go:282:16:unparam::useDepDie - x is unused
+a.go:306:17:unparam::useDepLoop - x is unused
+a.go:327:9:govet::nilness: nil dereference in load
+a.go:330:17:unparam::useDepWrap - x is unused
+a.go:330:24:unparam::useDepWrap - unusedParam is unused
+a.go:351:40:govet::unreachable: unreachable code
+a.go:354:29:govet::unreachable: unreachable code
+a.go:363:3:govet::unreachable: unreachable code
+a.go:385:9:govet::nilness: nil dereference in load
+a.go:406:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a.go:409:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 406
+a.go:440:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a.go:443:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 440
+a.go:457:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a.go:460:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 457
+a.go:474:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a.go:477:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 474
+a.go:487:9:govet::nilness: nil dereference in load
+a.go:504:9:govet::nilness: nil dereference in load
+a.go:525:2:govet::lostcancel: the cancel function is not used on all paths (possible context leak)
+a.go:528:3:govet::lostcancel: this return statement may be reached without using the cancel var defined on line 525
+dep/dep.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+dep/dep.go:8:2:staticcheck::SA5002: this loop will spin, using 100% CPU
