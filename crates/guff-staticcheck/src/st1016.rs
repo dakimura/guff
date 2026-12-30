@@ -1,11 +1,10 @@
 //! ST1016 — use consistent method receiver names.
 //!
 //! Port of `honnef.co/go/tools/stylecheck/st1016`.
-//! AST-based (upstream uses buildir + IntuitiveMethodSet); methods declared
-//! in this package are grouped by receiver type name, which naturally skips
-//! embedded methods from other types.
+//! Walks the method declarations and groups them by receiver type; which of them
+//! upstream finds in a method set is [`counted_receiver`]'s question.
 //!
-//! The one thing the AST does not hand over is the *order*. Upstream reports at
+//! The one thing the declarations do not hand over is the *order*. Upstream reports at
 //! `firstFn`, the first entry of `typeutil.IntuitiveMethodSet(T)`, and that is
 //! not source order: "the order of the result is as for `types.MethodSet(T)`",
 //! which `NewMethodSet` sorts by `obj.Id()` — the method name for an exported
@@ -17,16 +16,18 @@
 //! method written `func (T) Apex()` or `func (_ T) Apex()` can carry the
 //! diagnostic even though it contributes nothing to the `seen` counts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
-use guff::ast::Expr;
 use guff::node_mask;
 use guff::walk::NodeRef;
 use guff_analysis::code::is_generated_file_physically_at;
 use guff_analysis::passes::facts::generated;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_types::arena::TypeId;
+
+use crate::receivers::counted_receiver;
 
 /// The method that upstream's `firstFn` lands on: the smallest `Id` wins.
 #[derive(Clone)]
@@ -52,35 +53,14 @@ fn is_exported(name: &str) -> bool {
     name.chars().next().is_some_and(char::is_uppercase)
 }
 
-fn recv_type_name(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::StarExpr(s) => recv_type_name(&s.x),
-        Expr::Ident(id) => Some(id.name.clone()),
-        Expr::IndexExpr(i) => recv_type_name(&i.x), // generic `T[K]`
-        Expr::IndexListExpr(i) => recv_type_name(&i.x),
-        Expr::ParenExpr(p) => recv_type_name(&p.x),
-        _ => None,
-    }
-}
-
-/// `G[T]` / `*G[K, V]`: the receiver of a method on a generic type.
-fn is_instantiated_recv(expr: &Expr) -> bool {
-    match expr {
-        Expr::StarExpr(s) => is_instantiated_recv(&s.x),
-        Expr::ParenExpr(p) => is_instantiated_recv(&p.x),
-        Expr::IndexExpr(_) | Expr::IndexListExpr(_) => true,
-        _ => false,
-    }
-}
-
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "ST1016 requires inspect analyzer".to_string())?
         .clone();
 
-    // type name → (the method that sorts first by Id, counts of receiver names)
-    let mut by_type: BTreeMap<String, (MethodId, BTreeMap<String, usize>)> = BTreeMap::new();
+    // type → (the method that sorts first by Id, counts of receiver names)
+    let mut by_type: HashMap<TypeId, (MethodId, BTreeMap<String, usize>)> = HashMap::new();
     let pkg_path = pass.pkg().pkg_path.clone();
 
     inspect.preorder_typed(node_mask!(FuncDecl), pass.files(), |node| {
@@ -96,21 +76,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(ty) = &field.ty else {
             return;
         };
-        let Some(type_name) = recv_type_name(ty) else {
+        let Some(base) = counted_receiver(pass, fd) else {
             return;
         };
-        // A method of a generic type never counts. Upstream skips "embedded
-        // methods" with `typeutil.Dereference(recv.Type()) != T.Type()`, a
-        // pointer comparison — and every method of `type G[T any]` declares
-        // its own receiver type parameters, so its receiver is an
-        // *instantiation* `G[T']`, never the origin `G`. Every method is
-        // skipped, the name map stays empty, and a generic type is never
-        // reported however its receivers are named (mimir's
-        // `CachedSplit[T]`: 2x "p", 9x "c"). A generic receiver is always
-        // spelled with its brackets, so the syntax answers it.
-        if is_instantiated_recv(ty) {
-            return;
-        }
         let recv_name = field.names.first().map(|n| n.name.as_str()).unwrap_or("");
         // `code.IsGenerated(pass, recv.Pos())`. An unnamed receiver's `Var` has
         // the type's position, which is what the fallback here spells.
@@ -129,7 +97,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             pos: fd.name.pos().0 as u32,
         };
         let entry = by_type
-            .entry(type_name)
+            .entry(base)
             .or_insert_with(|| (candidate.clone(), BTreeMap::new()));
         if candidate.id < entry.0.id {
             entry.0 = candidate;
@@ -161,6 +129,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         ));
     }
 
+    pending.sort();
     for (pos, message) in pending {
         pass.reportf(pos, message);
     }

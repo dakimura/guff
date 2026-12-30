@@ -1,0 +1,7 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# alias_more.go is only seen here: the Rust tests type-check single files.
+st1006/receivers/receivers.go  crates/guff-staticcheck/tests/testdata/st1006/receivers.go
+st1016/alias/alias.go          crates/guff-staticcheck/tests/testdata/st1016/alias.go
+st1016/alias/alias_more.go     crates/guff-staticcheck/tests/testdata/st1016/alias_more.go

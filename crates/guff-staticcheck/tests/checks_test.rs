@@ -3858,6 +3858,42 @@ fn st1006_allows_good_receiver_names() {
     assert!(support::run_analyzer(st1006::analyzer(), &pkg).is_empty());
 }
 
+/// The lines of `file` marked `// want`.
+fn wanted_lines(file: &std::path::Path) -> Vec<i64> {
+    std::fs::read_to_string(file)
+        .expect("read fixture")
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("// want"))
+        .map(|(i, _)| i as i64 + 1)
+        .collect()
+}
+
+fn reported_lines(
+    analyzer: &'static guff_analysis::Analyzer,
+    pkg: &std::sync::Arc<guff_analysis::Package>,
+) -> Vec<i64> {
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut lines: Vec<i64> = support::run_analyzer_diagnostics(analyzer, pkg)
+        .into_iter()
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    lines.sort();
+    lines
+}
+
+/// Methods named `_`, receivers spelled through an alias, and methods of generic
+/// types are not in the set upstream looks at; an alias of a pointer is.
+#[test]
+fn st1006_counts_the_receivers_upstream_counts() {
+    let dir = support::testdata("st1006");
+    let pkg = support::typecheck_file(&dir, "receivers.go", "example.com/staticcheck/st1006/receivers");
+    support::assert_well_typed(&pkg);
+    let want = wanted_lines(&dir.join("receivers.go"));
+    assert_eq!(want.len(), 10);
+    assert_eq!(reported_lines(st1006::analyzer(), &pkg), want);
+}
+
 #[test]
 fn st1012_flags_badly_named_error_vars() {
     let dir = support::testdata("st1012");
@@ -4413,6 +4449,18 @@ fn st1016_flags_inconsistent_receiver_names() {
     // The eighth shape — a method set spread over two files — needs a
     // multi-file package, which this helper does not build.
     // `compat/golden/cases/staticcheck-st` carries it as `st1016/bad/bad_more.go`.
+}
+
+/// Same selection for ST1016. (`C8` spans two files, so only the golden case
+/// `staticcheck-st-receivers` sees it.)
+#[test]
+fn st1016_counts_the_receivers_upstream_counts() {
+    let dir = support::testdata("st1016");
+    let pkg = support::typecheck_file(&dir, "alias.go", "example.com/staticcheck/st1016/alias");
+    support::assert_well_typed(&pkg);
+    let want = wanted_lines(&dir.join("alias.go"));
+    assert_eq!(want.len(), 3);
+    assert_eq!(reported_lines(st1016::analyzer(), &pkg), want);
 }
 
 /// A generic type is never reported: every method's receiver is an

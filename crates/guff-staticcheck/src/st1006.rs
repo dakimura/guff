@@ -1,8 +1,8 @@
 //! ST1006 — poorly chosen receiver name (`self` / `this` / `_`).
 //!
 //! Port of `honnef.co/go/tools/stylecheck/st1006`.
-//! AST-based (upstream uses buildir + method sets); methods declared in this
-//! package are inspected directly, which naturally skips embedded methods.
+//! Walks the method declarations; which of them upstream finds in a method set
+//! is [`counted_receiver`]'s question.
 
 use std::sync::OnceLock;
 
@@ -10,6 +10,8 @@ use guff::node_mask;
 use guff::walk::NodeRef;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
+
+use crate::receivers::counted_receiver;
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
@@ -25,6 +27,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         let Some(recv) = &fd.recv else {
             return;
         };
+        if counted_receiver(pass, fd).is_none() {
+            return;
+        }
         for field in &recv.list {
             for name in &field.names {
                 if name.name == "self" || name.name == "this" {
