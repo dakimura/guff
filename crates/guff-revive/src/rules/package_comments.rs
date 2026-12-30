@@ -114,6 +114,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         // not on the package name.
         pos: remap_pos(pass, report, &rp.fset, rp.file.package.0 as u32),
         message: "should have a package comment".into(),
+        end: Some(remap_pos(pass, report, &rp.fset, rp.file.name.end().0 as u32)),
         ..Failure::default()
     });
     failures
@@ -149,15 +150,15 @@ fn check_file_shape(
     // (`isDirectiveComment(s)` never holds: `Text()` has dropped directives and
     // comment markers.)
     if pkg_name != "main" && !text.starts_with(prefix) {
-        let pos = file
-            .doc
-            .as_ref()
-            .map(|d| d.pos().0 as u32)
-            .unwrap_or(file.package.0 as u32);
+        let (pos, end) = match file.doc.as_ref() {
+            Some(d) => (d.pos().0 as u32, d.end().0 as u32),
+            None => (file.package.0 as u32, file.package.0 as u32),
+        };
         failures.push(Failure {
             rule: "package-comments",
             pos: remap_pos(pass, report, comments_fset, pos),
             message: format!(r#"package comment should be of the form "{prefix}...""#),
+            end: Some(remap_pos(pass, report, comments_fset, end)),
             ..Failure::default()
         });
     }

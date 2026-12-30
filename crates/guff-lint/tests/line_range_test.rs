@@ -781,3 +781,118 @@ fn node_spans_of_expression_rules_match_golangci() {
     .collect();
     assert_eq!(spans(&out, SRC5), expected);
 }
+
+/// revive's comment and declaration rules, and gosec's G402 on a value:
+/// golangci-lint 2.16.0's values (`GOLANGCI_LINT_CACHE` emptied). `file-header`
+/// spans the whole file, and `time-naming` reports the spec, so both names of
+/// one `var` are at the first.
+const SRC_COMMENTS: &str = "// Not the form
+// revive wants.
+package p
+
+import (
+\t\"crypto/tls\"
+\t\"time\"
+)
+
+var aSecs,
+\tbSecs time.Duration = 1,
+\t2
+
+func results() (int, struct {
+\ta int
+}, struct {
+\ta int
+}) {
+\treturn 0, struct{ a int }{}, struct{ a int }{}
+}
+
+func f(err error, a []int, g func() error) error {
+\ta[1+
+\t\t2] += 1
+\t_ = tls.Config{InsecureSkipVerify: !
+\t!true}
+\t_ = tls.Config{CipherSuites: []uint16{tls.
+\t\tTLS_RSA_WITH_RC4_128_SHA}}
+\tif err := g(); err != nil {
+\t\treturn err
+\t}
+\treturn nil
+}
+";
+
+/// The span ends with the package's name.
+const SRC_NO_DOC: &str = "package /*
+*/ q
+
+var X = 1
+";
+
+const SRC_DETACHED: &str = "// Package r is detached.
+
+
+package r
+";
+
+const CONFIG_COMMENTS: &str = "version: \"2\"
+linters:
+  default: none
+  enable: [revive, gosec]
+  settings:
+    gosec:
+      includes: [G402]
+    revive:
+      rules:
+        - name: file-header
+          arguments: [\"^Copyright\"]
+        - name: package-comments
+        - name: confusing-results
+        - name: if-return
+        - name: increment-decrement
+        - name: time-naming
+  exclusions:
+    generated: disable
+issues:
+  max-same-issues: 0
+  max-issues-per-linter: 0
+  uniq-by-line: false
+";
+
+#[test]
+#[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
+fn whole_file_doc_and_spec_spans_match_golangci() {
+    let r = |from: i64, to: i64| json!({"From": from, "To": to});
+    let cases: [(&str, &[(&str, i64, i64, i64, i64)]); 3] = [
+        (
+            SRC_COMMENTS,
+            &[
+                ("gosec", 25, 37, 25, 26),
+                ("gosec", 27, 40, 27, 28),
+                ("revive", 1, 1, 1, 2),
+                ("revive", 3, 1, 3, 33),
+                ("revive", 10, 5, 10, 12),
+                ("revive", 10, 5, 10, 12),
+                ("revive", 16, 4, 16, 18),
+                ("revive", 23, 2, 23, 24),
+                ("revive", 29, 2, 29, 31),
+            ],
+        ),
+        (SRC_NO_DOC, &[("revive", 1, 1, 1, 2), ("revive", 1, 1, 1, 4)]),
+        (SRC_DETACHED, &[("revive", 2, 1, 2, 2), ("revive", 4, 1, 4, 4)]),
+    ];
+    for (src, want) in cases {
+        let tmp = TempDir::new().unwrap();
+        let (root, cache) = module(&tmp, CONFIG_COMMENTS, "p/a.go", src);
+        let (out, _) = run_guff(&root, &cache, &["--out-format", "json"]);
+        let mut got = ranges(&out);
+        got.sort_by_key(|g| (g.0.clone(), g.1, g.2, g.3["To"].as_i64()));
+        let want: Vec<_> = want
+            .iter()
+            .map(|&(linter, line, column, from, to)| {
+                let lines = lines_of(src, from as usize, to as usize);
+                (linter.to_string(), line, column, r(from, to), lines)
+            })
+            .collect();
+        assert_eq!(got, want);
+    }
+}

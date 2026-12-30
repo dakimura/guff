@@ -1,0 +1,160 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh multiline-messages
+# Produced by running golangci-lint on compat/golden/cases/multiline-messages/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+critic/critic.go:21:7:gocritic::underef: could simplify (*p).n to p.n
+critic/critic.go:22:7:gocritic::underef: could simplify (*p.\n	next).n to p.\n	next.n
+critic/critic.go:24:7:gocritic::underef: could simplify (*p).\n	n to p.n
+critic/critic.go:26:7:gocritic::underef: could simplify (**pp).n to (*pp).n
+critic/critic.go:27:7:gocritic::underef: could simplify (*a)[0] to a[0]
+critic/critic.go:28:7:gocritic::underef: could simplify (*a)[x+\n	1] to a[x +\n	1]
+critic/critic.go:30:7:gocritic::underef: could simplify (*(*aa))[2] to (*aa)[2]
+critic/critic.go:32:7:gocritic::underef: could simplify (*p).n to p.n
+critic/critic.go:41:7:gocritic::dupCase: 'case a ==\n	b' is duplicated
+critic/critic.go:47:7:gocritic::dupCase: 'case b +\n	1' is duplicated
+critic/critic.go:58:5:gocritic::badCond: `x < 10 &&\n	x > 20` condition is always false
+critic/critic.go:62:5:gocritic::badCond: `x == 1 && x ==\n	2` condition is suspicious
+critic/critic.go:66:2:gocritic::badCond: `i >\n	10` in loop; probably meant `i <\n	10`?
+critic/critic.go:70:2:gocritic::badCond: `i > 10` in loop; probably meant `i < 10`?
+critic/critic.go:76:9:gocritic::weakCond: suspicious `xs != nil &&\n	xs[0] != 0`; nil check may not be enough, check for len
+critic/critic.go:81:6:gocritic::boolExprSimplify: can simplify `!(a <\n	b)` to `a >=\n	b`
+critic/critic.go:83:6:gocritic::boolExprSimplify: can simplify `!!(a ==\n	b)` to `a ==\n	b`
+critic/critic.go:85:6:gocritic::boolExprSimplify: can simplify `!(a == b) &&\n	!(b >\n		c)` to `a != b &&\n	b <=\n		c`
+critic/critic.go:88:6:gocritic::boolExprSimplify: can simplify `a > b ||\n	a == b` to `a >= b`
+critic/critic.go:90:6:gocritic::boolExprSimplify: can simplify `a >\n	b-1` to `a >=\n	b`
+critic/critic.go:92:6:gocritic::boolExprSimplify: can simplify `a+1 >\n	b` to `a >=\n	b`
+critic/critic.go:94:6:gocritic::boolExprSimplify: can simplify `a > 10 &&\n	a < 12` to `a == 11`
+critic/critic.go:96:6:gocritic::boolExprSimplify: can simplify `a < 11 || a > 11` to `a != 11`
+critic/critic.go:98:6:gocritic::boolExprSimplify: can simplify `!(len(s) == 0) && !(a < b)` to `len(s) != 0 && a >= b`
+critic/critic.go:98:8:gocritic::emptyStringTest: replace `len(s) == 0` with `s == ""`
+critic/critic.go:100:10:gocritic::boolExprSimplify: can simplify `!(a < b)` to `a >= b`
+critic/critic.go:102:6:gocritic::boolExprSimplify: can simplify `strings.Contains(s, "x") == !(a < b)` to `strings.Contains(s, "x") == (a >= b)`
+critic/critic.go:103:6:gocritic::boolExprSimplify: can simplify `(!(a == 1)) == !(b == 1)` to `(a != 1) == (b != 1)`
+critic/critic.go:109:2:gocritic::caseOrder: case *os.\n	PathError must go before the interface{ Error() string } case
+critic/critic.go:117:3:gocritic::nilValReturn: returned expr is always nil; replace m["a"+\n	"b"] with nil
+critic/critic.go:122:3:gocritic::nilValReturn: returned expr is always nil; replace err.\n	next with nil
+critic/critic.go:130:35:gocritic::sortSlice: cmp func must use xs.\n	a slice in comparison
+critic/critic.go:134:9:gocritic::sqlQuery: use db.\n	DB.Exec() if returned result is not needed
+critic/critic.go:148:3:gocritic::dupOption: function argument `with(1 +\n	2)` is duplicated
+critic/critic.go:154:6:gocritic::methodExprCall: consider to change `node.get` to `node{\n	n: 1,\n}.get`
+critic/critic.go:157:6:gocritic::newDeref: replace `*new(int)` with `0`
+critic/critic.go:165:2:gocritic::exitAfterDefer: os.Exit will exit, and `defer func(a, b int){...}(...)` will not run
+critic/critic.go:171:2:gocritic::exitAfterDefer: os.\n	Exit will exit, and `defer println(1, 2)` will not run
+critic/critic.go:179:6:gocritic::boolExprSimplify: can simplify `ok && g(!(n < 1))` to `ok && g(n >= 1)`
+critic/critic.go:196:3:gocritic::nilValReturn: returned expr is always nil; replace m[1] with nil
+critic/critic.go:202:2:gocritic::badCond: `i > n` in loop; probably meant `i < n`?
+critic/critic.go:217:2:gocritic::badCond: `i > *p` in loop; probably meant `i < *p`?
+critic/critic.go:220:2:gocritic::badCond: `i > xs[0]` in loop; probably meant `i < xs[0]`?
+critic/critic.go:223:2:gocritic::badCond: `i > 10` in loop; probably meant `i < 10`?
+critic/critic.go:229:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+critic/critic.go:230:5:gocritic::badCond: `n < lo && n > hi` condition is always false
+critic/critic.go:233:5:gocritic::badCond: `f < 1.5 && f > 1+\n	1.5` condition is always false
+critic/critic.go:237:5:gocritic::badCond: `n < 'a' && n > 98` condition is always false
+decls/decls.go:10:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+decls/decls.go:14:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+decls/decls.go:18:2:wsl_v5::missing whitespace above this line (never cuddle decl)
+forbid/forbid.go:12:2:forbidigo::use of `fmt.Println` forbidden by pattern `^fmt\\.Println$`
+forbid/forbid.go:17:2:forbidigo::use of `b.p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:17:6:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:18:2:forbidigo::use of `b.\n	p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:19:5:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:20:2:forbidigo::use of `(*b).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:20:2:gocritic::underef: could simplify (*b).p to b.p
+forbid/forbid.go:20:9:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:21:2:forbidigo::use of `(*b.p).String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:21:9:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:22:2:forbidigo::use of `bs[0].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:22:10:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:23:2:forbidigo::use of `bs[1+\n	2].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:24:8:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:25:2:forbidigo::use of `m["a"].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:25:11:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:26:2:forbidigo::use of `f(1,\n	2).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:27:8:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:28:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:28:20:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:29:2:forbidigo::use of `(b).p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:29:8:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:30:2:forbidigo::use of `func() *box { return b }().p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:30:31:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:31:2:forbidigo::use of `b.p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:31:6:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:32:3:forbidigo::use of `b.p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:32:7:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:33:2:forbidigo::use of `m["a"+"b"].p.String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:33:15:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:39:1:forbidigo::use of `StringLabel` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:42:10:forbidigo::use of `StringLabel` forbidden by pattern `String(Label)?$`
+forbid/forbid.go:44:12:forbidigo::use of `StringLabel` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:4:2:forbidigo::use of `f(1,\n	2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:5:6:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:6:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:6:11:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:7:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:7:12:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:8:2:forbidigo::use of `f(1, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:8:14:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:9:2:forbidigo::use of `f(0XF, 2).p.String` forbidden by pattern `String(Label)?$`
+forbid/ungofmted.go:9:4:gocritic::hexLiteral: prefer 0x over 0X, s/0XF/0xF/
+forbid/ungofmted.go:9:14:forbidigo::use of `String` forbidden by pattern `String(Label)?$`
+mixed/mixed.go:18:6:durationcheck::Multiplication of durations: `d * time.Second`
+mixed/mixed.go:20:6:durationcheck::Multiplication of durations: `f(1, 2) * time.Second`
+mixed/mixed.go:22:6:durationcheck::Multiplication of durations: `(d + d) * time.Second`
+mixed/mixed.go:23:6:durationcheck::Multiplication of durations: `f(0xFF, 1) * time.Second`
+mixed/mixed.go:27:5:err113::do not compare errors directly "err ==\\n\\tw.\\n\\t\\te", use "errors.Is(err, w.e)" instead
+mixed/mixed.go:32:5:err113::do not compare errors directly "err != w.\\n\\te", use "!errors.Is(err, w.e)" instead
+mixed/mixed.go:36:9:err113::do not define dynamic errors, use wrapped static errors instead: "errors.New(\\"a\\" +\\n\\t\\"b\\\\u00e9\\\\x01\\")"
+mixed/mixed.go:41:1:nestif::`if a &&\nb` has complex nested blocks (complexity: 6)
+mixed/mixed.go:54:2:forbidigo::use of `fmt.Println` forbidden by pattern `^fmt\\.Println$`
+mixed/mixed.go:54:2:staticcheck::S1038: should use fmt.Printf instead of fmt.Println(fmt.Sprintf(...)) (but don't forget the newline)
+mixed/mixed.go:56:2:staticcheck::S1038: should use fmt.Printf instead of fmt.Println(fmt.Sprintf(...)) (but don't forget the newline)
+mixed/mixed.go:58:2:forbidigo::use of `s.\n	sb.WriteString` forbidden by pattern `String(Label)?$`
+mixed/mixed.go:58:2:gocritic::preferFprint: suggestion: fmt.Fprintf(s.\n		sb, "%d", 1)
+mixed/mixed.go:59:6:forbidigo::use of `WriteString` forbidden by pattern `String(Label)?$`
+mixed/mixed.go:60:2:forbidigo::use of `s.sb.WriteString` forbidden by pattern `String(Label)?$`
+mixed/mixed.go:60:2:gocritic::preferFprint: suggestion: fmt.Fprintf(s.sb, "%d %d", 1,\n		2)
+mixed/mixed.go:60:7:forbidigo::use of `WriteString` forbidden by pattern `String(Label)?$`
+mixed/mixed.go:62:2:revive:warning:errorf: should replace t.\n	Error(fmt.Sprintf(...)) with t.Errorf(...)
+mixed/mixed.go:62:2:staticcheck::S1038: should use t.Errorf(...) instead of t.\n	Error(fmt.Sprintf(...))
+mixed/mixed.go:64:2:revive:warning:errorf: should replace (t).Error(fmt.Sprintf(...)) with (t).Errorf(...)
+mixed/mixed.go:64:2:staticcheck::S1038: should use t.Errorf(...) instead of (t).Error(fmt.Sprintf(...))
+mixed/mixed.go:65:6:err113::do not define dynamic errors, use wrapped static errors instead: "errors.New(fmt.Sprintf(\\"%d\\",\\n\\t1))"
+mixed/mixed.go:65:6:revive:warning:errorf: should replace errors.New(fmt.Sprintf(...)) with fmt.Errorf(...)
+mixed/mixed.go:65:6:staticcheck::S1028: should use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))
+mixed/mixed.go:67:6:err113::do not define dynamic errors, use wrapped static errors instead: "errors.\\n\\tNew(fmt.Sprintf(\\"%d\\", 1))"
+mixed/mixed.go:67:6:revive:warning:errorf: should replace errors.\n	New(fmt.Sprintf(...)) with fmt.Errorf(...)
+mixed/mixed.go:67:6:staticcheck::S1028: should use fmt.Errorf(...) instead of errors.New(fmt.Sprintf(...))
+mixed/mixed.go:72:2:revive:warning:increment-decrement: should replace a[i] += 1 with a[i]++
+mixed/mixed.go:73:2:revive:warning:increment-decrement: should replace a[i+\n	1] += 1 with a[i+\n	1]++
+mixed/mixed.go:75:2:revive:warning:increment-decrement: should replace a[i] -=\n	1 with a[i]--
+mixed/mixed.go:77:2:revive:warning:increment-decrement: should replace a[f(i,\n	2)] -= 1 with a[f(i,\n	2)]--
+mixed/mixed.go:83:5:revive:warning:time-naming: var aSecs is of type time.Duration; don't use unit-specific suffix "Secs"
+mixed/mixed.go:83:5:revive:warning:time-naming: var bSecs is of type time.Duration; don't use unit-specific suffix "Secs"
+mixed/mixed.go:86:1:gocritic::unnamedResult: consider giving a name to these results
+mixed/mixed.go:88:4:revive:warning:confusing-results: unnamed results of the same type may be confusing, consider using named results
+mixed/mixed.go:98:3:fatcontext::nested context in loop
+mixed/mixed.go:108:3:fatcontext::nested context in loop
+mixed/mixed.go:113:37:gocritic::boolExprSimplify: can simplify `!!b` to `b`
+mixed/mixed.go:113:37:gosec:high:G402: TLS InsecureSkipVerify may be set to true.
+mixed/mixed.go:114:40:gosec:high:G402: TLS Bad Cipher Suite: TLS_RSA_WITH_RC4_128_SHA
+mixed/mixed.go:119:2:revive:warning:if-return: redundant if ...; err != nil check, just return error instead.
+modern/modern.go:16:3:modernize::mapsloop: Replace m[k]=v loop with maps.Copy
+modern/modern.go:20:3:modernize::mapsloop: Replace m[k]=v loop with maps.Copy
+modern/modern.go:24:3:modernize::mapsloop: Replace m[k]=v loop with maps.Copy
+modern/modern.go:31:5:modernize::minmax: if statement can be modernized using max
+modern/modern.go:35:5:modernize::minmax: if statement can be modernized using min
+modern/modern.go:45:20:modernize::stringsseq: Ranging over SplitSeq is more efficient
+modern/modern.go:49:20:modernize::stringsseq: Ranging over SplitSeq is more efficient
+modern/modern.go:53:20:modernize::stringsseq: Ranging over FieldsSeq is more efficient
+modern/modern.go:69:15:govet::inline: Constant dep.\n	Old should be inlined
+modern/modern.go:70:8:govet::inline: Constant dep.Old should be inlined
+suitehelper/suite_test.go:15:2:testifylint::useless-assert: meaningless assertion
+suitehelper/suite_test.go:18:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+suitehelper/suite_test.go:21:2:testifylint::useless-assert: meaningless assertion
+suitehelper/suite_test.go:26:2:testifylint::useless-assert: meaningless assertion
+suitehelper/suite_test.go:29:1:testifylint::suite-thelper: suite helper method must start with s.T().Helper()
+suitehelper/suite_test.go:31:2:testifylint::useless-assert: meaningless assertion

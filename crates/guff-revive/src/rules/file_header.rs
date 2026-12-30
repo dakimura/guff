@@ -1,9 +1,10 @@
 //! `file-header` — enforce a common header in each source file.
 
+use guff::walk::NodeRef;
 use guff_analysis::Pass;
 
 use crate::config;
-use crate::failure::Failure;
+use crate::failure::{node_end, Failure};
 use crate::util::{go_regex, scan_comment_groups};
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
@@ -22,6 +23,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
                 rule: "file-header",
                 pos: file.package.0 as u32,
                 message: "the file doesn't have an appropriate header".into(),
+                end: node_end(NodeRef::File(file)),
                 ..Failure::default()
             });
         }

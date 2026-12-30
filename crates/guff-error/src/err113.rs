@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use guff::ast::{BinaryExpr, CallExpr, Decl, Expr, FuncDecl, GenDecl, SelectorExpr, Spec};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
+use guff_gostd::strconv::quote;
 use guff_analysis::code;
 use guff_analysis::passes::inspect;
 use guff_analysis::{
@@ -135,10 +136,12 @@ fn check_comparison(
         pos: start,
         end,
         message: format!(
-            "do not compare errors directly \"{old}\", use \"{new}\" instead"
+            "do not compare errors directly {}, use {} instead",
+            quote(&old),
+            quote(&new)
         ),
         suggested_fixes: vec![SuggestedFix {
-            message: format!("should replace \"{old}\" with \"{new}\""),
+            message: format!("should replace {} with {}", quote(&old), quote(&new)),
             text_edits: vec![TextEdit {
                 pos: start,
                 end,
@@ -218,10 +221,8 @@ fn check_definition(
         // wrapcheck got wrong in #106.
         call.pos().0 as u32,
         format!(
-            "do not define dynamic errors, use wrapped static errors instead: \"{}\"",
-            code::node_text(pass, &Expr::CallExpr(call.clone()))
-                .unwrap_or_default()
-                .replace('"', "\\\"")
+            "do not define dynamic errors, use wrapped static errors instead: {}",
+            quote(&code::node_text(pass, &Expr::CallExpr(call.clone())).unwrap_or_default())
         ),
     ));
 }

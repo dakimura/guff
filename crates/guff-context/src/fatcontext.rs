@@ -154,14 +154,13 @@ fn testing_params(file: &guff::ast::File) -> HashSet<u32> {
     out
 }
 
-fn var_name(e: &Expr) -> Option<String> {
-    match unparen(e) {
-        Expr::Ident(id) => Some(id.name.clone()),
-        Expr::SelectorExpr(sel) => {
-            let left = var_name(&sel.x)?;
-            Some(format!("{left}.{}", sel.sel.name))
-        }
-        _ => None,
+/// `getVarName`: an identifier's name or a selector as printed — line breaks
+/// and all; empty for anything else, a parenthesised name included.
+fn var_name(pass: &Pass<'_>, e: &Expr) -> String {
+    match e {
+        Expr::Ident(id) => id.name.clone(),
+        Expr::SelectorExpr(_) => guff_analysis::code::node_text(pass, e).unwrap_or_default(),
+        _ => String::new(),
     }
 }
 
@@ -285,7 +284,7 @@ fn find_nested_context<'a>(
         if assign.tok == Some(Token::DEFINE) {
             continue;
         }
-        let name = var_name(&assign.lhs[0]).unwrap_or_default();
+        let name = var_name(pass, &assign.lhs[0]);
         if is_empty_context(pass, &assign.rhs[0], testing_params) {
             if !name.is_empty() {
                 reset.insert(name);

@@ -69,3 +69,6 @@ crates/guff-govet/tests/testdata/delete_stmt/*.go text eol=lf
 crates/guff-govet/tests/testdata/sigchanyzer_shapes/*.go text eol=lf
 crates/guff-style/tests/testdata/modernize_delete_stmt/*.go text eol=lf
 compat/golden/cases/govet-assign-shapes/expected.golden text eol=lf
+crates/guff-lint/tests/testdata/multiline_messages/*.go text eol=lf
+compat/golden/cases/multiline-messages/expected.golden text eol=lf
+compat/golden/cases/multiline-messages-forbidigo-types/expected.golden text eol=lf

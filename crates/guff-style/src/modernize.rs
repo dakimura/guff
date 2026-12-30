@@ -162,24 +162,8 @@ fn ident_name(expr: &Expr) -> Option<&str> {
     }
 }
 
-/// The source text a node occupies, which is what upstream's `Format` prints.
-///
-/// [`expr_text`] renders the tree by hand, and a hand-written printer has
-/// holes — a call with two arguments, a function literal, a composite literal.
-/// A hole there does not merely produce a worse fix: the caller drops the
-/// finding, because it cannot build one. Reading the bytes back has no holes.
-///
-/// syncthing `internal/db/sqlite/folderdb_update.go` is the shape that showed
-/// it: `globIdx := slices.IndexFunc(es, func(e fileRow) bool { … })` followed by
-/// `if globIdx < 0 { globIdx = 0 }` is a `max`, and the whole diagnostic went
-/// missing because the preceding call could not be rendered.
-fn node_text(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<String> {
-    String::from_utf8(node_bytes(pass, pos, end)?).ok()
-}
-
-/// The raw source bytes between two positions — [`node_text`] without the
-/// UTF-8 check, for callers that only scan the bytes (upstream's
-/// `pass.ReadFile` slices, which a Latin-1 comment does not stop).
+/// The raw source bytes between two positions, for callers that only scan them
+/// (upstream's `pass.ReadFile` slices, which a Latin-1 comment does not stop).
 fn node_bytes(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<Vec<u8>> {
     let fset = pass.fset();
     let file = fset.file(pos)?;
@@ -214,42 +198,12 @@ fn node_bytes(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<Vec<u8>
     Some(src[lo..hi].to_vec())
 }
 
-/// [`expr_text`], falling back to the node's own source text.
+/// `astutil.Format`: go/printer over the pass's `FileSet`. An operand broken
+/// over two lines stays broken in the fix, a comment inside it is dropped.
 fn expr_text_src(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
-    expr_text(expr).or_else(|| node_text(pass, expr.pos(), expr.end()))
+    code::node_text(pass, expr)
 }
 
-fn expr_text(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Ident(id) => Some(id.name.clone()),
-        Expr::BasicLit(lit) => Some(lit.value.clone()),
-        Expr::SelectorExpr(sel) => {
-            let x = expr_text(&sel.x)?;
-            Some(format!("{x}.{}", sel.sel.name))
-        }
-        Expr::CallExpr(call) if call.args.len() == 1 => {
-            let fun = expr_text(&call.fun)?;
-            let arg = expr_text(&call.args[0])?;
-            Some(format!("{fun}({arg})"))
-        }
-        Expr::IndexExpr(ix) => {
-            let x = expr_text(&ix.x)?;
-            let index = expr_text(&ix.index)?;
-            Some(format!("{x}[{index}]"))
-        }
-        Expr::BinaryExpr(b) => {
-            let x = expr_text(&b.x)?;
-            let y = expr_text(&b.y)?;
-            Some(format!("{x} {} {y}", b.op))
-        }
-        Expr::UnaryExpr(u) => {
-            let x = expr_text(&u.x)?;
-            Some(format!("{}{x}", u.op))
-        }
-        Expr::ParenExpr(p) => expr_text(&p.x).map(|inner| format!("({inner})")),
-        _ => None,
-    }
-}
 
 fn exprs_equal(a: &Expr, b: &Expr) -> bool {
     match (a, b) {
@@ -1818,7 +1772,21 @@ fn minmax_user_func_only_called_directly(pass: &Pass<'_>, func: ObjectId) -> boo
     !discarded && uses == direct
 }
 
-/// Every `if` that is the `else` branch of another `if`, by address.
+/// `allComments`: the comments written in `[start, end]`, one per line.
+fn all_comments(pass: &Pass<'_>, file: &File, start: u32, end: u32) -> String {
+    let mut comments = String::new();
+    for cg in guff_analysis::comments::file_comments(pass, file) {
+        for co in &cg.list {
+            // `astutil.Comments(file, start, end)`: overlapping the range.
+            if co.end().0 as u32 >= start && co.pos().0 as u32 <= end {
+                comments.push_str(&co.text);
+                comments.push('\n');
+            }
+        }
+    }
+    comments
+}
+
 /// `callArg`: a min/max argument preceded by the comments written in
 /// `[start, end]` of the statements it came from (`allComments`, one per line,
 /// on a line of their own), and by `, ` when it is the second.
@@ -1830,16 +1798,7 @@ fn minmax_call_arg(
     start: u32,
     end: u32,
 ) -> String {
-    let mut comments = String::new();
-    for cg in guff_analysis::comments::file_comments(pass, file) {
-        for co in &cg.list {
-            // `astutil.Comments(file, start, end)`: overlapping the range.
-            if co.end().0 as u32 >= start && co.pos().0 as u32 <= end {
-                comments.push_str(&co.text);
-                comments.push('\n');
-            }
-        }
-    }
+    let comments = all_comments(pass, file, start, end);
     format!(
         "{}{}{comments}{arg}",
         if second { ", " } else { "" },
@@ -2156,15 +2115,11 @@ fn check_fmtappendf(pass: &Pass<'_>, call: &CallExpr, pending: &mut Vec<Diagnost
             }
         }
     }
-    // `expr_text_src`, not `expr_text`: the latter renders a call only when it
-    // has exactly one argument, so `fmt.Sprintf("x: %s", r.UserAgent())` came
-    // back `None` and the *diagnostic* went with it. Upstream splices source
-    // ranges and never has a rendering that can fail. Two of beats' cel tests
-    // are exactly that shape.
+    // The source as it is: upstream edits around the arguments.
     let args: Option<Vec<String>> = inner
         .args
         .iter()
-        .map(|a| expr_text_src(pass, a))
+        .map(|a| String::from_utf8(node_bytes(pass, a.pos(), a.end())?).ok())
         .collect();
     let Some(args) = args else {
         return;
@@ -3202,7 +3157,7 @@ fn slicescontains_cond(
             if !predicate_signature_matches_elem(pass, rng, &call.fun) {
                 return None;
             }
-            let pred_text = expr_text(&call.fun)?;
+            let pred_text = expr_text_src(pass, &call.fun)?;
             // The same `NoEffects(info, arg2)` as the needle above; arg2 is
             // the predicate expression here.
             if expr_has_effects(pass, &call.fun) {
@@ -3667,7 +3622,7 @@ fn check_mapsloop(
     text_edits.push(TextEdit {
         pos,
         end,
-        new_text: format!("{prefix}Copy({m_text}, {x_text})"),
+        new_text: format!("{}{prefix}Copy({m_text}, {x_text})", all_comments(pass, file, pos, end)),
         empty_non_nil: false,
     });
     pending.push(Diagnostic {
@@ -3722,18 +3677,7 @@ fn check_stringsseq(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<D
     let Some(seq_name) = split_or_fields_seq_name(pass, call) else {
         return;
     };
-    let Some(fun_text) = expr_text_src(pass, &call.fun) else {
-        return;
-    };
-    // strings.Split → strings.SplitSeq (replace the selector leaf).
-    let new_fun = if let Some(prefix) = fun_text.rsplit_once('.') {
-        format!("{}.{}", prefix.0, seq_name)
-    } else {
-        seq_name.to_string()
-    };
-    let _ = new_fun;
-    let old_fn_name = fun_text.rsplit_once('.').map_or(fun_text.as_str(), |p| p.1);
-    report_stringsseq(range_stmt, call, old_fn_name, seq_name, pending);
+    report_stringsseq(range_stmt, call, seq_name, pending);
 }
 
 /// The report both spellings share. Upstream names only the *function*, not the
@@ -3742,7 +3686,6 @@ fn check_stringsseq(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<D
 fn report_stringsseq(
     range_stmt: &RangeStmt,
     call: &CallExpr,
-    old_fn_name: &str,
     seq_name: &str,
     pending: &mut Vec<Diagnostic>,
 ) {
@@ -3777,7 +3720,7 @@ fn report_stringsseq(
         category: String::new(),
         message: format!("Ranging over {seq_name} is more efficient"),
         suggested_fixes: vec![SuggestedFix {
-            message: format!("Replace {old_fn_name} with {seq_name}"),
+            message: format!("Replace {} with {seq_name}", sel.sel.name),
             text_edits,
         }],
         related: Vec::new(),
@@ -3843,11 +3786,7 @@ fn check_stringsseq_block(pass: &Pass<'_>, block: &BlockStmt, pending: &mut Vec<
         let Some(seq_name) = split_or_fields_seq_name(pass, call) else {
             continue;
         };
-        let Some(fun_text) = expr_text_src(pass, &call.fun) else {
-            continue;
-        };
-        let old_fn_name = fun_text.rsplit_once('.').map_or(fun_text.as_str(), |p| p.1);
-        report_stringsseq(range_stmt, call, old_fn_name, seq_name, pending);
+        report_stringsseq(range_stmt, call, seq_name, pending);
     }
 }
 

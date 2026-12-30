@@ -1,0 +1,22 @@
+# Golden case: multiline-messages' forbid.go with analyze-types, which names the
+# selector by its type instead of its text.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - forbidigo
+  settings:
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Println$
+        - pattern: String(Label)?$
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -3549,37 +3549,6 @@ fn check_suite_broken_parallel(
     }
 }
 
-fn is_helper_call_stmt(stmt: &Stmt, rcv_name: &str) -> bool {
-    let Stmt::ExprStmt(ExprStmt { x, .. }) = stmt else {
-        return false;
-    };
-    let Expr::CallExpr(ce) = x else {
-        return false;
-    };
-    if !ce.args.is_empty() {
-        return false;
-    }
-    let Expr::SelectorExpr(helper_sel) = &*ce.fun else {
-        return false;
-    };
-    if helper_sel.sel.name != "Helper" {
-        return false;
-    }
-    let Expr::CallExpr(t_call) = &*helper_sel.x else {
-        return false;
-    };
-    if !t_call.args.is_empty() {
-        return false;
-    }
-    let Expr::SelectorExpr(t_sel) = &*t_call.fun else {
-        return false;
-    };
-    if t_sel.sel.name != "T" {
-        return false;
-    }
-    matches!(&*t_sel.x, Expr::Ident(id) if id.name == rcv_name)
-}
-
 fn is_assertion_stmt(pass: &Pass<'_>, stmt: &Stmt) -> bool {
     let Stmt::ExprStmt(ExprStmt { x, .. }) = stmt else {
         return false;
@@ -3622,7 +3591,9 @@ fn check_suite_thelper(pass: &Pass<'_>, fd: &FuncDecl, pending: &mut Vec<Finding
     if body.list.is_empty() {
         return;
     }
-    if is_helper_call_stmt(&body.list[0], rcv_name) {
+    // Upstream compares the printed statement, so a call broken over lines is
+    // not the helper call.
+    if code::stmt_text(pass, &body.list[0]).is_some_and(|s| s == helper_call) {
         return;
     }
     // Pure insertion before the first statement, with the blank line upstream

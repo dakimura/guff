@@ -42195,3 +42195,40 @@ x/tools v0.53.0 と 1 行ずつ突き合わせた。4 つとも govet の既定�
 **modernize**: forvar の `for … { if x := x; cond { … } }`（ループ本体がその if だけのとき）と、testingcontext の `Test_foo`・`Test1`（上流の `testKind` が除くのは小文字だけ）を報告する。bloop も `DeleteStmt` に替えたが、golangci の Suite には入っていないので上流とは比べていない。
 
 測定: 乱数の Go プログラム 360 package の 337,746 件が、edit の範囲まで 2.16.0 と全件一致（main は 412,355 行の差）。corpus 127 repo では main と差が出ない。golden `govet-assign-shapes`・`govet-delete-stmt`・`modernize-delete-stmt` と、同名の fix の期待値。
+
+### 2026-12-30（続き 2）— 複数行に渡る式・コメントを含む式の、文言と fix
+
+上流は、指摘に引用する式を go/printer で印字する。guff には自前の描画が残っていて、式が 1 行に収まりコメントも無いときだけ一致していた。golden の fixture はほとんどが 1 行の式なので、どのゲートにも出なかった。
+
+**測り方**: golden の 719 ケースの fixture を、式の中で改行する・コメントを挟む・括弧で包む変異に掛け、2.16.0 と guff の json を、文言・`SuggestedFixes`・`LineRange`・`SourceLines` まで比べた。改行 3 種・コメント 2 種の変異で、直したあとに残るのは、以前からの既知の差（goconst のパス、`compat/fix/divergent` の fix、formatter の `SuggestedFixes` など）と、下の「残り」だけ。
+
+**印字を go/printer に替えた**
+- 渡された FileSet で印字する（改行が残る）: gocritic の 15 checker、forbidigo、err113、nestif（`tabwidth` は 0）、revive `errorf`・`increment-decrement`、S1038、fatcontext の変数名、testifylint `suite-thelper` の比較、modernize の fix、govet `inline` の定数名。
+- 空の FileSet で印字する（1 行になる）: durationcheck、gocritic `exitAfterDefer` の defer。
+- err113 の `%q` は、Go の `strconv.Quote` と同じにした。
+
+**見落とし**
+- forbidigo: `a.b.C` は `C` という名前としても照合される（左辺が識別子でないときだけ）。ラベルの名前も照合する。`(*p).M` の括弧が消えていて、括弧を含む pattern が当たらなかった。
+- gocritic `underef`: 配列へのポインタの `(*a)[0]`。
+- gocritic `boolExprSimplify`: 式の写しを書き換える形で移植し直した。
+
+**誤報**
+- gocritic `nilValReturn`: `if f() == nil { return f() }` と `<-ch`。上流は副作用の無い式だけを見る。
+- gocritic `badCond`: ループの中で上限や変数を書き換えるとき・上限が呼び出しのとき・関数の外の関数リテラル。定数の比較は、リテラルだけでなく定数全般に広げた。上流の `CouldBeMutated` は、変数の隠蔽のせいで識別子以外の書き換えを見落とすので、それも合わせた。
+- gocritic `boolExprSimplify`: 呼び出しや関数リテラルの中に小数の式があるとき。
+
+**fix がコメントを消していた**: modernize `mapsloop` のループ内のコメントと、wsl_v5 が `var` をまとめるときの、struct の field に付いたコメント。
+
+**`LineRange`**（既定の text 出力に出る行数も変わる）: revive `file-header`・`package-comments`・`if-return`・`increment-decrement`・`confusing-results`・`time-naming`、gosec G402 の値。`time-naming` は、2 つ目以降の名前でも宣言の先頭を指す。
+
+実リポジトリの package でも比べた（cobra・gin・gorm・restic・gitea・grype の一部。上の linter だけの設定）。13,278 件で、上流との差は 2,060 行から 5 行になった。
+
+テスト: golden `multiline-messages`・`multiline-messages-forbidigo-types` と fix の期待値、`line_range_test.rs` の `whole_file_doc_and_spec_spans_match_golangci`。
+
+残り
+- 式を括弧で包む変異の差は、直していない。testifylint・perfsprint・prealloc などに数百件ある（上流の多くは括弧を外さず、guff は外す）。
+- revive `range` の、複数行に渡る `for` の fix。上流の fix は構文の壊れたコードを書くので、guff は出さない。
+- SA1013 の fix の範囲（適用した結果は同じ）、depguard の文言だけの `SuggestedFixes`、`//line` のあるファイルの、離れた package コメントの `LineRange`。
+- wsl（v4）の `findLeadingAndTrailingWhitespaces` はコメントを見る部分が未移植で、fix がブロック末尾のコメントを消すことがある。`go func() { … }(⏎)` も見落とす。
+- gocritic: `dupOption` は中身の同じ関数リテラルを、`sqlQuery` は 2 値代入の片方を捨てない形を見落とす。`badRegexp` の文字クラスの重複（誤報）と `commentedOutCode`（見落とし）が 1 件ずつ。
+- QF1003 の式の書き方は、上流が map を回して選ぶので実行ごとに変わる。

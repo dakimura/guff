@@ -4,7 +4,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::astfmt::expr_gofmt;
-use crate::failure::Failure;
+use crate::failure::{node_end, Failure};
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -41,6 +41,7 @@ impl Checker {
                     rule: "confusing-results",
                     pos: field.pos().0 as u32,
                     message: "unnamed results of the same type may be confusing, consider using named results".into(),
+                    end: node_end(NodeRef::Field(field)),
                     ..Failure::default()
                 });
                 break;
