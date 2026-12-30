@@ -5070,6 +5070,37 @@ repo 自身の設定（どれも gosec が有効）:
 
 **次の候補**: gosec の残りは、大半が SSA の組み立てそのものです。`no_return` を渡していない件（上流の `buildssa` は `SetNoReturn` を呼ぶはず）は結果が変わるので、互換の作業として先に上流で測ってください。
 
+### V9-144 — どの package にも無い名前のために、外部の `goimports` に module cache を走査させない（**完了 / 2026-12-30。argo-cd・opa・velero の repo 設定で wall 8〜14s → 1.2〜2.8s**）
+
+`KubeClientset.CoreV1()`（dot import した package の変数）や `UUIDgen.String()`（`var A, UUIDgen = …` の 2 つ目の変数）は、goimports には import していない package への参照に見えます。上流は GOROOT・ツリー・module cache 全体を走査し、何も見つけずに終わります。guff はこの形を外部の `goimports` に任せていたので、その走査が run の大半を占めていました。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/absent.rs`）: 「その名前の package は無い」と証明できたら、足りないまま確定させます。
+
+- 上流が候補にするのは、import パスの末尾が足りない名前のどれかを示し（`matchesPath`）、かつ package 節がその名前と完全に一致するディレクトリだけです。前者に当たるディレクトリの package 節だけを読み、一致が 1 つも無ければ「無い」と言えます。距離・公開シンボル・`internal` の可視性は見ません（見なければ「あるかもしれない」に倒れ、外部に任せるだけです）。
+- **module cache の索引**: `module@version` の中身は変わらないので、`.go` のあるディレクトリの一覧を `$GUFF_CACHE/goimports/` に残します。毎回読むのはモジュールの一覧だけで、増えた分だけ走査します。go コマンドが展開し終えた印（`.ziphash`）の無いモジュールは残さず、ディレクトリの変更時刻が違えば一覧を取り直します。`guff watch` は同じプロセスで繰り返すので、覚えた一覧は整形のたびに捨てます。
+- **import パスがディレクトリの名前どおりでない形**: 別のモジュールへの `replace`、`findModuleByDir` の文字列の前方一致（`m@v1.0.0` を使っていると `m@v1.0.0-rc.1` は `m/rc.1` になる）、ツリーの中に置いた module cache（`.go/pkg/mod`）。どれも、ありうるパス全部で照合します。
+- **`vendor/` のあるモジュール**: 上流は module cache を走査しないので、ツリーと GOROOT だけで決まります。
+- **名前の分からない import が兄弟ファイルにあるとき**（Windows 専用の package など）: その import パスに来うるディレクトリの package 節と、パスから推した名前が、どれも足りない名前と違えば無視できます。
+- **x/tools の索引**: gopls は module cache の索引を `<ユーザーのキャッシュ>/goimports` に作り、上流はそれがあると**パスを見ずに名前だけで**候補にします。索引にその名前があれば「無い」とは言いません。
+- **外部に任せる形**: go.work がある、go コマンドが go.mod を拒む（上流はそのとき何も直さない。native lister の `modcheck` で判定）、go.mod が必要とする版と違う版のディレクトリへの `replace` がある、ファイル自身の import の名前が分からない、同じ名前の package がどこかにある、module cache の中にディレクトリへの symlink がある。
+
+**実測**（開発機。module cache は 7,252 モジュール・`.go` のあるディレクトリ 179,079。`run --no-cache`、repo 自身の設定、main と交互に 2 回。速いほうの組）:
+
+| repo | wall | user | sys | peak RSS |
+|---|---|---|---|---|
+| argo-cd | 13.6s → 2.8s | 27.0s → 12.0s | 38.8s → 1.5s | 1,543 → 1,484 MB |
+| opa | 8.5s → 1.2s | 16.4s → 5.6s | 33.5s → 0.8s | 1,018 → 1,042 MB |
+| velero | 13.8s → 1.5s | 21.6s → 4.3s | 40.0s → 1.1s | 863 → 871 MB |
+| prometheus（足りない名前が無い） | 1.41s → 1.41s | 7.6s → 7.6s | 0.5s → 0.6s | 差は揺れの範囲 |
+
+索引が無い初回は argo-cd で 6.8s（索引は 4.7 MB）。効果は module cache の大きさで決まるので、小さい環境ではこれより小さくなります（未測定）。`goimports` が PATH に無い環境では、足りない名前があると索引作りの分だけ初回が遅くなります。
+
+**外部に渡す本数**（goimports だけの設定、corpus 127 repo）: argo-cd 11・cilium 3・fx 1・go-ethereum 2・go-redis 2・hydra 7・ingress-nginx 1・karpenter 10・lnd 3・logrus 1・opa 4・opentofu 1・podman 26・syncthing 7・velero 15・vitess 1 が 0 に、milvus が 16 → 1、beats が 3 → 2。main で 0 本だった repo は 0 本のままです。
+
+**上流との一致**: 自前で答えるようになった 111 本を x/tools v0.53.0 の `imports.Process` と 1 本ずつ比べ、全部バイト一致。乱数の木（偽の module cache・`replace`・vendor・symlink・兄弟の import）で自前で答えた 2,387 本も全部一致。乱数の木は `replace` や前方一致の形をほとんど踏まなかったので、それらは 1 つずつ作って上流で測り、証明の部品を外すと誤答になることを確かめてから単体テストにしました。gopls の索引・go.mod の拒否・版違いの `replace`・`vendor_k` は、セルフレビューが両側を動かして見つけた形です。
+
+**残り**: kubernetes・datadog-agent・dagger（go.work、または作業ディレクトリと別のモジュール）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

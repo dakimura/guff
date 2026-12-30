@@ -17,7 +17,7 @@ use rustc_hash::FxHashSet;
 use crate::bail::{Bail, BailReason};
 use crate::goenv::{self, GoEnv};
 use crate::graph::{canonical, is_of_path_major};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, WorkspaceModule};
 
 /// `LoadWorkFile` and `loadModFile` for every file of `workspace`. `local` is
 /// the version of the toolchain, `host` the GOOS and GOARCH it is built for.
@@ -46,6 +46,30 @@ pub(crate) fn check(workspace: &Workspace, env: &GoEnv, local: &str, host: (&str
         }
     }
     Ok(())
+}
+
+/// Whether `go list -m` gets as far as the module graph for the go.mod in
+/// `root`, which no go.work has a say in; `None` when that is not certain.
+/// `goroot` is that of the `go` on the PATH. `Some(true)` when the module asks
+/// for a newer one, to which `go` then switches.
+pub fn reads_go_mod(root: &Path, goroot: &Path) -> Option<bool> {
+    let mod_file = guff_build::parse_mod_file(&root.join("go.mod")).ok()?;
+    let local = crate::resolve::toolchain_version(goroot)?;
+    let newer = |version: &str| guff_gover::compare(version, &local) > 0;
+    let text = read(&root.join("go.mod")).ok()?;
+    let file = parse(&text, Kind::Mod, &local).ok()?;
+    let toolchain = file.toolchain.and_then(|name| name.strip_prefix("go"));
+    let switches = file.go.into_iter().chain(toolchain).any(newer);
+    let workspace = Workspace {
+        root: root.to_path_buf(),
+        go_version: mod_file.go_version.clone(),
+        godebugs: mod_file.godebugs.clone(),
+        modules: vec![WorkspaceModule { dir: root.to_path_buf(), mod_file }],
+        replaces: Vec::new(),
+    };
+    check(&workspace, &GoEnv::load(goroot), &local, guff_build::host_platform()).ok()?;
+    workspace.check_replaces().ok()?;
+    Some(switches)
 }
 
 fn read(file: &Path) -> Result<String, Bail> {
