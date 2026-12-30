@@ -7,3 +7,4 @@
 # golangci-lint: 2.16.0
 
 p/p.go:1:0:typecheck::: invalid flag in #cgo CFLAGS: -fplugin=zz.so (see https://go.dev/s/invalidflag)
+tested/p_test.go:1:0:typecheck::: invalid flag in #cgo CFLAGS: -fplugin=zz.so (see https://go.dev/s/invalidflag)

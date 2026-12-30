@@ -19,6 +19,7 @@ cases lint them with both tools.
 | `depcgounrun/` | the same chain, all three with cgo, and `a` does not compile: cgo never runs on `b` and `r`, so both have a raw `import "C"` left (`could not import C (cgo preprocessing failed)`), and `r`'s own cgo error does not show |
 | `cgoroot/` | not a dependency: cgo fails on the root `p` (`typecheck-cgo`) |
 | `cgoflag/` | the same with a flag cmd/go refuses, under a linter that type-checks nothing (`typecheck-cgo-syntaxonly`) |
+| `cgotest/` | an in-package test for `cgoflag`'s `p`: the error moves to the test file (same case) |
 
 The go.mod files are the golden cases' (`compat/golden/cases/typecheck-dep-*/`).
 

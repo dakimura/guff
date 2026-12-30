@@ -744,8 +744,12 @@ fn process_listed_package(
                 let has_ptest = has_internal || build_pkg.name == "main";
 
                 if has_ptest {
-                    let mut internal_files = go_files_with_cgo.clone();
+                    // The test files join `GoFiles`, and go/packages puts
+                    // `CgoFiles` after those: an error without a position is
+                    // shown on the first file.
+                    let mut internal_files = go_files.clone();
                     internal_files.extend(abs_join(&build_pkg.dir, &build_pkg.test_go_files));
+                    internal_files.extend(cgo_files.iter().cloned());
                     let mut internal_imps = build_pkg.imports.clone();
                     for imp in &build_pkg.test_imports {
                         if !internal_imps.iter().any(|i| i == imp) {

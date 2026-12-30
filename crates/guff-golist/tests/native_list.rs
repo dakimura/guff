@@ -225,6 +225,40 @@ fn lists_test_variants_like_go_list() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+/// `go list -test` adds the test files to `GoFiles`, and go/packages appends
+/// `CgoFiles` to that.
+#[test]
+fn cgo_files_come_after_the_test_files() {
+    if !guff_build::Context::default().cgo_enabled {
+        eprintln!("skipping: cgo is off");
+        return;
+    }
+    let tmp = std::env::temp_dir().join(format!(
+        "guff-golist-cgotest-{}-{}",
+        std::process::id(),
+        unique_suffix()
+    ));
+    write(&tmp.join("go.mod"), "module example.com/foo\n\ngo 1.22\n");
+    write(&tmp.join("a.go"), "package foo\n\nimport \"C\"\n");
+    write(&tmp.join("b.go"), "package foo\n");
+    write(&tmp.join("c_test.go"), "package foo\n");
+    let cfg = ListConfig {
+        dir: tmp.clone(),
+        tests: true,
+        gomodcache: Some(tmp.join("empty-cache")),
+        ..ListConfig::default()
+    };
+    let resp = list_packages(&cfg, &[".".to_string()]).expect("list with tests");
+    let files = |id: &str| -> Vec<String> {
+        let p = resp.packages.iter().find(|p| p.id == id).expect(id);
+        assert_eq!(p.go_files, p.compiled_go_files, "{id}");
+        p.go_files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    };
+    assert_eq!(files("example.com/foo"), ["b.go", "a.go"]);
+    assert_eq!(files("example.com/foo [example.com/foo.test]"), ["b.go", "c_test.go", "a.go"]);
+    let _ = fs::remove_dir_all(&tmp);
+}
+
 #[test]
 fn lists_fortest_dep_variants() {
     let tmp = std::env::temp_dir().join(format!(

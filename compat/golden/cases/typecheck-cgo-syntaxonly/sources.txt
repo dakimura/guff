@@ -1,2 +1,6 @@
 # <dest>  <repo-relative source>
 p/p.go  crates/guff-golist/tests/testdata/importfail/cgoflag/p/p.go
+# With an in-package test: the error is on the first of the package's files, and
+# those importing "C" come last.
+tested/p.go  crates/guff-golist/tests/testdata/importfail/cgoflag/p/p.go
+tested/p_test.go  crates/guff-golist/tests/testdata/importfail/cgotest/p/p_test.go

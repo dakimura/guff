@@ -145,7 +145,10 @@ fn edits(native_list: &'static str) {
     // cgo fails, then the header is repaired: the failure must not stick.
     m.write("m/a/a.h", "static int gone(void) { return 1; }\n");
     let failed = m.same("cgo fails");
-    assert!(failed.iter().any(|l| l.contains("undefined: C")), "{failed:?}");
+    // On the first of `GoFiles` then `CgoFiles`: the test file.
+    assert!(failed.iter().any(|l| l == "a/a_test.go:1: : # example.com/cgoedit/a"), "{failed:?}");
+    assert!(failed.iter().any(|l| l.contains("could not determine what C.val refers to (typecheck)")), "{failed:?}");
+    assert_eq!(failed.len(), 2, "{failed:?}");
     m.write("m/a/a.h", "static int val(void) { return 2; }\n");
     m.check("header repaired", 3);
 }
