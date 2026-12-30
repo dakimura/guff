@@ -9,6 +9,7 @@ mod doc_reparse;
 mod fakejson;
 mod fakexml;
 pub mod gostd;
+mod receivers;
 mod redundant_type_decl;
 mod irsource;
 mod render;

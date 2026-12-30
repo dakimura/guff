@@ -42078,3 +42078,16 @@ guff の unqueryvet は、リテラル 1 個ずつしか見ていなかった。
 テスト: golden `gosec-noreturn`（54 件。直す前は 1 件の見落としと 46 件の余分）・`noreturn-generic-methods`（46 件。直す前は 10 件の見落としと 25 件の余分）、単体テスト `gosec_g115_ends_a_block_at_a_call_that_cannot_return`。
 
 残り: (1) `unparam` が使う `DeadCode` は、まだ文の木をたどる近似。(2) `for range seq {}` の `seq` が必ず panic するとき、上流の unparam は後の引数の使用を数えるが、guff は未使用と出す（直す前から）。
+
+### 2026-12-30 — ST1006・ST1016: 上流が数えるレシーバだけを見る
+
+ST1006 は既定の設定で有効で、`func (self *List[T]) Len()` のような generic な型のメソッドを誤報していた。上流は、型ごとに method set をたどり、`Dereference(recv.Type()) != T.Type()` をポインタの比較で判定する。guff は宣言を構文だけで見ていた。判定を `receivers.rs` の `counted_receiver` に置き、2 つの check で共有した。
+
+**2.16.0 で測った挙動**:
+- **数えない**: generic な型の全メソッド（レシーバは実体）、alias で書いたレシーバ（`type A = T` の `A`・`*A`、alias の連鎖も）、`_` という名前のメソッド（method set に無い）。
+- **数える**: ポインタの alias（`type P = *T` の `P`、`type PP = P`）。`Dereference` が `Underlying()` を通すため。ただし `type PA = *A` は要素が alias なので数えない。括弧（`(*(T))`）は影響しない。
+- ST1016 は、数えないメソッドを報告位置の候補にもしない。以前の guff は alias の名前を別の型として集計していて、`T` と `P` で名前が違う場合を見落とし、alias だけのメソッドを誤報していた。
+
+**測定**: corpus の 122 repo（consul・grafana・containerd・kubernetes・teleport を除く）から、影響しうる 267 package（`_` メソッド、alias のレシーバ、`self`・`this`・`_` の generic なレシーバ）を抜き出して main と比べた。消えたのは 67 件（lazygit の ST1006 が 66 件、opentofu の ST1016 が 1 件）で、増えたものは無い。この 2 つの repo の該当 package は、直した後は 2.16.0 と全部一致（lazygit は 1,405 件）。
+
+テスト: golden `staticcheck-st-receivers`（15 件）、単体テスト `st1006_counts_the_receivers_upstream_counts`・`st1016_counts_the_receivers_upstream_counts`。`staticcheck-st` に入れなかったのは、括弧付きのレシーバで上流の ST1020 が panic するため（run 全体が失敗する）。
