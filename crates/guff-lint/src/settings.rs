@@ -528,8 +528,9 @@ pub struct PredeclaredSettings {
     pub ignore: Vec<String>,
     #[serde(default, rename = "q", alias = "qualified-name")]
     pub qualified: Option<bool>,
-    #[serde(default, deserialize_with = "string_or_seq")]
-    pub mode: Vec<String>,
+    /// Decoded over the default ([`list_over_default`]).
+    #[serde(default)]
+    pub mode: Option<Vec<Option<String>>>,
 }
 
 /// `linters.settings.whitespace` / `linters-settings.whitespace`.
@@ -692,10 +693,10 @@ pub struct GoconstSettings {
     /// Deprecated single-pattern form; merged into [`Self::ignore_string_values`].
     #[serde(default, rename = "ignore-strings")]
     pub ignore_strings: Option<String>,
-    /// `exclude-types`; absent means golangci's default `[Call]` (a set list
-    /// replaces it, as viper does).
-    #[serde(default, rename = "exclude-types", deserialize_with = "opt_string_or_seq")]
-    pub exclude_types: Option<Vec<String>>,
+    /// `exclude-types`, decoded over the default `[Call]`
+    /// ([`list_over_default`]).
+    #[serde(default, rename = "exclude-types")]
+    pub exclude_types: Option<Vec<Option<String>>>,
     #[serde(default, rename = "ignore-functions", deserialize_with = "string_or_seq")]
     pub ignore_functions: Vec<String>,
     #[serde(default, rename = "ignore-map-keys")]
@@ -1525,8 +1526,9 @@ pub struct GosmopolitanSettings {
     pub allow_time_local: bool,
     #[serde(default, rename = "escape-hatches", deserialize_with = "string_or_seq")]
     pub escape_hatches: Vec<String>,
-    #[serde(default, rename = "watch-for-scripts", deserialize_with = "string_or_seq")]
-    pub watch_for_scripts: Vec<String>,
+    /// Decoded over the default ([`list_over_default`]).
+    #[serde(default, rename = "watch-for-scripts")]
+    pub watch_for_scripts: Option<Vec<Option<String>>>,
 }
 
 impl GosmopolitanSettings {
@@ -1534,12 +1536,11 @@ impl GosmopolitanSettings {
         let defaults = guff_style::GosmopolitanOptions::default();
         guff_style::GosmopolitanOptions {
             allow_time_local: self.allow_time_local,
-            escape_hatches: self.escape_hatches.clone(),
-            watch_for_scripts: if self.watch_for_scripts.is_empty() {
-                defaults.watch_for_scripts
-            } else {
-                self.watch_for_scripts.clone()
-            },
+            escape_hatches: through_flag(&self.escape_hatches),
+            watch_for_scripts: through_flag(&list_over_default(
+                &self.watch_for_scripts,
+                defaults.watch_for_scripts,
+            )),
         }
     }
 }
@@ -2131,8 +2132,9 @@ pub struct TestpackageSettings {
     #[serde(default = "default_testpackage_skip_regexp", rename = "skip-regexp")]
     pub skip_regexp: String,
     /// Package names that may appear in `*_test.go` without a `_test` suffix.
-    #[serde(default = "default_testpackage_allow_packages", rename = "allow-packages", deserialize_with = "string_or_seq")]
-    pub allow_packages: Vec<String>,
+    /// Decoded over the default ([`list_over_default`]).
+    #[serde(default, rename = "allow-packages")]
+    pub allow_packages: Option<Vec<Option<String>>>,
 }
 
 fn default_testpackage_skip_regexp() -> String {
@@ -2147,7 +2149,7 @@ impl Default for TestpackageSettings {
     fn default() -> Self {
         Self {
             skip_regexp: default_testpackage_skip_regexp(),
-            allow_packages: default_testpackage_allow_packages(),
+            allow_packages: None,
         }
     }
 }
@@ -2156,7 +2158,10 @@ impl TestpackageSettings {
     pub fn to_guff_testpackage(&self) -> guff_style::TestpackageOptions {
         guff_style::TestpackageOptions {
             skip_regexp: self.skip_regexp.clone(),
-            allow_packages: self.allow_packages.clone(),
+            allow_packages: through_flag(&list_over_default(
+                &self.allow_packages,
+                default_testpackage_allow_packages(),
+            )),
         }
     }
 }
@@ -2214,8 +2219,9 @@ impl TagliatelleSettings {
 /// Golangci-lint defaults disable the three check families.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct DecorderSettings {
-    #[serde(default = "default_dec_order", rename = "dec-order", deserialize_with = "string_or_seq")]
-    pub dec_order: Vec<String>,
+    /// Decoded over the default ([`list_over_default`]).
+    #[serde(default, rename = "dec-order")]
+    pub dec_order: Option<Vec<Option<String>>>,
     #[serde(default, rename = "ignore-underscore-vars")]
     pub ignore_underscore_vars: bool,
     #[serde(default = "default_true", rename = "disable-dec-num-check")]
@@ -2244,7 +2250,7 @@ fn default_dec_order() -> Vec<String> {
 impl Default for DecorderSettings {
     fn default() -> Self {
         Self {
-            dec_order: default_dec_order(),
+            dec_order: None,
             ignore_underscore_vars: false,
             disable_dec_num_check: true,
             disable_type_dec_num_check: false,
@@ -2259,11 +2265,7 @@ impl Default for DecorderSettings {
 impl DecorderSettings {
     pub fn to_guff_decorder(&self) -> guff_style::DecorderOptions {
         guff_style::DecorderOptions {
-            dec_order: if self.dec_order.is_empty() {
-                default_dec_order()
-            } else {
-                self.dec_order.clone()
-            },
+            dec_order: list_over_default(&self.dec_order, default_dec_order()),
             ignore_underscore_vars: self.ignore_underscore_vars,
             disable_dec_num_check: self.disable_dec_num_check,
             disable_type_dec_num_check: self.disable_type_dec_num_check,
@@ -3067,15 +3069,6 @@ fn gocritic_param_i64(settings: &serde_yaml::Value, check: &str, param: &str) ->
 fn gocritic_param_bool(settings: &serde_yaml::Value, check: &str, param: &str) -> Option<bool> {
     let v = gocritic_param(settings, check, param)?;
     v.as_bool().or_else(|| v.as_str()?.trim().parse().ok())
-}
-
-/// [`string_or_seq`] for a key whose absence means something (a default
-/// list the value replaces).
-pub(crate) fn opt_string_or_seq<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    string_or_seq(deserializer).map(Some)
 }
 
 /// A `[]string` as mapstructure decodes it ([`crate::weak`]), also for a caller
@@ -4262,7 +4255,7 @@ impl PredeclaredSettings {
                 self.ignore.clone()
             },
             qualified: self.qualified.unwrap_or(defaults.qualified),
-            mode: predeclared_mode(&self.mode),
+            mode: predeclared_mode(&list_over_default(&self.mode, vec!["shadow".to_string()])),
         }
     }
 }
@@ -4347,7 +4340,7 @@ impl TagalignSettings {
 /// keeps the default's at its index, and so does every index past the end of
 /// the list: `[Foo]` over `[Lock, RLock]` is `[Foo, RLock]`, and `[]` changes
 /// nothing. Past the default's end a null is `""`.
-fn list_over_default(value: &Option<Vec<Option<String>>>, default: Vec<String>) -> Vec<String> {
+pub(crate) fn list_over_default(value: &Option<Vec<Option<String>>>, default: Vec<String>) -> Vec<String> {
     let mut out = default;
     for (i, v) in value.iter().flatten().enumerate() {
         if i == out.len() {
@@ -4358,6 +4351,12 @@ fn list_over_default(value: &Option<Vec<Option<String>>>, default: Vec<String>) 
         }
     }
     out
+}
+
+/// A list golangci-lint joins with `,` into a string flag that the analyzer
+/// splits again: an element that contains a comma is several.
+fn through_flag(list: &[String]) -> Vec<String> {
+    list.join(",").split(',').map(str::to_owned).collect()
 }
 
 impl WslSettings {
@@ -4425,10 +4424,7 @@ impl GoconstSettings {
         // matters as the way to *un*-exclude calls — false with exclude-types
         // exactly `[call]` empties the list. Any other combination is
         // exclude-types alone.
-        let mut exclude: Vec<String> = self
-            .exclude_types
-            .clone()
-            .unwrap_or_else(|| vec!["Call".to_string()]);
+        let mut exclude = list_over_default(&self.exclude_types, vec!["Call".to_string()]);
         if !self.ignore_calls.unwrap_or(true)
             && exclude.len() == 1
             && exclude[0].eq_ignore_ascii_case("call")

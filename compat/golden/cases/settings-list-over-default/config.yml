@@ -1,0 +1,41 @@
+# Golden case: the list settings whose default is not empty. golangci-lint
+# decodes a list over the default element by element: an empty list changes
+# nothing, a null element keeps the default's, and a list shorter than the
+# default keeps its tail.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - decorder
+    - goconst
+    - gosmopolitan
+    - predeclared
+    - testpackage
+  settings:
+    decorder:
+      disable-dec-order-check: false
+      dec-order: [~, var] # type,var,var,func
+    goconst:
+      exclude-types: [~, return] # Call,return
+    gosmopolitan:
+      watch-for-scripts: [~, Hangul] # Han,Hangul
+    predeclared:
+      mode: [~, declare] # shadow,declare
+    testpackage:
+      allow-packages: [] # main
+
+formatters:
+  enable:
+    - gci
+  settings:
+    gci:
+      sections: [prefix(example.com)] # prefix(example.com),default
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

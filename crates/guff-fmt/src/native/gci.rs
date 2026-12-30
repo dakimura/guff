@@ -133,7 +133,7 @@ fn reconstructed(
         return Ok(None);
     }
     let grouped = assign_sections(&parsed.imports, sections)?;
-    let dist = reconstruct(src, parsed, sections, &grouped);
+    let dist = reconstruct(src, parsed, sections, &grouped.sections);
     // Match gci: strip CR, then gofmt.
     Ok(Some(dist.into_iter().filter(|&b| b != b'\r').collect()))
 }
@@ -333,7 +333,9 @@ fn parse_section_strings(
     for d in raw {
         let s = d.to_ascii_lowercase();
         if s.is_empty() {
-            continue;
+            // `Parse` answers nil, for which its caller takes the defaults,
+            // whatever stood before.
+            return Ok(vec![Section::Standard, Section::Default]);
         }
         if s == "default" {
             list.push(Section::Default);
@@ -361,9 +363,20 @@ fn parse_section_strings(
         }
     }
     if !err.is_empty() {
-        return Err(io_err(format!("invalid gci section params:{err}")));
+        return Err(io_err(format!("{INVALID_SECTIONS}{err}")));
     }
     Ok(list)
+}
+
+const INVALID_SECTIONS: &str = "invalid params:";
+
+/// What `Parse` refuses `sections` with, before any file is looked at.
+pub(crate) fn invalid_sections(sections: &[String]) -> Option<String> {
+    let opts = NativeOptions { gci_local_module: Some(String::new()), ..Default::default() };
+    match parse_section_strings(sections, &opts) {
+        Err(AstFormatError::Io(e)) => Some(e.to_string()),
+        _ => None,
+    }
 }
 
 pub(crate) const NO_LOCAL_MODULE: &str = "could not find module path for `localModule` configuration";
@@ -556,10 +569,17 @@ fn import_byte_range(
 
 // ---- assign / reconstruct --------------------------------------------------
 
+/// The `(start, end)` of the imports of each section, in section order.
+struct Grouped {
+    sections: Vec<(String, Vec<(usize, usize)>)>,
+    /// See [`tied_import`].
+    tie: Option<String>,
+}
+
 fn assign_sections(
     imports: &[GciImport],
     sections: &[Section],
-) -> Result<Vec<(String, Vec<(usize, usize)>)>, AstFormatError> {
+) -> Result<Grouped, AstFormatError> {
     // Preserve section order; map key → list of (start,end) blocks.
     let mut result: Vec<(String, Vec<(usize, usize)>)> =
         sections.iter().map(|s| (s.key(), Vec::new())).collect();
@@ -570,11 +590,10 @@ fn assign_sections(
         for (i, section) in sections.iter().enumerate() {
             let spec = section.match_specificity(d);
             if spec != Specificity::Mismatch && spec.equal(best_spec) {
-                // gci returns nil,nil on tie — treat as error.
-                return Err(io_err(format!(
-                    "equal specificity match for import {}",
-                    d.path
-                )));
+                // `format.Format` answers `nil, nil`: no section holds
+                // anything, and the import block comes out empty.
+                result.iter_mut().for_each(|(_, blocks)| blocks.clear());
+                return Ok(Grouped { sections: result, tie: Some(d.path.clone()) });
             }
             if spec.is_more_specific(best_spec) {
                 best_spec = spec;
@@ -589,7 +608,19 @@ fn assign_sections(
         };
         result[idx].1.push((d.start, d.end));
     }
-    Ok(result)
+    Ok(Grouped { sections: result, tie: None })
+}
+
+/// The import that two sections match equally well, if `src` has one: gci
+/// deletes every import of such a file. `[default]` is enough for it, which
+/// golangci-lint reads as `[default, default]`.
+pub(crate) fn tied_import(src: &[u8], opts: &NativeOptions) -> Option<String> {
+    let sections = resolve_sections(opts).ok()?;
+    let parsed = parse_imports(src, &opts.filename).ok()??;
+    if parsed.imports.len() <= 1 {
+        return None;
+    }
+    assign_sections(&parsed.imports, &sections).ok()?.tie
 }
 
 fn reconstruct(

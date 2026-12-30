@@ -44,6 +44,12 @@ pub trait Formatter: Send + Sync {
     fn name(&self) -> &str;
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError>;
 
+    /// Why `formatted`, upstream's answer for `src`, must not be written to the
+    /// file. It is still what is reported. Default: it may be.
+    fn refuses(&self, _filename: &str, _src: &[u8], _formatted: &[u8]) -> Option<String> {
+        None
+    }
+
     /// Stable fingerprint of options that affect formatting output.
     /// Used as part of the format-check cache key, so a formatter whose
     /// [`format`](Self::format) reads anything but `src` has to cover that here

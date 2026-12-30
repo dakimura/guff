@@ -1,0 +1,8 @@
+# Null elements keep the default at their index.
+version: "2"
+formatters:
+  enable:
+    - gci
+  settings:
+    gci:
+      sections: [~, ~, prefix(example.com/mine)]

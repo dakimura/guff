@@ -1418,10 +1418,6 @@ fn parse_v2_testpackage_settings() {
     let cfg = parse_config_str(&contents).unwrap();
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
     assert_eq!(settings.testpackage.skip_regexp, "^$");
-    assert_eq!(
-        settings.testpackage.allow_packages,
-        vec!["allowed".to_string(), "tools".to_string()]
-    );
     let bag = settings.to_bag();
     let opts = bag
         .get::<guff_style::TestpackageOptions>("testpackage")
@@ -1481,15 +1477,6 @@ fn parse_v2_decorder_settings() {
     let contents = fs::read_to_string(testdata_config("v2_decorder_settings.yml")).unwrap();
     let cfg = parse_config_str(&contents).unwrap();
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
-    assert_eq!(
-        settings.decorder.dec_order,
-        vec![
-            "type".to_string(),
-            "const".to_string(),
-            "var".to_string(),
-            "func".to_string()
-        ]
-    );
     assert!(!settings.decorder.disable_dec_order_check);
     assert!(!settings.decorder.disable_init_func_first_check);
     assert!(!settings.decorder.disable_dec_num_check);
@@ -1497,6 +1484,7 @@ fn parse_v2_decorder_settings() {
     let opts = bag
         .get::<guff_style::DecorderOptions>("decorder")
         .expect("decorder options");
+    assert_eq!(opts.dec_order, ["type", "const", "var", "func"]);
     assert!(!opts.disable_dec_order_check);
     assert!(!opts.disable_init_func_first_check);
     assert!(!opts.disable_dec_num_check);
@@ -1912,6 +1900,50 @@ fn parse_v2_wsl_v5_settings() {
 /// Every key of golangci-lint 2.16.0's `WSLv4Settings` reaches the analyzer,
 /// and the lists are decoded over their defaults element by element: a null
 /// keeps the default's, and so does everything past the end of a shorter list.
+/// Measured on golangci-lint 2.16.0.
+#[test]
+fn lists_are_decoded_over_their_defaults() {
+    let bag = |linter: &str, key: &str, value: &str| {
+        let yaml = format!("{linter}: {{ {key}: {value} }}");
+        LinterSettings::from_yaml(&serde_yaml::from_str(&yaml).unwrap()).to_bag()
+    };
+    let dec_order = |v: &str| {
+        let bag = bag("decorder", "dec-order", v);
+        bag.get::<guff_style::DecorderOptions>("decorder").unwrap().dec_order.join("|")
+    };
+    for (value, want) in [
+        ("[]", "type|const|var|func"),
+        ("''", "type|const|var|func"),
+        ("~", "type|const|var|func"),
+        ("[~]", "type|const|var|func"),
+        ("[func]", "func|const|var|func"),
+        ("func", "func|const|var|func"),
+        ("'func,var'", "func|var|var|func"),
+        ("[~, '']", "type||var|func"),
+        ("[~, ~, ~, ~, ~]", "type|const|var|func|"),
+    ] {
+        assert_eq!(dec_order(value), want, "{value}");
+    }
+
+    let allowed = |v: &str| {
+        let bag = bag("testpackage", "allow-packages", v);
+        bag.get::<guff_style::TestpackageOptions>("testpackage").unwrap().allow_packages.join("|")
+    };
+    for (value, want) in
+        [("[]", "main"), ("[~, x]", "main|x"), ("[x]", "x"), ("['x,y']", "x|y"), ("['']", "")]
+    {
+        assert_eq!(allowed(value), want, "{value}");
+    }
+
+    let mode = |v: &str| {
+        let bag = bag("predeclared", "mode", v);
+        bag.get::<guff_style::PredeclaredOptions>("predeclared").unwrap().mode.clone()
+    };
+    for (value, want) in [("[]", "s"), ("[declare]", "d"), ("[~, declare]", "sd")] {
+        assert_eq!(mode(value), want, "{value}");
+    }
+}
+
 #[test]
 fn wsl_settings_reach_the_analyzer_over_their_defaults() {
     let options = |keys: &str| {

@@ -42294,3 +42294,28 @@ deprecated だが、設定に残している repo がある。旧実装は主な
 - ユーザーの module の外にあり、API に C が出ない cgo の依存（`cgo_api`、V9-137・138）は `go list` に聞かないので、壊れていても報告しない（main から）。聞くと cold の速さを失う。
 - 依存が失敗した root に型エラーもあるとき、上流は両方を出すが、guff は import の失敗だけを出す（cgo と無関係、main から）。
 - cgo の package に型エラーがあるとき、go1.27 のコンパイラは `(C.f)() + "a" (mismatched types C.int and …)` と C の名前で書くが、guff は `_Cfunc_f`・`_Ctype_int` と書く（main から。go1.26 では上流もそう書いた）。
+
+### 2026-12-31（続き 3）— 既定値が空でないリスト設定を、既定値の上に読む
+
+golangci-lint は設定のリストを、既定値の入ったリストの上に要素ごとに書く（viper v1.12.0 が使う mapstructure v1.5.0 の `decodeSlice`。リストを短く切る v2 ではない）。`[]` と `""` は何も変えず、null の要素は同じ位置の既定値が残り、既定値より短いリストには既定値の残りが付く。wsl では移植済みで、ほかの既定値が空でないキーは指定されたリストをそのまま使っていた。
+
+| キー | 既定値 | 例 |
+|---|---|---|
+| decorder `dec-order` | type, const, var, func | `[func]` → func, const, var, func |
+| goconst `exclude-types` | Call | `[]` → Call（呼び出しの引数を数えない） |
+| gosmopolitan `watch-for-scripts` | Han | `[~, Hangul]` → Han, Hangul |
+| predeclared `mode` | shadow | `[~]` → shadow（指摘は元から同じ。`shadow` は flag 側で常に有効。guff だけが `unsupported mode ""` と警告していた） |
+| testpackage `allow-packages` | main | `[]` → main |
+| gci `sections` | standard, default | `[prefix(x)]` → prefix(x), default |
+
+いちばん影響があるのは gci で、`sections: [prefix(x)]` や `[localmodule]` だけの設定で guff は `no matching section` の exit 3 になっていた。
+
+一緒に直したもの
+- `sections` に空の要素が 1 つでもあると、gci は全体を既定の 2 つにする。guff は空の要素だけを捨てていた。
+- 未知の section は `fmt` でも exit 3。guff は警告して exit 0 だった。
+- goconst の未知の `exclude-types` と、gosmopolitan の `unicode.Scripts` に無い名前は、上流では run が失敗する（exit 3）。guff は黙って 0 件・exit 0 だった。gosmopolitan の照合は Rust の `\p{…}` をやめ、Go の表を直接引く（`han` や `Lu` は script ではない）。
+- decorder・testpackage・gosmopolitan のリストは `,` でつないで flag に渡り、linter の中でまた分割される。`["a,b"]` は 2 要素。
+
+**意図して上流と違う点**: 2 つの section が同じ強さで import に合うと、gci はエラーを返さず、ファイルの import を全部消す（`import ()`）。`[default]` は `[default, default]` なのでこれに当たる。guff は同じ位置に報告し `fmt --diff` でも同じ差分を出すが、`fmt`・`fmt --stdin`・`run --fix` では書かずに stderr で理由を言い、指摘を残す。golden には置けないので `cli_test.rs` で測る。
+
+測定（2.16.0 と、終了コードと指摘または `--diff` の中身）: 7 キー × 値の書き方約 25〜30 通りと、gci の section 11 種 × 書き方 × `custom-order`／`no-lex-order` × `run`／`fmt --diff` の計 1,139 通りで差 0（main は 618 通りで差。gci の `run` は `SuggestedFixes` を比べていない。guff は formatter の指摘に付けない）。golden `settings-list-over-default`、fmt `gci-sections-short`・`-null`・`-empty-element`、reject 2 件。

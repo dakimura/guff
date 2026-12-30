@@ -2541,6 +2541,12 @@ fn lookup<'a, T: Copy>(table: &'a [(&'static str, T)], name: &[u8]) -> Option<T>
 
 type UnicodeTable = &'static [(u32, u32, u32)];
 
+/// `unicode.Scripts[name]`: `(lo, hi, stride)` ranges in ascending order. The
+/// name is matched exactly, unlike in `\p{name}`.
+pub fn unicode_script(name: &str) -> Option<&'static [(u32, u32, u32)]> {
+    lookup(SCRIPTS, name.as_bytes())
+}
+
 /// The range table `name` identifies, plus its fold-equivalent table and the
 /// sign to apply. `None` means there is no such name.
 fn unicode_table(name: &[u8]) -> Option<(UnicodeTable, Option<UnicodeTable>, i32)> {

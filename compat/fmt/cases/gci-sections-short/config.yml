@@ -1,0 +1,8 @@
+# A list shorter than the default keeps its tail, prefix(...) then default.
+version: "2"
+formatters:
+  enable:
+    - gci
+  settings:
+    gci:
+      sections: [prefix(example.com/mine)]

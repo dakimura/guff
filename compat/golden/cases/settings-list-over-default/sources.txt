@@ -1,0 +1,5 @@
+# guff's own fixture.
+a.go  crates/guff-style/tests/testdata/list_over_default/a.go
+a_test.go  crates/guff-style/tests/testdata/list_over_default/a_test.go
+named/n.go  crates/guff-style/tests/testdata/list_over_default/named/n.go
+named/n_test.go  crates/guff-style/tests/testdata/list_over_default/named/n_test.go
