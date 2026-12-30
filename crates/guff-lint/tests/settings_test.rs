@@ -1841,6 +1841,10 @@ fn parse_v2_unqueryvet_settings() {
         .expect("unqueryvet options");
     assert!(!opts.check_aliased_wildcard);
     assert!(opts.check_subqueries);
+    assert!(opts.check_sql_builders);
+    // The libraries the config does not name stay on.
+    let builders = guff_style::UnqueryvetSqlBuilders { gorm: false, ..Default::default() };
+    assert_eq!(opts.sql_builders, builders);
     assert_eq!(
         opts.allowed_patterns,
         vec!["(?i)SELECT \\* FROM temp_.*".to_string()]

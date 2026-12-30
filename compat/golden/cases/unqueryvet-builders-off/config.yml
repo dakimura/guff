@@ -1,0 +1,16 @@
+# Golden case: unqueryvet-builders-off.
+#
+# `check-sql-builders: false`: the plain check of arguments is what is left.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet, errcheck]
+  settings:
+    unqueryvet:
+      check-sql-builders: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

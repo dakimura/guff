@@ -11881,6 +11881,32 @@ fn unqueryvet_allows_explicit_and_default_patterns() {
     assert!(messages.is_empty(), "unexpected diagnostics: {messages:?}");
 }
 
+/// The file of the golden cases `unqueryvet-builders*`, which have the positions.
+#[test]
+fn unqueryvet_reports_sql_builders() {
+    use guff_style::{UnqueryvetOptions, UnqueryvetSqlBuilders};
+
+    let pkg =
+        support::typecheck_fixture("unqueryvet-builders", "example.com/unqueryvetbuilders", "a.go");
+    let counts = |options: UnqueryvetOptions| {
+        let mut bag = SettingsBag::new();
+        bag.insert("unqueryvet", options);
+        let options = RunnerOptions { settings: Arc::new(bag), ..RunnerOptions::default() };
+        let messages = support::run_analyzer_with_settings(unqueryvet(), &pkg, &options);
+        ["Squirrel ", "GORM ", "sqlx ", "ent ", "pgx ", "bun ", "SQLBoiler ", "Jet ", "avoid "]
+            .map(|library| messages.iter().filter(|m| m.starts_with(library)).count())
+    };
+
+    let all = UnqueryvetOptions::default();
+    assert_eq!(counts(all.clone()), [37, 53, 9, 3, 6, 14, 6, 20, 19]);
+    let off = UnqueryvetOptions { check_sql_builders: false, ..all.clone() };
+    assert_eq!(counts(off), [0, 0, 0, 0, 0, 0, 0, 0, 48]);
+    // What is no longer the library's is a string argument again.
+    let sql_builders = UnqueryvetSqlBuilders { gorm: false, ..all.sql_builders.clone() };
+    let without_gorm = counts(UnqueryvetOptions { sql_builders, ..all });
+    assert_eq!(without_gorm, [37, 0, 9, 3, 6, 14, 6, 20, 28]);
+}
+
 #[test]
 fn unqueryvet_respects_settings() {
     use guff_style::UnqueryvetOptions;

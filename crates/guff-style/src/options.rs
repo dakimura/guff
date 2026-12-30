@@ -1583,9 +1583,37 @@ impl Default for UnparamOptions {
     }
 }
 
+/// `sql-builders` of unqueryvet: the libraries to look at (default: all).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnqueryvetSqlBuilders {
+    pub squirrel: bool,
+    pub gorm: bool,
+    pub sqlx: bool,
+    pub ent: bool,
+    pub pgx: bool,
+    pub bun: bool,
+    pub sqlboiler: bool,
+    pub jet: bool,
+}
+
+impl Default for UnqueryvetSqlBuilders {
+    fn default() -> Self {
+        Self {
+            squirrel: true,
+            gorm: true,
+            sqlx: true,
+            ent: true,
+            pgx: true,
+            bun: true,
+            sqlboiler: true,
+            jet: true,
+        }
+    }
+}
+
 /// `linters.settings.unqueryvet` / `linters-settings.unqueryvet`.
 ///
-/// SQL builders / N+1 / injection / tx-leak are DEFERRED (see DEVELOPMENT.md
+/// N+1 / injection / tx-leak are DEFERRED (see DEVELOPMENT.md
 /// R13). `allow`, `custom-rules` and `check-string-builder` are read by nothing
 /// upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1598,6 +1626,9 @@ pub struct UnqueryvetOptions {
     pub check_string_concat: bool,
     /// Look at the format of `fmt.Sprintf` & co. (upstream / golangci default: true).
     pub check_format_strings: bool,
+    /// Look at the calls of SQL builders (upstream / golangci default: true).
+    pub check_sql_builders: bool,
+    pub sql_builders: UnqueryvetSqlBuilders,
     /// Regex allowlist; empty → upstream defaults (`COUNT(*)`, system catalogs, …).
     pub allowed_patterns: Vec<String>,
     /// Regexes for the names of calls to leave alone (`pkg.Func`, `Method`, …).
@@ -1611,6 +1642,8 @@ impl Default for UnqueryvetOptions {
             check_subqueries: true,
             check_string_concat: true,
             check_format_strings: true,
+            check_sql_builders: true,
+            sql_builders: UnqueryvetSqlBuilders::default(),
             allowed_patterns: Vec::new(),
             ignored_functions: Vec::new(),
         }

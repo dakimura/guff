@@ -633,6 +633,26 @@ fn analyzers_type_check_roots(analyzers: &[&Analyzer]) -> bool {
     !analyzers.iter().all(|a| plugin_is_syntax(a).unwrap_or_else(|| syntax.contains(a.name)))
 }
 
+/// The settings the analyzers get. guff has types in every run, upstream only
+/// where [`analyzers_type_check_roots`]: without them unqueryvet takes no call
+/// for one of a SQL builder.
+fn settings_for_load_mode(opts: &LintOptions) -> std::sync::Arc<SettingsBag> {
+    if analyzers_type_check_roots(&opts.analyzers)
+        || !opts.analyzers.iter().any(|a| a.name == "unqueryvet")
+    {
+        return std::sync::Arc::clone(&opts.settings);
+    }
+    let mut options = opts
+        .settings
+        .get::<guff_style::UnqueryvetOptions>("unqueryvet")
+        .cloned()
+        .unwrap_or_default();
+    options.check_sql_builders = false;
+    let mut settings = SettingsBag::clone(&opts.settings);
+    settings.insert("unqueryvet", options);
+    std::sync::Arc::new(settings)
+}
+
 /// The same question for revive, which cannot be answered from the analyzer
 /// list alone: only one *rule* of it reads `Ident.obj` (`defer`'s `methodCall`
 /// sub-case), and whether that sub-case runs depends on the rule's arguments.
@@ -1007,7 +1027,7 @@ pub(crate) fn run_linters_on_graph(
         &RunnerOptions {
             sequential,
             concurrency: opts.concurrency,
-            settings: std::sync::Arc::clone(&opts.settings),
+            settings: settings_for_load_mode(opts),
             cache,
             typed_by_id,
             typed_imports,
@@ -2172,6 +2192,24 @@ mod format_check_tests {
             .find(|a| a.name == "printf")
             .expect("printf");
         assert!(analyzers_type_check_roots(&[guff_ineffassign::analyzer(), printf]));
+    }
+
+    /// The settings of the linters say nothing of which others are on.
+    #[test]
+    fn sql_builders_need_a_linter_that_loads_types() {
+        let of = |linters: &[&str]| {
+            let analyzers = linters
+                .iter()
+                .flat_map(|n| crate::registry::all_analyzers_for_linter(n).unwrap())
+                .collect();
+            let opts = LintOptions { analyzers, ..LintOptions::standard(Vec::new()) };
+            settings_for_load_mode(&opts)
+                .get::<guff_style::UnqueryvetOptions>("unqueryvet")
+                .is_none_or(|o| o.check_sql_builders)
+        };
+        assert!(!of(&["unqueryvet"]));
+        assert!(!of(&["unqueryvet", "revive", "misspell"]));
+        assert!(of(&["unqueryvet", "errcheck"]));
     }
 
     #[test]

@@ -1,0 +1,12 @@
+# Golden case: unqueryvet-builders-first-on-line.
+#
+# One finding for each line: which one stays depends on the order of the checks.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet, errcheck]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

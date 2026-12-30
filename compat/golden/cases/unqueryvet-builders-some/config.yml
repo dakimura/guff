@@ -1,0 +1,21 @@
+# Golden case: unqueryvet-builders-some.
+#
+# Half of the libraries off, and a call the settings ignore.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet, errcheck]
+  settings:
+    unqueryvet:
+      ignored-functions: ["^db\\.Raw$"]
+      sql-builders:
+        squirrel: false
+        sqlx: false
+        pgx: false
+        sqlboiler: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

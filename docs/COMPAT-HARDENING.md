@@ -42015,7 +42015,7 @@ guff の unqueryvet は、リテラル 1 個ずつしか見ていなかった。
 
 テスト: golden `unqueryvet-concat-format`（85 件）・`unqueryvet-first-on-line`（既定の `uniq-by-line`＝報告順）・`unqueryvet-checks-off`・`unqueryvet-ignored`・`unqueryvet-ignored-invalid`、単体テスト `chains_and_formats_need_no_types` ほか。
 
-残り: **SQL builder の検査**（`check-sql-builders`、既定で有効。squirrel・gorm・sqlx・ent・pgx・bun・sqlboiler・jet）が無い。上流でも、unqueryvet だけの構成では型情報が無いので何も出ない。型の要る linter（errcheck など）を一緒に有効にすると出る（squirrel の `Select("*")` で確かめた）。N+1・SQL インジェクション・トランザクション漏れの検査は golangci-lint の既定で無効で、これも未移植。
+残り: ~~**SQL builder の検査**（`check-sql-builders`、既定で有効。squirrel・gorm・sqlx・ent・pgx・bun・sqlboiler・jet）が無い~~（同日に移植。下の「unqueryvet: SQL builder の検査」）。上流でも、unqueryvet だけの構成では型情報が無いので何も出ない。型の要る linter（errcheck など）を一緒に有効にすると出る（squirrel の `Select("*")` で確かめた）。N+1・SQL インジェクション・トランザクション漏れの検査は golangci-lint の既定で無効で、これも未移植。
 
 ### 2026-12-30 — `unused`: パッケージ変数の初期化子の中で宣言した型と定数
 
@@ -42042,3 +42042,19 @@ guff の unqueryvet は、リテラル 1 個ずつしか見ていなかった。
 - **G118**: ループの先頭の `_ = last` だけが読む φ は、上流では捨てられる。guff では `DebugRef` が φ を残し、ループの指摘が `var last` の行に出ていた。
 
 テスト: golden `gosec-blank-assign`（29 件。G107・G304・G407・G602・G703・G705・G119 の `_ =` を挟んだ形も入れた。直す前の版は 3 件を見落とし、5 件が余分）。corpus 127 repo の gosec の指摘は、直す前と全部同じ。
+
+### 2026-12-30 — unqueryvet: SQL builder の検査
+
+`check-sql-builders`（既定で有効）が丸ごと無かった。上流 v1.5.4 の `internal/analyzer/sqlbuilders` から、golangci-lint が有効にできる 8 つ（squirrel・gorm・sqlx・ent・pgx・bun・sqlboiler・jet）を `unqueryvet_builders.rs` に移植した。設定は `check-sql-builders` と `sql-builders.<名前>`。
+
+**2.16.0 で測った挙動**:
+- **型の有無**: 受け手の型でライブラリを見分ける。unqueryvet 自身は `LoadModeSyntax` なので、型の要る linter（errcheck など）が一緒に有効でないと 1 件も出ない。revive を足しても出ない。guff は常に型検査するので、`analyzers_type_check_roots` が偽の run では guff-lint が `check_sql_builders` を切る（`settings_for_load_mode`）。併用する linter は issues cache の鍵に入っている。
+- **見分け方**: 型のパッケージのパスの前方一致（`gorm.io/gormx` も gorm とみなす）。剥がすのはポインタだけで、エイリアスはそのままなので対象外。埋め込みで昇格したメソッドは、外側の型で見るので対象外。パッケージ関数は squirrel と sqlboiler だけ、名前だけの呼び出し（dot import）は jet だけが見る。
+- **連鎖**: 外側の呼び出しから内側へたどる。このため `db.Model(u).Find(u)` は出ず、`db.Find(u).Model(u)` が「Model() with Find/First」として出る（上流の仕様。squirrel の `Select().From()`、ent、bun も同じ向き）。括弧や変数で連鎖は切れる。
+- **1 件でも出た呼び出しでは、引数の文字列を見ない**。`db.Raw("select * from t")` は、位置が引数から呼び出しの先頭に変わり、文言も変わる。
+
+**測定**: 乱数の 240 package（全メソッド名を持つ stub で、受け手の形・連鎖・引数を組み合わせたもの）で、上流の 26,201 件と全部一致。corpus でこれらのライブラリを import する 24 repo のうち、grafana を除く 23 repo を main と比べると、変わったのは grype の 6 件（gorm の `Raw`）と teleport の 1 件（pgx の `Exec`）で、該当する package は上流と一致した。
+
+テスト: golden `unqueryvet-builders`（167 件）・`-first-on-line`（既定の `uniq-by-line`＝報告順）・`-no-types`・`-some`・`-others`・`-off`、単体テスト `unqueryvet_reports_sql_builders`・`sql_builders_need_a_linter_that_loads_types`。
+
+残り: N+1・SQL インジェクション・トランザクション漏れの検査（golangci-lint の既定で無効）は未移植。

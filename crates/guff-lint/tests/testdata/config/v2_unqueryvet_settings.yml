@@ -7,5 +7,7 @@ linters:
     unqueryvet:
       check-aliased-wildcard: false
       check-subqueries: true
+      sql-builders:
+        gorm: false
       allowed-patterns:
         - "(?i)SELECT \\* FROM temp_.*"
