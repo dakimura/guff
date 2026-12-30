@@ -1,0 +1,5 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+typeparams/typeparams.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.53/copylock/typeparams/typeparams.go
+unfortunate/local_go123.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.53/copylock/unfortunate/local_go123.go
+unfortunate/local_go124.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.53/copylock/unfortunate/local_go124.go

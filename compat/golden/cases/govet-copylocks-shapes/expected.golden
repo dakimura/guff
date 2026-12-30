@@ -1,0 +1,196 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh govet-copylocks-shapes
+# Produced by running golangci-lint on compat/golden/cases/govet-copylocks-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+shapes/commaok.go:11:11:govet::copylocks: assignment copies lock value to v: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:12:10:govet::copylocks: assignment copies lock value to v: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:13:10:govet::copylocks: assignment copies lock value to v: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:14:16:govet::copylocks: variable declaration copies lock value to v2: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:15:16:govet::copylocks: variable declaration copies lock value to v3: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:17:12:govet::copylocks: assignment copies lock value to _: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:18:9:govet::copylocks: assignment copies lock value to _: (sync.Mutex, bool) contains sync.Mutex
+shapes/commaok.go:19:13:govet::copylocks: assignment copies lock value to a[0]: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:20:13:govet::copylocks: assignment copies lock value to v6: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:21:13:govet::copylocks: assignment copies lock value to v7: ([2]example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:23:14:govet::copylocks: assignment copies lock value to b.s: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:24:14:govet::copylocks: assignment copies lock value to _: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:27:18:govet::copylocks: assignment copies lock value to _: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:30:18:govet::copylocks: assignment copies lock value to v8: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:32:13:govet::copylocks: assignment copies lock value to v9: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:34:13:govet::copylocks: assignment copies lock value to b.s: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:44:7:govet::copylocks: assignment copies lock value to a: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:45:7:govet::copylocks: assignment copies lock value to b: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:46:7:govet::copylocks: assignment copies lock value to c: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:47:12:govet::copylocks: variable declaration copies lock value to d: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:48:11:govet::copylocks: assignment copies lock value to m["j"]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:49:23:govet::copylocks: call of sink copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:49:31:govet::copylocks: call of sink copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:49:37:govet::copylocks: call of sink copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:53:74:govet::copylocks: ranges passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:54:9:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:57:9:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:62:9:govet::copylocks: range var h.s copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:64:9:govet::copylocks: range var xs[i+1] copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:66:9:govet::copylocks: range var m["k"] copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:68:9:govet::copylocks: range var (h.s) copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:71:9:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:73:9:govet::copylocks: range var (v) copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:75:6:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:77:6:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:80:6:govet::copylocks: range var h.s copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:82:9:govet::copylocks: range var *(&v) copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:86:6:govet::copylocks: range var k copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/commaok.go:86:9:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:5:18:govet::copylocks: commented passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:25:4:govet::copylocks: call of func(v ...any) {\n\n	// doc of x\n	var x int	// trailing\n	// doc of the group\n	const (\n		// doc of c\n		c	= 1	// after c\n		d	= 2\n	)\n	type local struct {\n		// doc of f\n		f	int	// after f\n		g	int\n	}\n	_ = x + c\n\n	sink(v)\n} copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:28:7:govet::copylocks: call of func(v ...any) {\n	sink(v)\n} copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:32:4:govet::copylocks: call of struct {\n	n	int		// the count\n	mu	mutexAlias	// the lock\n} copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:37:9:govet::copylocks: call of func(o interface {\n	// doc of M\n	M()	// after M\n}, v ...any) {\n} copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:43:7:govet::copylocks: call of []func(...any){\n	func(v ...any) {\n		var y int	// y\n		_ = y\n	},\n}[0] copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:44:48:govet::copylocks: call of (func(v ...any) { var z int; _ = z }) copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:44:96:govet::copylocks: call of func(v ...any) { var w int; _ = w } copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:48:9:govet::copylocks: assignment copies lock value to a[func() int {\n	var i int	// index\n	return i\n}()]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:49:10:govet::copylocks: literal copies lock value from a[func() int { return 0 }()]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/comments.go:50:9:govet::copylocks: range var a[func() int {\n	var j int	// key\n	return j\n}()] copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:33:59:govet::copylocks: leftSides passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:33:66:govet::copylocks: leftSides passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:34:9:govet::copylocks: assignment copies lock value to a[0]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:35:16:govet::copylocks: assignment copies lock value to a[len(a)-1]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:36:11:govet::copylocks: assignment copies lock value to m["k"]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:37:8:govet::copylocks: assignment copies lock value to h.s: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:38:11:govet::copylocks: assignment copies lock value to (*h).s: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:39:8:govet::copylocks: assignment copies lock value to **p: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:40:11:govet::copylocks: assignment copies lock value to (a[1]): example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:41:15:govet::copylocks: assignment copies lock value to arr[1+2*0]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:42:6:govet::copylocks: assignment copies lock value to _: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:43:15:govet::copylocks: assignment copies lock value to a[2]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:44:10:govet::copylocks: assignment copies lock value to *h.ps: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:47:16:govet::copylocks: callees passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:48:22:govet::copylocks: call of l.With(1, "x").Info copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:49:6:govet::copylocks: call of h.f copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:50:11:govet::copylocks: call of h.m["k"] copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:51:8:govet::copylocks: call of fs[0] copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:52:9:govet::copylocks: call of (sink) copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:53:11:govet::copylocks: call of (l.Info) copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:54:9:govet::copylocks: call of gen[S] copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:55:15:govet::copylocks: call of gen2[int, S] copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:56:6:govet::copylocks: call of gen copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:57:11:govet::copylocks: call of conv copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:58:13:govet::copylocks: call of (conv) copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:60:20:govet::copylocks: call of append copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:61:10:govet::copylocks: call of any copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:62:20:govet::copylocks: call of func(v ...any) {} copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:69:4:govet::copylocks: call of func(v ...any) {\n	// a comment inside the literal\n	var x int	// trailing\n	_ = x\n\n	sink(v)\n} copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:70:10:govet::copylocks: call of sink copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:71:15:govet::copylocks: call of h.f copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:72:8:govet::copylocks: call of panic copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:10:govet::copylocks: literal copies lock value from a[0]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:16:govet::copylocks: literal copies lock value from m["k"]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:24:govet::copylocks: literal copies lock value from h.s: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:29:govet::copylocks: literal copies lock value from *p: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:33:govet::copylocks: literal copies lock value from (*p): example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:39:govet::copylocks: literal copies lock value from <-ch: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:45:govet::copylocks: literal copies lock value from x.(S): example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:76:52:govet::copylocks: literal copies lock value from *h.ps: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:77:24:govet::copylocks: literal copies lock value from a[0]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:77:35:govet::copylocks: literal copies lock value from *p: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:78:16:govet::copylocks: literal copies lock value from *p: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:79:18:govet::copylocks: literal copies lock value from a[1+1]: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:83:17:govet::copylocks: builtins passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:83:24:govet::copylocks: builtins passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:85:12:govet::copylocks: call of (len) copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:88:22:govet::copylocks: call of (unsafe.Sizeof) copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:91:10:govet::copylocks: call of new copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:95:9:govet::copylocks: return copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:95:17:govet::copylocks: return copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:95:23:govet::copylocks: return copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:95:30:govet::copylocks: return copies lock value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:95:34:govet::copylocks: return copies lock value: sync.Mutex
+shapes/format.go:107:7:govet::copylocks: assignment copies lock value to b: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:109:13:govet::copylocks: variable declaration copies lock value to c: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:109:17:govet::copylocks: variable declaration copies lock value to d: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:111:7:govet::copylocks: variable declaration copies lock value to e: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/format.go:112:7:govet::copylocks: variable declaration copies lock value to _: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:47:7:govet::copylocks: Lock passes lock by value: example.com/copylocksshapes/shapes.mixedLock
+shapes/lockers.go:103:10:govet::copylocks: p09 passes lock by value: example.com/copylocksshapes/shapes.mixedLock
+shapes/lockers.go:104:10:govet::copylocks: p10 passes lock by value: example.com/copylocksshapes/shapes.plainLock
+shapes/lockers.go:105:10:govet::copylocks: p11 passes lock by value: example.com/copylocksshapes/shapes.embedsValue
+shapes/lockers.go:108:10:govet::copylocks: p14 passes lock by value: example.com/copylocksshapes/shapes.embedsRW
+shapes/lockers.go:109:10:govet::copylocks: p15 passes lock by value: example.com/copylocksshapes/shapes.embedsTwo contains sync.Mutex
+shapes/lockers.go:110:10:govet::copylocks: p16 passes lock by value: example.com/copylocksshapes/shapes.shadowed contains sync.Mutex
+shapes/lockers.go:111:10:govet::copylocks: p17 passes lock by value: example.com/copylocksshapes/shapes.embedsLockerAndMutex contains sync.Mutex
+shapes/lockers.go:112:10:govet::copylocks: p18 passes lock by value: example.com/copylocksshapes/shapes.embedsSpin
+shapes/lockers.go:113:10:govet::copylocks: p19 passes lock by value: example.com/copylocksshapes/shapes.genericLock[int]
+shapes/lockers.go:115:10:govet::copylocks: p21 passes lock by value: example.com/copylocksshapes/shapes.genericHolder[sync.Mutex] contains sync.Mutex
+shapes/lockers.go:117:10:govet::copylocks: p23 passes lock by value: example.com/copylocksshapes/shapes.once contains sync.noCopy
+shapes/lockers.go:118:10:govet::copylocks: p24 passes lock by value: example.com/copylocksshapes/shapes.mutex contains sync.noCopy
+shapes/lockers.go:119:10:govet::copylocks: p25 passes lock by value: example.com/copylocksshapes/shapes.mutexAlias
+shapes/lockers.go:120:10:govet::copylocks: p26 passes lock by value: example.com/copylocksshapes/shapes.aliasHolder contains example.com/copylocksshapes/shapes.mutexAlias
+shapes/lockers.go:121:10:govet::copylocks: p27 passes lock by value: example.com/copylocksshapes/shapes.sAlias contains sync.Mutex
+shapes/lockers.go:122:10:govet::copylocks: p28 passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:123:10:govet::copylocks: p29 passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:124:10:govet::copylocks: p30 passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:125:10:govet::copylocks: p31 passes lock by value: example.com/copylocksshapes/shapes.arrField contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:126:10:govet::copylocks: p32 passes lock by value: example.com/copylocksshapes/shapes.arrAnon contains struct{mu sync.Mutex} contains sync.Mutex
+shapes/lockers.go:127:10:govet::copylocks: p33 passes lock by value: example.com/copylocksshapes/shapes.zeroArr contains sync.Mutex
+shapes/lockers.go:129:10:govet::copylocks: p35 passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:130:10:govet::copylocks: p36 passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:131:10:govet::copylocks: p37 passes lock by value: sync.Mutex
+shapes/lockers.go:134:15:govet::copylocks: p40 passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:134:27:govet::copylocks: p40 passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:135:10:govet::copylocks: p41 passes lock by value: struct{a int; b sync.Pool} contains sync.Pool contains sync.noCopy
+shapes/lockers.go:136:10:govet::copylocks: p42 passes lock by value: sync/atomic.Int64 contains sync/atomic.noCopy
+shapes/lockers.go:137:10:govet::copylocks: p43 passes lock by value: sync.WaitGroup contains sync.noCopy
+shapes/lockers.go:137:26:govet::copylocks: p43 passes lock by value: sync.Map contains sync.noCopy
+shapes/lockers.go:137:36:govet::copylocks: p43 passes lock by value: sync.Cond contains sync.noCopy
+shapes/lockers.go:137:47:govet::copylocks: p43 passes lock by value: sync.Once contains sync.noCopy
+shapes/lockers.go:139:10:govet::copylocks: p45 passes lock by value: struct{example.com/copylocksshapes/shapes.genericLock[int]}
+shapes/lockers.go:140:10:govet::copylocks: p46 passes lock by value: sync/atomic.Pointer[int] contains sync/atomic.noCopy
+shapes/lockers.go:141:9:govet::copylocks: recv passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:142:9:govet::copylocks: recv passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:145:16:govet::copylocks: func passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:145:21:govet::copylocks: func passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:147:16:govet::copylocks: arrays passes lock by value: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:147:33:govet::copylocks: arrays passes lock by value: example.com/copylocksshapes/shapes.arrField contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:148:8:govet::copylocks: assignment copies lock value to ys: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:149:8:govet::copylocks: assignment copies lock value to zs: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:150:7:govet::copylocks: assignment copies lock value to w: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:151:7:govet::copylocks: assignment copies lock value to q: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/lockers.go:153:9:govet::copylocks: range var v copies lock: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:33:24:govet::copylocks: t01 passes lock by value: T contains sync.Mutex
+shapes/typeparams.go:34:38:govet::copylocks: t02 passes lock by value: T contains ~struct{mu sync.Mutex} contains sync.Mutex
+shapes/typeparams.go:35:21:govet::copylocks: t03 passes lock by value: T contains sync.Mutex
+shapes/typeparams.go:36:20:govet::copylocks: t04 passes lock by value: T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:37:22:govet::copylocks: t05 passes lock by value: T contains ~struct{mu sync.Mutex} contains sync.Mutex
+shapes/typeparams.go:38:23:govet::copylocks: t06 passes lock by value: T contains sync.Mutex
+shapes/typeparams.go:39:22:govet::copylocks: t07 passes lock by value: T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:40:24:govet::copylocks: t08 passes lock by value: T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:42:27:govet::copylocks: t10 passes lock by value: T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:48:18:govet::copylocks: t16 passes lock by value: T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:49:36:govet::copylocks: t17 passes lock by value: T contains ~example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:50:15:govet::copylocks: t18 passes lock by value: struct{v T} contains T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:51:15:govet::copylocks: t19 passes lock by value: example.com/copylocksshapes/shapes.genericHolder[T] contains T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:57:31:govet::copylocks: t25 passes lock by value: A contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:58:45:govet::copylocks: t26 passes lock by value: V contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:59:28:govet::copylocks: t27 passes lock by value: T contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:60:58:govet::copylocks: t28 passes lock by value: T contains ~struct{n int; mu sync.Mutex} contains sync.Mutex
+shapes/typeparams.go:61:52:govet::copylocks: t29 passes lock by value: T contains struct{s example.com/copylocksshapes/shapes.S} contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:64:7:govet::copylocks: assignment copies lock value to x: M contains sync.Mutex
+shapes/typeparams.go:65:7:govet::copylocks: assignment copies lock value to *p: M contains sync.Mutex
+shapes/typeparams.go:66:11:govet::copylocks: assignment copies lock value to v: (N, bool) contains N contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:67:7:govet::copylocks: assignment copies lock value to w: N contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:68:9:govet::copylocks: range var e copies lock: M contains sync.Mutex
+shapes/typeparams.go:71:11:govet::copylocks: assignment copies lock value to i: M contains sync.Mutex
+shapes/typeparams.go:75:7:govet::copylocks: call of sink copies lock value: M contains sync.Mutex
+shapes/typeparams.go:75:10:govet::copylocks: call of sink copies lock value: N contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:75:17:govet::copylocks: call of sink copies lock value: N contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:76:9:govet::copylocks: return copies lock value: M contains sync.Mutex
+shapes/typeparams.go:76:13:govet::copylocks: return copies lock value: N contains example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:81:14:govet::copylocks: assignment copies lock value to s: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:84:6:govet::copylocks: for loop iteration copies lock value to s: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:87:6:govet::copylocks: for loop iteration copies lock value to a: example.com/copylocksshapes/shapes.S contains sync.Mutex
+shapes/typeparams.go:90:15:govet::copylocks: assignment copies lock value to v: (example.com/copylocksshapes/shapes.S, bool) contains example.com/copylocksshapes/shapes.S contains sync.Mutex

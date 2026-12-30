@@ -1,0 +1,7 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+shapes/commaok.go  crates/guff-govet/tests/testdata/copylocks_shapes/commaok.go
+shapes/comments.go  crates/guff-govet/tests/testdata/copylocks_shapes/comments.go
+shapes/format.go  crates/guff-govet/tests/testdata/copylocks_shapes/format.go
+shapes/lockers.go  crates/guff-govet/tests/testdata/copylocks_shapes/lockers.go
+shapes/typeparams.go  crates/guff-govet/tests/testdata/copylocks_shapes/typeparams.go
