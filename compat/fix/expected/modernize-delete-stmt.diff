@@ -1,0 +1,173 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-delete-stmt
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-delete-stmt/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/m/a.go
++++ b/m/a.go
+@@ -10,28 +10,28 @@
+ 
+ func forvar(xs []int, c bool) {
+ 	for _, x := range xs {
+-		x := x
+ 		use(x)
+ 	}
+-	for _, x := range xs { x := x; use(x) }
+-	for _, x := range xs { /* a */ x := x /* b */
++	for _, x := range xs {
++		use(x)
++	}
++	for _, x := range xs {
+ 		use(x)
+ 	}
+ 	for i, x := range xs {
+-		i := i; x := x // c
++
+ 		use(i, x)
+ 	}
+ 	for i, x := range xs {
+-		i, x := i, x
+ 		use(i, x)
+ 	}
+ 	for _, x := range xs {
+-		if x := x; c {
++		if c {
+ 			use(x)
+ 		}
+ 	}
+ 	for _, x := range xs {
+-		if /* a */ x := x /* b */; x > 1 {
++		if x > 1 {
+ 			use(x)
+ 		}
+ 	}
+@@ -47,59 +47,55 @@
+ 		}
+ 	}
+ 	for _, x := range xs {
+-		if x := x; c {
++		if c {
+ 			use(x)
+-		} else { use() }
++		} else {
++			use()
++		}
+ 	}
+ }
+ 
+ func wg(f func()) {
+ 	var wg sync.WaitGroup
+-	wg.Add(1)
+-	go func() {
+-		defer wg.Done()
++	wg.Go(func() {
+ 		f()
+-	}()
+-	wg.Add(1) // one
+-	go func() { defer wg.Done(); f() }()
+-	f(); wg.Add(1)
+-	go func() { /* a */ defer wg.Done() /* b */
++	})
++	wg.Go(func() { ; f() })
++	f()
++	wg.Go(func() {
+ 		f()
+-	}()
+-	wg.Add(1); go func() {
++	})
++	wg.Go(func() {
+ 		f()
+-		wg.Done() }()
+-	/* l */ wg.Add(1) /* t */
+-	go func() {
+-		f(); wg.Done() // done
+-	}()
+-	switch { case true: wg.Add(1)
+-		go func() {
++	})
++	wg.Go(func() {
++		f()
++	})
++	switch {
++	case true:
++		wg.Go(func() {
+ 			f()
+-			wg.Done()
+-		}()
++		})
+ 	}
+ 	wg.Wait()
+ }
+ 
+ func as(err error) {
+-	var e *fs.PathError
+-	if errors.As(err, &e) {
++	if e, ok := errors.AsType[*fs.PathError](err); ok {
+ 		use(e)
+ 	}
+-	use(); var e2 *fs.PathError
+-	if errors.As(err, &e2) {
++	use()
++	if e2, ok := errors.AsType[*fs.PathError](err); ok {
+ 		use(e2)
+ 	}
+-	var e3 *fs.PathError // why
+-	if errors.As(err, &e3) {
++	if _, ok := errors.AsType[*fs.PathError](err); ok {
+ 		use()
+ 	}
+-	/* a */ var e4 *fs.PathError; if errors.As(err, &e4) {
++	if e4, ok := errors.AsType[*fs.PathError](err); ok {
+ 		use(e4)
+ 	}
+-	{ var e5 *fs.PathError
+-		if errors.As(err, &e5) {
++	{
++		if e5, ok := errors.AsType[*fs.PathError](err); ok {
+ 			use(e5)
+ 		}
+ 	}
+--- a/m/a_test.go
++++ b/m/a_test.go
+@@ -6,29 +6,27 @@
+ )
+ 
+ func TestA(t *testing.T) {
+-	ctx, cancel := context.WithCancel(context.Background())
+-	defer cancel()
++	ctx := t.Context()
+ 	use(ctx)
+ }
+ 
+ func TestB(t *testing.T) {
+-	ctx, cancel := context.WithCancel(context.Background()); defer cancel() // x
++	ctx := t.Context()
+ 	use(ctx)
+ }
+ 
+-func TestC(t *testing.T) { ctx, cancel := context.WithCancel(context.Background())
+-	/* a */ defer cancel(); use(ctx)
++func TestC(t *testing.T) {
++	ctx := t.Context()
++	use(ctx)
+ }
+ 
+ func Test_foo(t *testing.T) {
+-	ctx, cancel := context.WithCancel(context.Background())
+-	defer cancel()
++	ctx := t.Context()
+ 	use(ctx)
+ }
+ 
+ func Test1(t *testing.T) {
+-	ctx, cancel := context.WithCancel(context.Background())
+-	defer cancel()
++	ctx := t.Context()
+ 	use(ctx)
+ }
+ 

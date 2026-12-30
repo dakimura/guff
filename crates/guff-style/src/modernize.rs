@@ -396,8 +396,14 @@ fn check_forvar(
         return;
     }
     for stmt in &range_stmt.body.list {
-        let Stmt::AssignStmt(assign) = stmt else {
-            break;
+        let assign = match stmt {
+            Stmt::AssignStmt(assign) => assign,
+            // `if x := x; cond { … }`, when it is the loop's only statement.
+            Stmt::IfStmt(s) if range_stmt.body.list.len() == 1 => match s.init.as_deref() {
+                Some(Stmt::AssignStmt(assign)) => assign,
+                _ => break,
+            },
+            _ => break,
         };
         if !is_loop_var_redecl(assign, &loop_vars) {
             break;
@@ -421,12 +427,7 @@ fn check_forvar(
                 message: "Remove unneeded redeclaration".into(),
                 // `refactor.DeleteStmt`: a redeclaration on a line of its own
                 // takes the line with it.
-                text_edits: refactor::delete_with_line(
-                    file,
-                    refactor::file_source(pass, file),
-                    pos,
-                    end,
-                ),
+                text_edits: refactor::delete_stmt(pass, file, pos, end),
             }],
             related: Vec::new(),
             url: String::new(),
@@ -4061,17 +4062,16 @@ fn check_waitgroupgo(
                     // `refactor.DeleteStmt`, which takes the line as well —
                     // leaving the span alone strands a line of whitespace where
                     // `wg.Add(1)` used to be.
-                    let src = refactor::file_source(pass, file);
-                    let mut edits = refactor::delete_with_line(
+                    let mut edits = refactor::delete_stmt(
+                        pass,
                         file,
-                        src,
                         add_stmt.x.pos().0 as u32,
                         add_stmt.x.end().0 as u32,
                     );
                     // `slices.Concat(DeleteStmt(add), DeleteStmt(done), …)`:
                     // the `wg.Done()` deletion comes before the `go` rewrite
                     // in the json, though it lies after it in the file.
-                    edits.extend(refactor::delete_with_line(file, src, done_pos, done_end));
+                    edits.extend(refactor::delete_stmt(pass, file, done_pos, done_end));
                     edits.push(TextEdit {
                         pos,
                         end: go_call.pos().0 as u32,
@@ -5210,7 +5210,8 @@ fn test_kind_prefix(name: &str) -> Option<&'static str> {
                 return Some(prefix);
             }
             let first = rest.chars().next()?;
-            if first.is_uppercase() {
+            // `testKind`: only a lower-case letter makes it another name.
+            if !first.is_lowercase() {
                 return Some(prefix);
             }
         }
@@ -5466,10 +5467,9 @@ fn check_testingcontext_list(
                         new_text: format!("{ctx_name} := {test_name}.Context()"),
                         empty_non_nil: false,
                     }];
-                    let src = refactor::file_source(pass, file);
-                    edits.extend(refactor::delete_with_line(
+                    edits.extend(refactor::delete_stmt(
+                        pass,
                         file,
-                        src,
                         defr.defer_.0 as u32,
                         defr.call.end().0 as u32,
                     ));
@@ -5554,11 +5554,11 @@ fn check_bloop(pass: &Pass<'_>, file: &File, pending: &mut Vec<Diagnostic>) {
             match n {
                 NodeRef::FuncLit(_) => false, // don't descend: b.Loop must be in Benchmark goroutine
                 NodeRef::ForStmt(for_stmt) => {
-                    check_bloop_for(pass, body, for_stmt, pending);
+                    check_bloop_for(pass, file, body, for_stmt, pending);
                     true
                 }
                 NodeRef::RangeStmt(range_stmt) => {
-                    check_bloop_range(pass, body, range_stmt, pending);
+                    check_bloop_range(pass, file, body, range_stmt, pending);
                     true
                 }
                 _ => true,
@@ -5603,8 +5603,8 @@ fn count_benchmark_n_refs(pass: &Pass<'_>, body: &BlockStmt) -> usize {
     n
 }
 
-fn is_testing_b_timer_call(pass: &Pass<'_>, call: &CallExpr) -> bool {
-    let Expr::SelectorExpr(sel) = &*call.fun else {
+fn is_testing_b_timer_call(pass: &Pass<'_>, call: &CallExpr, b: &Expr) -> bool {
+    let Expr::SelectorExpr(sel) = unparen_expr(&call.fun) else {
         return false;
     };
     if !matches!(
@@ -5613,10 +5613,17 @@ fn is_testing_b_timer_call(pass: &Pass<'_>, call: &CallExpr) -> bool {
     ) {
         return false;
     }
-    is_testing_b(pass, &sel.x)
+    is_testing_b(pass, &sel.x) && code::equal_syntax(&sel.x, b)
 }
 
-fn bloop_timer_edits(pass: &Pass<'_>, body: &BlockStmt, before: u32) -> Vec<TextEdit> {
+/// Deletes the timer calls on `b` before the loop, each with its line.
+fn bloop_timer_edits(
+    pass: &Pass<'_>,
+    file: &File,
+    body: &BlockStmt,
+    b: &Expr,
+    before: u32,
+) -> Vec<TextEdit> {
     let mut edits = Vec::new();
     walk::inspect(NodeRef::BlockStmt(body), |node| {
         let Some(node) = node else {
@@ -5627,13 +5634,9 @@ fn bloop_timer_edits(pass: &Pass<'_>, body: &BlockStmt, before: u32) -> Vec<Text
             NodeRef::ExprStmt(es) => {
                 if let Expr::CallExpr(call) = &es.x {
                     let pos = es.x.pos().0 as u32;
-                    if pos < before && is_testing_b_timer_call(pass, call) {
-                        edits.push(TextEdit {
-                            pos,
-                            end: es.x.end().0 as u32,
-                            new_text: String::new(),
-                            empty_non_nil: false,
-                        });
+                    if pos < before && is_testing_b_timer_call(pass, call, b) {
+                        let end = es.x.end().0 as u32;
+                        edits.extend(refactor::delete_stmt(pass, file, pos, end));
                     }
                 }
                 true
@@ -5666,6 +5669,7 @@ fn increment_loop_index(pass: &Pass<'_>, for_stmt: &ForStmt) -> Option<ObjectId>
 
 fn check_bloop_for(
     pass: &Pass<'_>,
+    file: &File,
     fn_body: &BlockStmt,
     for_stmt: &ForStmt,
     pending: &mut Vec<Diagnostic>,
@@ -5705,7 +5709,7 @@ fn check_bloop_for(
         }
     }
 
-    let mut edits = bloop_timer_edits(pass, fn_body, del_pos);
+    let mut edits = bloop_timer_edits(pass, file, fn_body, b_recv, del_pos);
     edits.push(TextEdit {
         pos: del_pos,
         end: del_end,
@@ -5731,6 +5735,7 @@ fn check_bloop_for(
 
 fn check_bloop_range(
     pass: &Pass<'_>,
+    file: &File,
     fn_body: &BlockStmt,
     range_stmt: &RangeStmt,
     pending: &mut Vec<Diagnostic>,
@@ -5752,7 +5757,7 @@ fn check_bloop_range(
 
     let del_pos = range_stmt.range_.0 as u32;
     let del_end = range_stmt.x.end().0 as u32;
-    let mut edits = bloop_timer_edits(pass, fn_body, del_pos);
+    let mut edits = bloop_timer_edits(pass, file, fn_body, b_recv, del_pos);
     edits.push(TextEdit {
         pos: del_pos,
         end: del_end,
@@ -8122,8 +8127,7 @@ fn check_errorsastype(
     );
 
     // `refactor.DeleteStmt`: the declaration goes with its line.
-    let mut text_edits =
-        refactor::delete_with_line(file, refactor::file_source(pass, file), decl_pos, decl_end);
+    let mut text_edits = refactor::delete_stmt(pass, file, decl_pos, decl_end);
     text_edits.extend([
         TextEdit {
             pos: call.pos().0 as u32,

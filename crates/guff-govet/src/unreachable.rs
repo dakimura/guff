@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use guff::ast::{BlockStmt, CallExpr, Expr, FuncDecl, FuncLit, Ident, Stmt};
+use guff::ast::{BlockStmt, CallExpr, Expr, FuncDecl, FuncLit, Stmt};
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
@@ -14,13 +14,14 @@ use guff_analysis::{
     refactor, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix,
 };
 
-use crate::expreq::unparen;
+use crate::govet_util::declared_in_own_file;
 
 fn stmt_key(stmt: &Stmt) -> usize {
     stmt as *const Stmt as usize
 }
 
-struct DeadState {
+struct DeadState<'a, 'p> {
+    pass: &'a Pass<'p>,
     has_break: HashMap<usize, bool>,
     has_goto: HashMap<String, bool>,
     labels: HashMap<String, usize>,
@@ -31,9 +32,10 @@ struct DeadState {
     pending: Vec<(u32, u32)>,
 }
 
-impl DeadState {
-    fn new() -> Self {
+impl<'a, 'p> DeadState<'a, 'p> {
+    fn new(pass: &'a Pass<'p>) -> Self {
         Self {
+            pass,
             has_break: HashMap::new(),
             has_goto: HashMap::new(),
             labels: HashMap::new(),
@@ -200,7 +202,7 @@ impl DeadState {
             },
 
             Stmt::ExprStmt(s) => {
-                if is_panic_call(&s.x) {
+                if is_panic_call(self.pass, &s.x) {
                     self.reachable = false;
                 }
             }
@@ -294,21 +296,26 @@ impl DeadState {
     }
 }
 
-fn is_panic_call(expr: &Expr) -> bool {
+/// `call.Fun.(*ast.Ident)` named `panic` whose `Obj` is nil.
+///
+/// The parser resolves an identifier to the declarations of its own file, so a
+/// `panic` the file declares is not the builtin, and one that another file of
+/// the package declares still counts as it.
+fn is_panic_call(pass: &Pass<'_>, expr: &Expr) -> bool {
     let Expr::CallExpr(CallExpr { fun, .. }) = expr else {
         return false;
     };
-    matches!(unparen(fun), Expr::Ident(Ident { name, .. }) if name == "panic")
+    matches!(fun.as_ref(), Expr::Ident(id) if id.name == "panic" && !declared_in_own_file(pass, id))
 }
 
-fn check_body(body: &BlockStmt) -> Vec<(u32, u32)> {
+fn check_body(pass: &Pass<'_>, body: &BlockStmt) -> Vec<(u32, u32)> {
     // Traverse the original AST in place (no clones). Both passes walk the same
     // `body`, so `stmt_key` (a `*const Stmt` address) is stable and consistent
     // between them. The former `Stmt::BlockStmt(body.clone())` root plus per-arm
     // `s.body.clone()` calls handed each pass freshly-allocated statements at
     // reused addresses, which made `has_break`/`labels` lookups miss or collide
     // nondeterministically and produced intermittent false "unreachable code".
-    let mut state = DeadState::new();
+    let mut state = DeadState::new(pass);
     state.find_labels_block(body);
     state.reachable = true;
     state.find_dead_block(body);
@@ -325,9 +332,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     inspect.preorder_typed(node_mask!(FuncDecl, FuncLit), pass.files(), |n| {
         match n {
             NodeRef::FuncDecl(FuncDecl { body: Some(body), .. }) => {
-                pending.extend(check_body(body));
+                pending.extend(check_body(pass, body));
             }
-            NodeRef::FuncLit(FuncLit { body, .. }) => pending.extend(check_body(body)),
+            NodeRef::FuncLit(FuncLit { body, .. }) => pending.extend(check_body(pass, body)),
             _ => {}
         }
     });
@@ -338,14 +345,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     pending.dedup();
     for (pos, end) in pending {
         let text_edits = refactor::enclosing_file(pass, pos)
-            .map(|file| {
-                refactor::delete_with_line(file, refactor::file_source(pass, file), pos, end)
-            })
+            .map(|file| refactor::delete_stmt(pass, file, pos, end))
             .unwrap_or_default();
-        if text_edits.is_empty() {
-            pass.reportf(pos, "unreachable code");
-            continue;
-        }
         pass.report(Diagnostic {
             pos,
             end,

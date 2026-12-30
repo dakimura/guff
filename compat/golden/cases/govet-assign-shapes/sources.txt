@@ -1,0 +1,7 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+shapes/shapes.go  crates/guff-govet/tests/testdata/assign_shapes/shapes.go
+atomicx/shapes.go  crates/guff-govet/tests/testdata/atomic_shapes/shapes.go
+sig/a.go  crates/guff-govet/tests/testdata/sigchanyzer_shapes/a.go
+sig/b.go  crates/guff-govet/tests/testdata/sigchanyzer_shapes/b.go
+sigdot/dot.go  crates/guff-govet/tests/testdata/sigchanyzer_shapes/dot.go

@@ -1,103 +1,119 @@
 //! `sigchanyzer` — check misuse of unbuffered signal channels with signal.Notify.
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use guff::ast::{AssignStmt, CallExpr, Expr, Ident, ValueSpec};
+use guff::ast::{AssignStmt, BasicLit, CallExpr, Expr, Ident, ValueSpec};
 use guff::node_mask;
+use guff::position::FileSet;
+use guff::printer::PrintNode;
+use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
+use guff_types::ObjectId;
 
-use crate::expreq::unparen;
-use crate::govet_util::{format_expr, imports_package, is_builtin_named};
+use crate::govet_util::{
+    declared_in_own_file, imports_package, is_builtin_named, object_pkg_path,
+};
 
-fn is_signal_notify(pass: &Pass<'_>, call: &CallExpr) -> bool {
-    let Expr::SelectorExpr(sel) = unparen(&call.fun) else {
-        return false;
-    };
-    if sel.sel.name != "Notify" {
-        return false;
-    }
-    let Some(info) = pass.types_info() else {
-        return false;
-    };
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let Some(obj) = info.uses.get(&sel.sel.id).copied() else {
-        return false;
-    };
-    code_pkg_path(&artifacts.objects, &artifacts.packages, obj).as_deref() == Some("os/signal")
-}
-
-fn code_pkg_path(
-    objects: &guff_types::arena::ObjectArena,
-    packages: &guff_types::arena::PackageArena,
-    obj: guff_types::ObjectId,
-) -> Option<String> {
-    let pkg = obj.pkg(objects)?;
-    Some(packages.get(pkg).path().to_string())
-}
-
-/// Upstream `findDecl`: the right-hand side that declares `id`.
-///
-/// Upstream reaches it through `ast.Object` identity (`arg.Obj.Decl`); guff's
-/// equivalent is the type checker's object id, so the search matches on
-/// `Info.Defs` instead. The previous version compared the *use* ident's node id
-/// against the *declaration* ident's node id — two different nodes, so it never
-/// matched — and its function-body branch sat inside a `let ... else continue`
-/// for `GenDecl`, making it unreachable. Between them, the `Ident` arm of
-/// sigchanyzer never fired at all.
-fn find_decl_rhs<'a>(pass: &'a Pass<'_>, id: &Ident) -> Option<&'a Expr> {
-    let info = pass.types_info()?;
-    let target = info
-        .uses
-        .get(&id.id)
-        .copied()
-        .or_else(|| info.defs.get(&id.id).copied().flatten())?;
-
-    let defines = |name: &Ident| info.defs.get(&name.id).copied().flatten() == Some(target);
-
-    let mut found: Option<&Expr> = None;
-    for file in pass.files() {
-        walk::inspect(NodeRef::File(file), |n| {
-            if found.is_some() {
-                return false;
-            }
-            match n {
-                Some(NodeRef::AssignStmt(AssignStmt { lhs, rhs, .. })) => {
-                    if lhs.len() == rhs.len() {
-                        for (l, r) in lhs.iter().zip(rhs) {
-                            if let Expr::Ident(li) = unparen(l) {
-                                if defines(li) {
-                                    found = Some(r);
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
-                Some(NodeRef::ValueSpec(ValueSpec { names, values, .. })) => {
-                    if names.len() == values.len() {
-                        for (name, v) in names.iter().zip(values) {
-                            if defines(name) {
-                                found = Some(v);
-                                return false;
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-            true
-        });
-        if found.is_some() {
-            break;
+fn is_signal_notify<'a>(pass: &'a Pass<'_>, decls: &mut Decls<'a>, call: &CallExpr) -> bool {
+    match call.fun.as_ref() {
+        Expr::SelectorExpr(sel) => is_notify(pass, &sel.sel),
+        // `f := signal.Notify; f(c)`
+        Expr::Ident(id) => {
+            matches!(decls.find(pass, id), Some(Expr::SelectorExpr(sel)) if is_notify(pass, &sel.sel))
         }
+        _ => false,
     }
-    found
+}
+
+fn is_notify(pass: &Pass<'_>, id: &Ident) -> bool {
+    id.name == "Notify"
+        && pass
+            .types_info()
+            .and_then(|info| info.uses.get(&id.id).copied())
+            .and_then(|obj| object_pkg_path(pass, obj))
+            .as_deref()
+            == Some("os/signal")
+}
+
+/// Upstream `findDecl`: the right-hand side that declares a variable.
+///
+/// Upstream goes through `ast.Object` (`id.Obj.Decl`), which go/parser fills
+/// from the declarations of one file, so a variable that another file of the
+/// package declares has none. The type checker's object of a variable of the
+/// same file is declared by the same node.
+///
+/// The table is built once, on the first identifier looked up: every call of a
+/// plain function asks.
+#[derive(Default)]
+struct Decls<'a>(Option<HashMap<ObjectId, &'a Expr>>);
+
+impl<'a> Decls<'a> {
+    fn find(&mut self, pass: &'a Pass<'_>, id: &Ident) -> Option<&'a Expr> {
+        let target = pass.types_info()?.uses.get(&id.id).copied()?;
+        let decls = self.0.get_or_insert_with(|| Self::collect(pass));
+        let value = decls.get(&target).copied()?;
+        declared_in_own_file(pass, id).then_some(value)
+    }
+
+    fn collect(pass: &'a Pass<'_>) -> HashMap<ObjectId, &'a Expr> {
+        let mut decls = HashMap::new();
+        let Some(info) = pass.types_info() else {
+            return decls;
+        };
+        let mut declare = |name: &Ident, value: &'a Expr| {
+            if let Some(obj) = info.defs.get(&name.id).copied().flatten() {
+                decls.insert(obj, value);
+            }
+        };
+        for file in pass.files() {
+            walk::preorder(NodeRef::File(file), |n| {
+                match n {
+                    NodeRef::AssignStmt(AssignStmt { lhs, rhs, .. }) if lhs.len() == rhs.len() => {
+                        for (l, r) in lhs.iter().zip(rhs) {
+                            if let Expr::Ident(l) = l {
+                                declare(l, r);
+                            }
+                        }
+                    }
+                    NodeRef::ValueSpec(ValueSpec { names, values, .. })
+                        if names.len() == values.len() =>
+                    {
+                        for (name, value) in names.iter().zip(values) {
+                            declare(name, value);
+                        }
+                    }
+                    _ => {}
+                }
+                true
+            });
+        }
+        decls
+    }
+}
+
+/// Upstream `isBuiltinMake`, which does not look through parentheses.
+fn is_builtin_make(pass: &Pass<'_>, call: &CallExpr) -> bool {
+    matches!(call.fun.as_ref(), Expr::Ident(_)) && is_builtin_named(pass, &call.fun, "make")
+}
+
+/// The call with a buffer size of one added, as upstream prints it: a copy
+/// through `format.Node` and an empty file set, which keeps no line breaks.
+fn with_buffer(call: &CallExpr) -> Option<String> {
+    let mut call = call.clone();
+    call.args.push(Expr::BasicLit(BasicLit {
+        kind: Some(Token::INT),
+        value: "1".into(),
+        ..BasicLit::default()
+    }));
+    let mut buf: Vec<u8> = Vec::new();
+    let node = PrintNode::Expr(&Expr::CallExpr(call));
+    guff::format::node(&mut buf, &FileSet::new(), node).ok()?;
+    String::from_utf8(buf).ok()
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -108,32 +124,25 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "sigchanyzer requires inspect analyzer".to_string())?
         .clone();
+    let mut decls = Decls::default();
     // (report pos, report end, message, decl pos, decl end, replacement)
     let mut pending: Vec<(u32, u32, String, u32, u32, String)> = Vec::new();
     inspect.preorder_typed(node_mask!(CallExpr), pass.files(), |n| {
         let NodeRef::CallExpr(call) = n else {
             return;
         };
-        if !is_signal_notify(pass, call) {
+        if !is_signal_notify(pass, &mut decls, call) {
             return;
         }
         let chan_decl = match call.args.first() {
-            Some(Expr::Ident(id)) => find_decl_rhs(pass, id).and_then(|e| match unparen(e) {
-                Expr::CallExpr(c) => Some(c),
+            Some(Expr::Ident(id)) => match decls.find(pass, id) {
+                Some(Expr::CallExpr(c)) => Some(c),
                 _ => None,
-            }),
-            Some(Expr::CallExpr(c)) => {
-                // Only `signal.Notify(make(chan os.Signal), os.Interrupt)` is
-                // exempt: upstream deliberately does not report a channel
-                // created inline by `make`, and conservatively treats every
-                // other call as not safe (golang/go#45043). The condition was
-                // inverted here, so the one exempt form was the only one
-                // reported.
-                if is_builtin_named(pass, &c.fun, "make") {
-                    return;
-                }
-                Some(c)
-            }
+            },
+            // Only `signal.Notify(make(chan os.Signal), os.Interrupt)` is
+            // exempt: upstream takes every other call as not safe
+            // (golang/go#45043).
+            Some(Expr::CallExpr(c)) if !is_builtin_make(pass, c) => Some(c),
             _ => None,
         };
         let Some(chan_decl) = chan_decl else {
@@ -142,16 +151,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if chan_decl.args.len() != 1 {
             return;
         }
-        // Upstream copies the `make(chan T)` call, appends a `1`, and prints
-        // the copy — so the replacement is the *rendered* two-argument call,
-        // not the original text with something spliced in. Rendering the two
-        // parts here reaches the same bytes without cloning the AST, which
-        // upstream only does to avoid mutating it (golang/go#46129).
-        let buffered = format!(
-            "{}({}, 1)",
-            format_expr(pass, &chan_decl.fun),
-            format_expr(pass, &chan_decl.args[0])
-        );
+        let Some(buffered) = with_buffer(chan_decl) else {
+            return;
+        };
         pending.push((
             call.pos().0 as u32,
             call.end().0 as u32,
@@ -188,7 +190,7 @@ pub fn analyzer() -> &'static Analyzer {
         doc: "check for misuse of unbuffered os.Signal channels with signal.Notify",
         url: "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sigchanyzer",
         run: run as RunFn,
-        run_despite_errors: true,
+        run_despite_errors: false,
         requires: vec![inspect::analyzer()],
         fact_types: vec![],
     })

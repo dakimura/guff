@@ -1,5 +1,8 @@
 package os
 
-type Signal int
+type Signal interface {
+	String() string
+	Signal()
+}
 
-const Interrupt Signal = 2
+var Interrupt Signal

@@ -1,0 +1,254 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh govet-assign-shapes
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/govet-assign-shapes/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/shapes/shapes.go
++++ b/shapes/shapes.go
+@@ -19,36 +19,24 @@
+ 
+ func parens(a []int, i int, p *int, s point) {
+ 	a[(i)] = a[i]
+-	a[(i)] = a[(i)]
+-	a[((i))] = a[(i)]
+ 	*(p) = *p
+-	*(p) = *(p)
+ 	(a[i]) = a[i]
+-	(a[i]) = (a[i])
+-	((a[i])) = (a[i])
+ 	(s).i = s.i
+ 	i = (i)
+ }
+ 
+ func literals(i int) {
+ 	arr[point{1, 2}.i] = arr[point{2, 1}.i]
+-	arr[point{1, 2}.i] = arr[point{1, 2}.i]
+ 	arr[point{i: 1}.i] = arr[point{j: 1}.i]
+-	arr[[]int{0, 1}[0]] = arr[[]int{0, 1}[0]]
+ 	arr[[]int{0, 1}[0]] = arr[[]int{1, 0}[0]]
+ 	arr[0x1] = arr[1]
+-	arr[1] = arr[1]
+ }
+ 
+ func slices(s [][]int, i, j int, x any, n iface) {
+-	s[i:j][0] = s[i:j][0]
+ 	s[i:j][0] = s[i:][0]
+-	s[i:j:j][0] = s[i:j:j][0]
+ 	s[i:j:j][0] = s[i:j][0]
+-	x.(*point).i = x.(*point).i
+ 	x.(*point).i = x.(*point).j
+ 	x = x.(any)
+-	n = n
+ }
+ 
+ func maps(m map[string]int, n named, al alias, mm map[string]map[string]int, ms map[string]*point, k string) {
+@@ -59,40 +47,20 @@
+ 	(n[k]) = (n[k])
+ 	mm[k][k] = mm[k][k]
+ 	mm[k] = mm[k]
+-	ms[k].i = ms[k].i
+-	arr[n[k]] = arr[n[k]]
+ }
+ 
+ func typeParamMaps[M map[string]int, N ~map[string]int, S ~[]int](m M, n N, s S, k string) {
+-	m[k] = m[k]
+-	n[k] = n[k]
+-	s[0] = s[0]
+ }
+ 
+ func effects(a []int, s point, f func() int, ch chan int, x float64) {
+ 	a[f()] = a[f()]
+ 	a[s.get()] = a[s.get()]
+ 	a[<-ch] = a[<-ch]
+-	a[len(a)-1] = a[len(a)-1]
+-	a[(len)(a)-1] = a[(len)(a)-1]
+-	a[int(x)] = a[int(x)]
+ 	a[(int)(x)] = a[int(x)]
+-	a[max(1, 2)] = a[max(1, 2)]
+-	a[-1+2] = a[- 1+2]
+-	a[1+2] = a[1 + 2]
+-	a[^0&1] = a[^0&1]
+ 	a[func() int { return 0 }()] = a[func() int { return 0 }()]
+ 	a[len(append(a, 1))] = a[len(append(a, 1))]
+-	a[*new(int)] = a[*new(int)]
+-	a[len([]func(){func() { f() }})] = a[len([]func(){func() { f() }})]
+ 	a[len([]func(){func() { f() }})] = a[len([]func(){func() { f(); f() }})]
+-	a[len([]struct{ x int }{})] = a[len([]struct{ x int }{})]
+ 	a[len([]struct{ x int }{})] = a[len([]struct{ y int }{})]
+-	a[len(struct {
+-		x [2]int // one
+-	}{}.x)] = a[len(struct {
+-		x [2]int // one
+-	}{}.x)]
+ 	a[len(struct {
+ 		x [2]int // one
+ 	}{}.x)] = a[len(struct {
+@@ -106,27 +74,18 @@
+ }
+ 
+ func lines(a []int, s *point, i int) {
+-	a[
+-		i] = a[i]
+-	a[
+-		i] = a[
+-		i]
+ 	s.
+ 		i = s.i
+ 	s.i = s.
+ 		i
+ 	a[i+
+ 		1] = a[i+1]
+-	a[ /* here */ i] = a[i]
+-	matrix[i][ i ] = matrix[i][i]
+ }
+ 
+ func generic[T any](v T) T { return v }
+ 
+ func funcs(g func(int) int, h func(string) string) {
+ 	g = generic[int]
+-	g = g
+-	h = h
+ 	_, _ = g, h
+ 	_ = _x
+ }
+@@ -134,25 +93,20 @@
+ var _x int
+ 
+ func partial(x, y, z, b, c int) {
+-	x, y, z = x, b, z
+-	x, y, z = x, y, b
+-	x, y, z = b, y, z
+-	x, y, z = b, y, c
+-	x, y, z = x, y, z
+-	x, y = x, b
+-	x, y = b, y
++	y = b
++	z = b
++	x = b
++	x, z = b, c
++	y = b
++	x = b
+ 	x, y = y, x
+-	x /* 1 */, y /* 2 */, z /* 3 */ = x /* 4 */, b /* 5 */, z /* 6 */
+-	x,
+-		y,
+-		z = x,
+-		b,
+-		z
+-	(x), y = (x), b
+-	x, (y) = b, (y)
+-	x, y, z, b = x, y, c, b
+-	x, y, z, b = z, y, c, b
+-	x, pkgA = b, pkgA
+-	pkgB, x = pkgB, b
++	y /* 3 */ = b /* 6 */
++	y = b
++	y = b
++	x = b
++	z = c
++	x, z = z, c
++	x = b
++	x = b
+ 	_, _, _ = x, y, z
+ }
+--- a/sig/a.go
++++ b/sig/a.go
+@@ -7,11 +7,11 @@
+ 	sg "os/signal"
+ )
+ 
+-var sameFile = make(chan os.Signal)
++var sameFile = make(chan os.Signal, 1)
+ 
+ var sameFileParen = (make(chan os.Signal))
+ 
+-var one, two = make(chan os.Signal), make(chan os.Signal, 1)
++var one, two = make(chan os.Signal, 1), make(chan os.Signal, 1)
+ 
+ func pair() (chan os.Signal, chan os.Signal) { return nil, nil }
+ 
+@@ -37,17 +37,17 @@
+ 	signal.Notify(two)
+ 	signal.Notify(param)
+ 	signal.Notify(make(chan os.Signal))
+-	signal.Notify((make)(chan os.Signal))
++	signal.Notify((make)(chan os.Signal, 1))
+ 	signal.Notify((make(chan os.Signal)))
+-	signal.Notify(mk(1))
+-	signal.Notify(mk(0x0F))
+-	signal.Notify(mk(0XAB))
++	signal.Notify(mk(1, 1))
++	signal.Notify(mk(0x0F, 1))
++	signal.Notify(mk(0xAB, 1))
+ 	signal.Notify(mk0())
+-	signal.Notify(mks(ns...))
+-	signal.Notify(chan<- os.Signal(param))
+-	signal.Notify(sc(make(chan os.Signal)))
++	signal.Notify(mks(ns, 1 ...))
++	signal.Notify(chan<- os.Signal(param, 1))
++	signal.Notify(sc(make(chan os.Signal), 1))
+ 
+-	a := make(chan os.Signal)
++	a := make(chan os.Signal, 1)
+ 	signal.Notify(a, os.Interrupt)
+ 	signal.Notify((a), os.Interrupt)
+ 	(signal.Notify)(a, os.Interrupt)
+@@ -57,33 +57,30 @@
+ 	b := (make(chan os.Signal))
+ 	signal.Notify(b)
+ 
+-	var c = make(chan os.Signal)
++	var c = make(chan os.Signal, 1)
+ 	signal.Notify(c)
+ 	var d chan os.Signal
+ 	d = make(chan os.Signal)
+ 	signal.Notify(d)
+-	var e chan os.Signal = make(chan os.Signal)
++	var e chan os.Signal = make(chan os.Signal, 1)
+ 	signal.Notify(e)
+-	f, g := make(chan os.Signal), make(chan os.Signal, 1)
++	f, g := make(chan os.Signal, 1), make(chan os.Signal, 1)
+ 	signal.Notify(f)
+ 	signal.Notify(g)
+ 	h, i := pair()
+ 	signal.Notify(h)
+ 	signal.Notify(i)
+-	j := mk(3)
++	j := mk(3, 1)
+ 	signal.Notify(j)
+-	k := make( /* c */ chan os.Signal /* d */)
++	k := make(chan os.Signal, 1)
+ 	signal.Notify(k)
+-	l := make(
+-		chan os.Signal,
+-	)
++	l := make(chan os.Signal, 1)
+ 	signal.Notify(l)
+-	n := (make)(chan os.Signal)
++	n := (make)(chan os.Signal, 1)
+ 	signal.Notify(n)
+ 	o := mk(func() int {
+-		// comment
+ 		return 1
+-	}())
++	}(), 1)
+ 	signal.Notify(o)
+ 	t := T{make(chan os.Signal)}
+ 	signal.Notify(t.c)
+@@ -128,9 +125,9 @@
+ 		signal.Notify(s)
+ 	}
+ 	mkf := mk
+-	u := mkf(1)
++	u := mkf(1, 1)
+ 	signal.Notify(u)
+-	signal.Notify(mk(mk2[int](1)))
++	signal.Notify(mk(mk2[int](1), 1))
+ }
+ 
+ func mk2[P any](p P) P { return p }

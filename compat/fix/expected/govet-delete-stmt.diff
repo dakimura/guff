@@ -1,0 +1,297 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh govet-delete-stmt
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/govet-delete-stmt/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/del/assign.go
++++ b/del/assign.go
+@@ -3,119 +3,121 @@
+ func use(...any) {}
+ 
+ func deleteLines(x, y int, c bool, ch chan int, v any) {
+-	x = x
+-	x = x // trailing
+-	/* leading */ x = x
+-	/* leading */ x = x /* after */ // trailing
+ 	// above
+-	x = x
+-	x = x; y = 1
+-	y = 1; x = x
+-	y = 1; x = x; y = 2
+-	y = 1 /* a */; x = x /* b */; y = 2
+-	y = 1; /* a */ x = x /* b */
+-	x = x; // semi
+-	x = x; use(x)
+-	x = x; y = y
+-	{ x = x }
+-	{ /* a */ x = x /* b */ }
+-	{ x = x // c
++	y = 1
++	y = 1
++	y = 1
++	y = 2
++	y = 1 /* a */ /* b */
++	y = 2
++	y = 1 /* a */
++	use(x)
++
++	{
++	}
++	{
++	}
++	{
+ 	}
+ 	{ // d
+-		x = x }
++	}
+ 	{ // e
+-		/* f */ x = x /* g */ }
++	}
+ 	/* multi
+-	line */ x = x
+-	x = x /* multi
+ 	line */
+-	if x = x; c {
++	if c {
+ 		use(x)
+ 	}
+-	if /* a */ x = x /* b */; c {
++	if c {
+ 		use(x)
+ 	}
+-	for x = x; c; {
++	for c {
+ 		break
+ 	}
+-	for x = x; c; x = x {
++	for c {
+ 		break
+ 	}
+-	for ; ; x = x {
++	for {
+ 		break
+ 	}
+-	for ; ; /* a */ x = x /* b */ {
++	for {
+ 		break
+ 	}
+-	for x = x; ; {
++	for {
+ 		break
+ 	}
+-	for /* a */ x = x /* b */; /* c */ c /* d */; /* e */ x = x /* f */ {
++	for /* b */ /* c */ c /* d */ /* e */ {
+ 		break
+ 	}
+-	for x = x; c; y = 1 {
+-		x = x
++	for ; c; y = 1 {
+ 		break
+ 	}
+-	for ;c;
+-	x = x {
++	for c {
+ 		break
+ 	}
+-	switch x = x; {
++	switch {
+ 	case c:
+-		x = x
+-	case !c: x = x
+-	case y == 1: /* a */ x = x /* b */
+-	case y == 2: x = x; y = 1
+-	case y == 3: y = 1; x = x
+-	case y == 4: x = x }
+-	switch x = x; v.(type) {
+-	case int: x = x
++	case !c:
++	case y == 1:
++	case y == 2:
++		y = 1
++	case y == 3:
++		y = 1
++	case y == 4:
+ 	}
+-	switch x = x; y := v.(type) {
++	switch v.(type) {
++	case int:
++	}
++	switch y := v.(type) {
+ 	case int:
+ 		_ = y
+ 	}
+ 	select {
+-	case x = <-ch: x = x
+-	case ch <- 1: /* a */ x = x
++	case x = <-ch:
++	case ch <- 1: /* a */
+ 	case <-ch:
+-		x = x
+-	default: x = x
++	default:
+ 	}
+-	select { case <-ch: x = x }
+-	switch { case c: x = x }
+-	switch { default: use(); x = x }
++	select {
++	case <-ch:
++	}
++	switch {
++	case c:
++	}
++	switch {
++	default:
++		use()
++	}
+ L:
+ 	x = x
+-M: x = x
++M:
++	x = x
+ N:
+ 	for {
+-		x = x
+ 		if c {
+ 			break N
+ 		}
+-		if c { goto L } else { goto M }
++		if c {
++			goto L
++		} else {
++			goto M
++		}
+ 	}
+ 	if c {
+-		x = x
+-	} else { x = x }
+-	if c { x = x } else if x = x; !c { x = x }
+-	func() { x = x }()
+-	go func() { x = x; y = 1 }()
++	} else {
++	}
++	if c {
++	} else if !c {
++	}
++	func() {}()
++	go func() { ; y = 1 }()
+ 	defer func() {
+-		x = x }()
+-	x =
+-		x
+-	x =
+-		x; y = 1
+-	y = 1; x =
+-		x
+-	; x = x
+-	;; x = x ;;
+-	x = x ;
++	}()
++	y = 1
++	y = 1
++
+ }
+ 
+-func deleteOneLine(x int) { x = x }
++func deleteOneLine(x int) {}
+ 
+-func deleteOneLineComment(x int) { /* a */ x = x /* b */ } // c
++func deleteOneLineComment(x int) {} // c
+--- a/del/panics.go
++++ b/del/panics.go
+@@ -2,7 +2,6 @@
+ 
+ func p1() {
+ 	panic(1)
+-	g()
+ }
+ 
+ func p2() {
+@@ -41,7 +40,7 @@
+ }
+ 
+ func p7() {
+-	panic(1); g()
++	panic(1)
+ }
+ 
+-func p8() { panic(1); g() }
++func p8() { panic(1) }
+--- a/del/unreachable.go
++++ b/del/unreachable.go
+@@ -6,36 +6,32 @@
+ func f(x int, c bool, ch chan int, v any) int {
+ 	if c {
+ 		return 1
++	}
++	if c {
++		return 1
++	}
++	if c {
++		return 1
+ 		g()
+ 	}
+ 	if c {
+-		return 1; g()
++		return 1
+ 	}
+ 	if c {
+-		return 1; g(); g()
++		return 1 /* a */
+ 	}
+-	if c { return 1; g() }
+-	if c { return 1; /* a */ g() /* b */ }
+ 	if c {
+ 		return 1
+-		/* a */ g() /* b */ // c
+ 	}
+ 	if c {
+ 		return 1 // a
+-		g() // b
+-		g() // c
++		g()      // c
+ 	}
+ 	if c {
+ 		return 1
+-		{
+-			g()
+-		}
+ 	}
+ 	if c {
+ 		return 1
+-		if c {
+-			g()
+-		} // a
+ 	}
+ 	if c {
+ 		return 1
+@@ -46,20 +42,19 @@
+ 		}
+ 	}
+ 	switch {
+-	case c: return 1; g()
++	case c:
++		return 1
+ 	case !c:
+ 		return 1
+-		g() }
++	}
+ 	select {
+-	case <-ch: return 1; g()
++	case <-ch:
++		return 1
+ 	case x = <-ch:
+ 		return 1
+-		x = 1
+ 	}
+ 	for {
+ 		continue
+-		g()
+ 	}
+-	g()
+ 	return 2
+ }

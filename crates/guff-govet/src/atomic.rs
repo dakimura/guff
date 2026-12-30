@@ -9,7 +9,7 @@ use guff::walk::NodeRef;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
 
-use crate::expreq::{expr_equal, unparen};
+use crate::govet_util::{same_format, ExprFormatter};
 
 fn imports_package(pass: &Pass<'_>, import_path: &str) -> bool {
     if pass.pkg().imports.contains_key(import_path) {
@@ -52,17 +52,21 @@ fn is_atomic_add(pass: &Pass<'_>, fun: &Expr) -> bool {
     )
 }
 
-fn check_atomic_add_assignment(_pass: &Pass<'_>, left: &Expr, call: &CallExpr) -> bool {
+fn check_atomic_add_assignment(
+    pass: &Pass<'_>,
+    fmt: &mut ExprFormatter,
+    left: &Expr,
+    call: &CallExpr,
+) -> bool {
     if call.args.len() != 2 {
         return false;
     }
+    // Neither side is unparenthesized: `(&x)` is not an `&x` upstream.
     let arg = &call.args[0];
-    match unparen(arg) {
-        Expr::UnaryExpr(UnaryExpr { op: Token::AND, x, .. }) => expr_equal(left, x),
-        _ => match unparen(left) {
-            Expr::StarExpr(StarExpr { x, .. }) => expr_equal(x, arg),
-            _ => false,
-        },
+    match (arg, left) {
+        (Expr::UnaryExpr(UnaryExpr { op: Token::AND, x, .. }), _) => same_format(pass, fmt, left, x),
+        (_, Expr::StarExpr(StarExpr { x, .. })) => same_format(pass, fmt, x, arg),
+        _ => false,
     }
 }
 
@@ -76,6 +80,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "atomic requires inspect analyzer".to_string())?
         .clone();
 
+    let mut fmt = ExprFormatter::default();
     let mut pending: Vec<(u32, String)> = Vec::new();
     inspect.preorder_typed(node_mask!(AssignStmt), pass.files(), |n| {
         let NodeRef::AssignStmt(AssignStmt { tok, lhs, rhs, .. }) = n else {
@@ -94,7 +99,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             if !is_atomic_add(pass, &call.fun) {
                 continue;
             }
-            if check_atomic_add_assignment(pass, left, call) {
+            if check_atomic_add_assignment(pass, &mut fmt, left, call) {
                 pending.push((left.pos().0 as u32, "direct assignment to atomic value".into()));
             }
         }

@@ -42171,3 +42171,27 @@ native lister が `go work vendor` の木を扱えるようにする作業（PER
 テスト: golden `gowork-vendor`・`typecheck-c-source`・`typecheck-dep-c-source`、`vendored_workspace.rs`、`misplaced_sources.rs`。
 
 残り（どちらも native lister が見ていない形で、`go list` はエラーにする）: `.s`・`.h`・`.sx` にある構文の壊れた `//go:build`。`import "ex.com/a/vendor/ex.com/d"` のように `vendor/` を含む import パス（`must be imported as ex.com/d`）。
+
+### 2026-12-30（続き）— govet assign・atomic・sigchanyzer・unreachable と、文を消す fix（`refactor.DeleteStmt`）
+
+x/tools v0.53.0 と 1 行ずつ突き合わせた。4 つとも govet の既定で有効。
+
+**`DeleteStmt` を移植した**（`guff_analysis::refactor::delete_stmt`）。近似の `delete_with_line` は廃止。上流は親ノードを見て、同じ行に親の構文（`{`・`case x:`・`if`・`for`）があれば文とその間のコメントだけを、同じ行に隣の文があればその側のコメントを残して消す。ラベル付きの文・`else`・`select` の `case x = <-ch:` には edit を付けない。使うのは assign・unreachable と、modernize の forvar・waitgroupgo・errorsastype・testingcontext・bloop。
+
+**assign**
+- 誤報（fix が意味のある文を消していた）: 名前付きの map 型 `type M map[K]V` の `m[k] = m[k]`、`arr[S{1}.i] = arr[S{2}.i]`（複合リテラルは要素の数しか比べていなかった）、`a[(i)] = a[i]`。
+- 見落とし: `s[i:j][0]`・`x.(*T).f`・関数リテラルや struct 型を含む添字。
+- `x, y, z = x, b, z` の fix。同じ組だけを、間のコンマごと消す。
+
+**atomic**: assign と同じ比較に直した（go/printer の文字列）。`(&x)` の括弧は外さない。
+
+**sigchanyzer**
+- 別のファイルで宣言した channel は報告しない（go/parser の `Obj` はファイル内だけ）。`(signal.Notify)(c)` と `c := (make(chan os.Signal))` も同じ。
+- `f := signal.Notify; f(c)` を報告する。
+- fix は呼び出し全体を空の FileSet で印字する（`mks(ns, 1...)`・`mk(0xAB, 1)`）。
+
+**unreachable**: `(panic)(1)` と、同じファイルで宣言した `panic` は終端ではない。
+
+**modernize**: forvar の `for … { if x := x; cond { … } }`（ループ本体がその if だけのとき）と、testingcontext の `Test_foo`・`Test1`（上流の `testKind` が除くのは小文字だけ）を報告する。bloop も `DeleteStmt` に替えたが、golangci の Suite には入っていないので上流とは比べていない。
+
+測定: 乱数の Go プログラム 360 package の 337,746 件が、edit の範囲まで 2.16.0 と全件一致（main は 412,355 行の差）。corpus 127 repo では main と差が出ない。golden `govet-assign-shapes`・`govet-delete-stmt`・`modernize-delete-stmt` と、同名の fix の期待値。
