@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-stringsbuilder-uses-range
+# Produced by running golangci-lint on compat/golden/cases/modernize-stringsbuilder-uses-range/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+rangeuses/rangeuses.go:9:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+rangeuses/rangeuses.go:19:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+rangeuses/rangeuses.go:39:4:modernize::stringsbuilder: using string += string in a loop is inefficient

@@ -1,0 +1,2 @@
+# Format: <dest-name>  <repo-relative-source-path>
+rangeuses/rangeuses.go  crates/guff-style/tests/testdata/modernize/stringsbuilder_uses_range.go

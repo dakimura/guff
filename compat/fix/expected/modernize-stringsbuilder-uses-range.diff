@@ -1,0 +1,58 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-stringsbuilder-uses-range
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-stringsbuilder-uses-range/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/rangeuses/rangeuses.go
++++ b/rangeuses/rangeuses.go
+@@ -2,23 +2,25 @@
+ // a string.Builder where the statement needs an assignable string.
+ package rangeuses
+ 
++import "strings"
++
+ // want: the key of a range counts as a read.
+ func RangeKey(xs []string, m map[string]int) {
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+-	for s = range m {
++	for s.String() = range m {
+ 	}
+ }
+ 
+ // want: so does the value.
+ func RangeValue(xs []string) {
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+-	for _, s = range xs {
++	for _, s.String() = range xs {
+ 	}
+ }
+ 
+@@ -34,10 +36,10 @@
+ // want: the receive of a comm clause is a statement of the clause.
+ func CommDecl(xs []string, c chan string) {
+ 	select {
+-	case s := <-c:
++	case var s strings.Builder; s.WriteString(<-c):
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+-		_ = s
++		_ = s.String()
+ 	}
+ }

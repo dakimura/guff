@@ -1812,7 +1812,7 @@ struct FileScan<'a> {
     /// The `if`s that are another `if`'s `else` branch: minmax skips them
     /// (`curIfStmt.ParentEdgeKind() == edge.IfStmt_Else`).
     else_ifs: HashSet<*const IfStmt>,
-    /// The (unparenthesised) identifier on the LHS of every single-LHS `+=`,
+    /// The identifier on the LHS of every single-LHS `+=`,
     /// in preorder: stringsbuilder's candidate scan. Only filled when
     /// `want_add_assigns`.
     add_assign_lhs: Vec<&'a Ident>,
@@ -1832,7 +1832,9 @@ fn scan_file(file: &File, want_add_assigns: bool) -> FileScan<'_> {
             }
             NodeRef::AssignStmt(assign) if want_add_assigns => {
                 if assign.tok == Some(Token::AddAssign) && assign.lhs.len() == 1 {
-                    if let Expr::Ident(id) = unparen_expr(&assign.lhs[0]) {
+                    // `is[*ast.Ident](assign.Lhs[0])`: `(s) += x` is a use,
+                    // but it does not make `s` a candidate.
+                    if let Expr::Ident(id) = &assign.lhs[0] {
                         out.add_assign_lhs.push(id);
                     }
                 }
@@ -8155,46 +8157,8 @@ fn unparen_expr(expr: &Expr) -> &Expr {
     }
 }
 
-fn expr_is_obj(pass: &Pass<'_>, expr: &Expr, obj: ObjectId) -> bool {
-    match unparen_expr(expr) {
-        Expr::Ident(id) => ident_obj(pass, id) == Some(obj),
-        _ => false,
-    }
-}
-
 fn is_empty_string_expr(pass: &Pass<'_>, expr: &Expr) -> bool {
     code::expr_to_string(pass, expr).is_some_and(|s| s.is_empty())
-}
-
-fn stmt_list_contains_assign<'a>(list: &'a [Stmt], assign: &AssignStmt) -> bool {
-    let want = assign.tok_pos.0;
-    list.iter().any(|s| match s {
-        Stmt::AssignStmt(a) => a.tok_pos.0 == want,
-        _ => false,
-    })
-}
-
-fn short_decl_in_unrestricted_list(file: &File, assign: &AssignStmt) -> bool {
-    let mut ok = false;
-    walk::inspect(NodeRef::File(file), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        match n {
-            NodeRef::BlockStmt(b) if stmt_list_contains_assign(&b.list, assign) => {
-                ok = true;
-            }
-            NodeRef::CaseClause(c) if stmt_list_contains_assign(&c.body, assign) => {
-                ok = true;
-            }
-            NodeRef::CommClause(c) if stmt_list_contains_assign(&c.body, assign) => {
-                ok = true;
-            }
-            _ => {}
-        }
-        true
-    });
-    ok
 }
 
 enum StringsBuilderDecl<'a> {
@@ -8255,366 +8219,189 @@ fn stringsbuilder_init_uses_outer(
     used
 }
 
-fn find_stringsbuilder_decl<'a>(
-    pass: &Pass<'_>,
-    file: &'a File,
+/// One candidate variable of `check_stringsbuilder`, with what
+/// `collect_stringsbuilder_vars` found about it: `index.Def(v)` when the
+/// declaration has a form the fix can rewrite, and `index.Uses(v)`.
+struct StringsBuilderVar<'a> {
     obj: ObjectId,
-) -> Option<StringsBuilderDecl<'a>> {
-    let mut found = None;
-    walk::inspect(NodeRef::File(file), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        match n {
-            NodeRef::AssignStmt(assign)
-                if assign.tok == Some(Token::DEFINE)
-                    && assign.lhs.len() == 1
-                    && assign.rhs.len() == 1
-                    && expr_is_obj(pass, &assign.lhs[0], obj) =>
-            {
-                if short_decl_in_unrestricted_list(file, assign) {
-                    found = Some(StringsBuilderDecl::Short {
-                        assign,
-                        empty_init: is_empty_string_expr(pass, &assign.rhs[0]),
-                    });
-                }
-            }
-            NodeRef::DeclStmt(ds) => {
-                let Decl::GenDecl(gd) = &ds.decl else {
-                    return true;
-                };
-                if gd.tok != Some(Token::VAR) {
-                    return true;
-                }
-                // Spec containing obj must be the last child (paren form constraint).
-                let Some(Spec::ValueSpec(spec)) = gd.specs.last() else {
-                    return true;
-                };
-                if spec.names.len() != 1 || ident_obj(pass, &spec.names[0]) != Some(obj) {
-                    return true;
-                }
-                // Reject multi-name specs earlier in the decl; only last may be ours.
-                if gd.specs.len() > 1 {
-                    for earlier in &gd.specs[..gd.specs.len() - 1] {
-                        if let Spec::ValueSpec(vs) = earlier {
-                            if vs.names.iter().any(|n| ident_obj(pass, n) == Some(obj)) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                found = Some(StringsBuilderDecl::Var { decl: gd, spec });
-            }
-            _ => {}
-        }
-        true
-    });
-    found
+    pos: u32,
+    name: String,
+    decl: Option<StringsBuilderDecl<'a>>,
+    /// In preorder, the order of `index.Uses`.
+    uses: Vec<StringsBuilderUse<'a>>,
 }
 
-struct StringsBuilderUses {
-    num_loop_assigns: usize,
-    first_loop_assign_pos: u32,
-    first_loop_assign_end: u32,
-    seen_rvalue: bool,
-    reject: bool,
+/// A use of a candidate, classified by the edge above its enclosing
+/// parentheses.
+enum StringsBuilderUse<'a> {
+    /// `s += expr`; `in_loop` if a loop stands between it and the declaration.
+    AddAssign { assign: &'a AssignStmt, in_loop: bool },
+    /// Any other assignment that has `s` on its left, or `&s`.
+    Reject,
+    /// Everything else, a range statement's `for s = range` included. `end` is
+    /// past the parentheses: `(s)` becomes `(s).String()`.
+    Rvalue { end: u32 },
+}
+
+/// Fills in `vars`, which are in source order, from one walk of each
+/// top-level declaration that holds any of them. A local variable is not
+/// visible outside the declaration it is in.
+fn collect_stringsbuilder_vars<'a>(
+    pass: &Pass<'_>,
+    file: &'a File,
+    vars: &mut [StringsBuilderVar<'a>],
+) {
+    let Some(info) = pass.types_info() else {
+        return;
+    };
+    let mut stack = Vec::new();
+    let mut rest = vars;
+    for decl in &file.decls {
+        let node = walk::decl_ref(decl);
+        let end = decl.end().0 as u32;
+        let n = rest.iter().take_while(|v| v.pos < end).count();
+        let (here, later) = std::mem::take(&mut rest).split_at_mut(n);
+        rest = later;
+        if !here.is_empty() {
+            walk::preorder_stack(node, &mut stack, |n, anc| {
+                let NodeRef::Ident(id) = n else {
+                    return true;
+                };
+                // Comparing names first leaves few identifiers to look up.
+                if !here.iter().any(|v| id.name == v.name) {
+                    return true;
+                }
+                if let Some(obj) = info.uses.get(&id.id) {
+                    if let Some(v) = here.iter_mut().find(|v| v.obj == *obj) {
+                        v.uses.push(stringsbuilder_use(id, anc, v.pos));
+                    }
+                } else if let Some(Some(obj)) = info.defs.get(&id.id) {
+                    if let Some(v) = here.iter_mut().find(|v| v.obj == *obj) {
+                        v.decl = stringsbuilder_decl(pass, anc);
+                    }
+                }
+                true
+            });
+        }
+        if rest.is_empty() {
+            return;
+        }
+    }
+}
+
+/// The declaration forms the fix can rewrite. `anc` is the path down to the
+/// defining identifier.
+fn stringsbuilder_decl<'a>(
+    pass: &Pass<'_>,
+    anc: &[NodeRef<'a>],
+) -> Option<StringsBuilderDecl<'a>> {
+    let [.., grandparent, parent] = *anc else {
+        return None;
+    };
+    match (grandparent, parent) {
+        // `if s := f(); …` has no room for two statements. These three do;
+        // upstream asks for the node only, so the `s := <-c` of a comm clause
+        // passes too.
+        (
+            NodeRef::BlockStmt(_) | NodeRef::CaseClause(_) | NodeRef::CommClause(_),
+            NodeRef::AssignStmt(assign),
+        ) if assign.lhs.len() == 1 && assign.rhs.len() == 1 => Some(StringsBuilderDecl::Short {
+            assign,
+            empty_init: is_empty_string_expr(pass, &assign.rhs[0]),
+        }),
+        // The spec must be the last of its group.
+        (NodeRef::GenDecl(decl), NodeRef::ValueSpec(spec))
+            if spec.names.len() == 1
+                && matches!(decl.specs.last(), Some(Spec::ValueSpec(last)) if std::ptr::eq(last, spec)) =>
+        {
+            Some(StringsBuilderDecl::Var { decl, spec })
+        }
+        _ => None,
+    }
+}
+
+/// `anc` is the path down to `id`, a use of the variable declared at `var_pos`.
+fn stringsbuilder_use<'a>(id: &Ident, anc: &[NodeRef<'a>], var_pos: u32) -> StringsBuilderUse<'a> {
+    // `curUse.UnparenEnclosing()`
+    let mut pos = id.pos().0;
+    let mut end = id.end().0;
+    let mut up = anc;
+    while let [above @ .., NodeRef::ParenExpr(p)] = up {
+        pos = p.lparen.0;
+        end = p.rparen.0 + 1;
+        up = above;
+    }
+    match up.last() {
+        Some(NodeRef::AssignStmt(assign)) if pos < assign.tok_pos.0 => {
+            if assign.tok != Some(Token::AddAssign) {
+                return StringsBuilderUse::Reject;
+            }
+            let in_loop = up.iter().any(|n| match n {
+                NodeRef::ForStmt(f) => f.for_.0 as u32 >= var_pos,
+                NodeRef::RangeStmt(r) => r.for_.0 as u32 >= var_pos,
+                _ => false,
+            });
+            StringsBuilderUse::AddAssign { assign, in_loop }
+        }
+        Some(NodeRef::UnaryExpr(u)) if u.op == Token::AND => StringsBuilderUse::Reject,
+        _ => StringsBuilderUse::Rvalue { end: end as u32 },
+    }
+}
+
+/// What the uses of an accepted variable come to.
+struct StringsBuilderFix<'a> {
+    /// The first `+=` within a loop, which is what gets reported.
+    loop_assign: &'a AssignStmt,
     edits: Vec<TextEdit>,
+    /// Closing parentheses, after every other edit: one may share its position
+    /// with a `.String()`, which has to come first.
     post_edits: Vec<TextEdit>,
 }
 
-/// `.String()` goes after the use with its parentheses
-/// (`astutil.UnparenEnclosingCursor`): `(s)` becomes `(s).String()`.
-fn record_rvalue_use(expr: &Expr, uses: &mut StringsBuilderUses) {
-    uses.seen_rvalue = true;
-    let end = expr.end().0 as u32;
-    uses.edits.push(TextEdit {
-        pos: end,
+/// Every use but the last ones is `s += expr`, at least one of them in a loop
+/// that does not hold the declaration, and what follows only reads `s`.
+fn stringsbuilder_fix<'a>(uses: &[StringsBuilderUse<'a>]) -> Option<StringsBuilderFix<'a>> {
+    let edit = |pos: u32, end: u32, new_text: &str| TextEdit {
+        pos,
         end,
-        new_text: ".String()".into(),
+        new_text: new_text.into(),
         empty_non_nil: false,
-    });
-}
-
-fn walk_expr_for_var_uses(
-    pass: &Pass<'_>,
-    expr: &Expr,
-    obj: ObjectId,
-    var_pos: u32,
-    in_loop: bool,
-    uses: &mut StringsBuilderUses,
-) {
-    match expr {
-        Expr::ParenExpr(p) => {
-            if matches!(unparen_expr(expr), Expr::Ident(id) if ident_obj(pass, id) == Some(obj)) {
-                record_rvalue_use(expr, uses);
-            } else {
-                walk_expr_for_var_uses(pass, &p.x, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::UnaryExpr(u) if u.op == Token::AND => {
-            if expr_is_obj(pass, &u.x, obj) {
-                uses.reject = true;
-                return;
-            }
-            walk_expr_for_var_uses(pass, &u.x, obj, var_pos, in_loop, uses);
-        }
-        Expr::Ident(id) => {
-            if ident_obj(pass, id) == Some(obj) {
-                record_rvalue_use(expr, uses);
-            }
-        }
-        Expr::CallExpr(c) => {
-            walk_expr_for_var_uses(pass, &c.fun, obj, var_pos, in_loop, uses);
-            for a in &c.args {
-                walk_expr_for_var_uses(pass, a, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::SelectorExpr(s) => walk_expr_for_var_uses(pass, &s.x, obj, var_pos, in_loop, uses),
-        Expr::IndexExpr(i) => {
-            walk_expr_for_var_uses(pass, &i.x, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &i.index, obj, var_pos, in_loop, uses);
-        }
-        Expr::SliceExpr(s) => {
-            walk_expr_for_var_uses(pass, &s.x, obj, var_pos, in_loop, uses);
-            if let Some(e) = &s.low {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-            if let Some(e) = &s.high {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-            if let Some(e) = &s.max {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::BinaryExpr(b) => {
-            walk_expr_for_var_uses(pass, &b.x, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &b.y, obj, var_pos, in_loop, uses);
-        }
-        Expr::StarExpr(s) => walk_expr_for_var_uses(pass, &s.x, obj, var_pos, in_loop, uses),
-        Expr::UnaryExpr(u) => walk_expr_for_var_uses(pass, &u.x, obj, var_pos, in_loop, uses),
-        Expr::KeyValueExpr(kv) => {
-            walk_expr_for_var_uses(pass, &kv.key, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &kv.value, obj, var_pos, in_loop, uses);
-        }
-        Expr::CompositeLit(c) => {
-            if let Some(t) = &c.ty {
-                walk_expr_for_var_uses(pass, t, obj, var_pos, in_loop, uses);
-            }
-            for e in &c.elts {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::FuncLit(f) => {
-            for s in &f.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::TypeAssertExpr(t) => {
-            walk_expr_for_var_uses(pass, &t.x, obj, var_pos, in_loop, uses);
-            if let Some(ty) = &t.ty {
-                walk_expr_for_var_uses(pass, ty, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::IndexListExpr(i) => {
-            walk_expr_for_var_uses(pass, &i.x, obj, var_pos, in_loop, uses);
-            for idx in &i.indices {
-                walk_expr_for_var_uses(pass, idx, obj, var_pos, in_loop, uses);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn walk_stmt_for_var_uses(
-    pass: &Pass<'_>,
-    stmt: &Stmt,
-    obj: ObjectId,
-    var_pos: u32,
-    in_loop: bool,
-    uses: &mut StringsBuilderUses,
-) {
-    if uses.reject {
-        return;
-    }
-    match stmt {
-        Stmt::AssignStmt(assign) => {
-            let lhs_is_ours = assign.lhs.len() == 1 && expr_is_obj(pass, &assign.lhs[0], obj);
-            if lhs_is_ours {
-                if assign.tok == Some(Token::DEFINE) {
-                    // Declaration site of `obj` — not a later assignment.
-                    return;
+    };
+    let mut loop_assign = None;
+    let mut seen_rvalue = false;
+    let mut edits = Vec::new();
+    let mut post_edits = Vec::new();
+    for u in uses {
+        match *u {
+            StringsBuilderUse::Reject => return None,
+            StringsBuilderUse::AddAssign { assign, in_loop } => {
+                if seen_rvalue {
+                    return None;
                 }
-                if assign.tok == Some(Token::AddAssign) {
-                    if uses.seen_rvalue {
-                        uses.reject = true;
-                        return;
-                    }
-                    if in_loop {
-                        uses.num_loop_assigns += 1;
-                        if uses.first_loop_assign_pos == 0 {
-                            uses.first_loop_assign_pos = assign.lhs[0].pos().0 as u32;
-                            uses.first_loop_assign_end = assign
-                                .rhs
-                                .last()
-                                .map(|e| e.end().0 as u32)
-                                .unwrap_or(assign.tok_pos.0 as u32);
-                        }
-                    }
-                    // s +=          expr  →  s.WriteString(expr)
-                    uses.edits.push(TextEdit {
-                        pos: assign.lhs[0].end().0 as u32,
-                        end: assign.rhs[0].pos().0 as u32,
-                        new_text: ".WriteString(".into(),
-                        empty_non_nil: false,
-                    });
-                    let assign_end = assign
-                        .rhs
-                        .last()
-                        .map(|e| e.end().0 as u32)
-                        .unwrap_or(assign.tok_pos.0 as u32);
-                    uses.post_edits.push(TextEdit {
-                        pos: assign_end,
-                        end: assign_end,
-                        new_text: ")".into(),
-                        empty_non_nil: false,
-                    });
-                    if assign.rhs.len() == 1 {
-                        walk_expr_for_var_uses(pass, &assign.rhs[0], obj, var_pos, in_loop, uses);
-                    }
-                } else {
-                    // Direct assignment of s after decl — reject.
-                    uses.reject = true;
+                if in_loop && loop_assign.is_none() {
+                    loop_assign = Some(assign);
                 }
-                return;
+                let rhs = assign.rhs.first()?;
+                // s +=          expr  →  s.WriteString(expr)
+                edits.push(edit(
+                    assign.lhs[0].end().0 as u32,
+                    rhs.pos().0 as u32,
+                    ".WriteString(",
+                ));
+                let end = rhs.end().0 as u32;
+                post_edits.push(edit(end, end, ")"));
             }
-            for e in assign.lhs.iter().chain(assign.rhs.iter()) {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::DeclStmt(ds) => {
-            // Skip the defining ValueSpec for `obj`; still walk other inits.
-            if let Decl::GenDecl(gd) = &ds.decl {
-                for spec in &gd.specs {
-                    if let Spec::ValueSpec(vs) = spec {
-                        let defines_ours = vs.names.iter().any(|n| ident_obj(pass, n) == Some(obj));
-                        if defines_ours {
-                            continue;
-                        }
-                        for v in &vs.values {
-                            walk_expr_for_var_uses(pass, v, obj, var_pos, in_loop, uses);
-                        }
-                    }
-                }
+            StringsBuilderUse::Rvalue { end } => {
+                seen_rvalue = true;
+                edits.push(edit(end, end, ".String()"));
             }
         }
-        Stmt::ExprStmt(e) => walk_expr_for_var_uses(pass, &e.x, obj, var_pos, in_loop, uses),
-        Stmt::ReturnStmt(r) => {
-            for e in &r.results {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::GoStmt(g) => {
-            walk_expr_for_var_uses(pass, &g.call.fun, obj, var_pos, in_loop, uses);
-            for a in &g.call.args {
-                walk_expr_for_var_uses(pass, a, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::DeferStmt(d) => {
-            walk_expr_for_var_uses(pass, &d.call.fun, obj, var_pos, in_loop, uses);
-            for a in &d.call.args {
-                walk_expr_for_var_uses(pass, a, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::SendStmt(s) => {
-            walk_expr_for_var_uses(pass, &s.chan_, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &s.value, obj, var_pos, in_loop, uses);
-        }
-        Stmt::IncDecStmt(i) => walk_expr_for_var_uses(pass, &i.x, obj, var_pos, in_loop, uses),
-        Stmt::IfStmt(i) => {
-            if let Some(init) = &i.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, in_loop, uses);
-            }
-            walk_expr_for_var_uses(pass, &i.cond, obj, var_pos, in_loop, uses);
-            for s in &i.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-            if let Some(e) = &i.else_ {
-                walk_stmt_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::BlockStmt(b) => {
-            for s in &b.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::ForStmt(f) => {
-            let loop_now = in_loop || (f.for_.0 as u32) >= var_pos;
-            if let Some(init) = &f.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, loop_now, uses);
-            }
-            if let Some(cond) = &f.cond {
-                walk_expr_for_var_uses(pass, cond, obj, var_pos, loop_now, uses);
-            }
-            if let Some(post) = &f.post {
-                walk_stmt_for_var_uses(pass, post, obj, var_pos, loop_now, uses);
-            }
-            for s in &f.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, loop_now, uses);
-            }
-        }
-        Stmt::RangeStmt(r) => {
-            let loop_now = in_loop || (r.for_.0 as u32) >= var_pos;
-            walk_expr_for_var_uses(pass, &r.x, obj, var_pos, loop_now, uses);
-            for s in &r.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, loop_now, uses);
-            }
-        }
-        Stmt::SwitchStmt(s) => {
-            if let Some(init) = &s.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, in_loop, uses);
-            }
-            if let Some(tag) = &s.tag {
-                walk_expr_for_var_uses(pass, tag, obj, var_pos, in_loop, uses);
-            }
-            for c in &s.body.list {
-                walk_stmt_for_var_uses(pass, c, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::TypeSwitchStmt(s) => {
-            if let Some(init) = &s.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, in_loop, uses);
-            }
-            walk_stmt_for_var_uses(pass, &s.assign, obj, var_pos, in_loop, uses);
-            for c in &s.body.list {
-                walk_stmt_for_var_uses(pass, c, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::CaseClause(c) => {
-            for e in &c.list {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-            for s in &c.body {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::SelectStmt(s) => {
-            for c in &s.body.list {
-                walk_stmt_for_var_uses(pass, c, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::CommClause(c) => {
-            if let Some(comm) = &c.comm {
-                walk_stmt_for_var_uses(pass, comm, obj, var_pos, in_loop, uses);
-            }
-            for s in &c.body {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::LabeledStmt(l) => {
-            walk_stmt_for_var_uses(pass, &l.stmt, obj, var_pos, in_loop, uses);
-        }
-        _ => {}
     }
+    Some(StringsBuilderFix {
+        loop_assign: loop_assign.filter(|_| seen_rvalue)?,
+        edits,
+        post_edits,
+    })
 }
 
 /// The declaration edits, with the `strings` import edits ahead of them.
@@ -8764,98 +8551,63 @@ fn check_stringsbuilder(
     }
 
     // Candidates: local string vars on the LHS of some `+=` (collected by
-    // `scan_file`).
-    let mut candidates: HashSet<ObjectId> = HashSet::new();
+    // `scan_file`), in source order.
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return;
+    };
+    let mut vars: Vec<StringsBuilderVar<'_>> = Vec::new();
     for id in add_assign_lhs {
         let Some(obj) = ident_obj(pass, id) else {
             continue;
         };
-        if is_local_string_var(pass, obj) {
-            candidates.insert(obj);
+        if is_local_string_var(pass, obj) && !vars.iter().any(|v| v.obj == obj) {
+            vars.push(StringsBuilderVar {
+                obj,
+                pos: obj.pos(&artifacts.objects),
+                name: obj.name(&artifacts.objects).to_string(),
+                decl: None,
+                uses: Vec::new(),
+            });
         }
     }
-
-    let mut ordered: Vec<ObjectId> = candidates.into_iter().collect();
-    if let Some(artifacts) = pass.pkg().type_artifacts.as_ref() {
-        ordered.sort_by_key(|o| o.pos(&artifacts.objects));
+    if vars.is_empty() {
+        return;
     }
+    vars.sort_by_key(|v| v.pos);
+    collect_stringsbuilder_vars(pass, file, &mut vars);
 
     let mut last_edit_end: Option<u32> = None;
-    for obj in ordered {
-        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-            continue;
-        };
-        let var_pos = obj.pos(&artifacts.objects);
-        let ObjectData::Var(v) = artifacts.objects.get(obj) else {
-            continue;
-        };
-        let var_name = v.name().to_string();
-
-        if let Some(end) = last_edit_end {
-            if var_pos < end {
-                continue; // overlapping fix span
-            }
+    for var in &vars {
+        if last_edit_end.is_some_and(|end| var.pos < end) {
+            continue; // overlapping fix span
         }
-
-        let Some(decl) = find_stringsbuilder_decl(pass, file, obj) else {
+        let Some(decl) = &var.decl else {
+            continue;
+        };
+        let Some(fix) = stringsbuilder_fix(&var.uses) else {
             continue;
         };
         // x/tools v0.53: declaring the Builder before the initializer would
         // shadow any reference to the outer object of the same name. An
         // empty string initializer is discarded, so its bindings do not
         // matter.
-        if stringsbuilder_init_uses_outer(pass, &decl, &var_name, var_pos) {
+        if stringsbuilder_init_uses_outer(pass, decl, &var.name, var.pos) {
             continue;
         }
-
-        let mut uses = StringsBuilderUses {
-            num_loop_assigns: 0,
-            first_loop_assign_pos: 0,
-            first_loop_assign_end: 0,
-            seen_rvalue: false,
-            reject: false,
-            edits: Vec::new(),
-            post_edits: Vec::new(),
-        };
-
-        // Walk the enclosing function body (or file decls) for uses.
-        walk::inspect(NodeRef::File(file), |n| {
-            let Some(n) = n else {
-                return true;
-            };
-            match n {
-                NodeRef::FuncDecl(fd) => {
-                    if let Some(body) = &fd.body {
-                        for s in &body.list {
-                            walk_stmt_for_var_uses(pass, s, obj, var_pos, false, &mut uses);
-                        }
-                    }
-                    false // don't descend via default; we handled body
-                }
-                NodeRef::FuncLit(_) => true, // handled via stmt walk when nested
-                _ => true,
-            }
-        });
-
-        if uses.reject || !uses.seen_rvalue || uses.num_loop_assigns == 0 {
-            continue;
-        }
-
-        let Some(mut edits) =
-            build_stringsbuilder_decl_edits(pass, file, &decl, &var_name, var_pos)
+        let Some(mut edits) = build_stringsbuilder_decl_edits(pass, file, decl, &var.name, var.pos)
         else {
             continue;
         };
-        edits.append(&mut uses.edits);
-        edits.append(&mut uses.post_edits);
+        edits.extend(fix.edits);
+        edits.extend(fix.post_edits);
 
         // `lastEditEnd = edits[len(edits)-1].End` — the last edit appended (a
         // `)` closing the last `+=`), not the furthest one.
         last_edit_end = edits.last().map(|e| e.end);
 
         pending.push(Diagnostic {
-            pos: uses.first_loop_assign_pos,
-            end: uses.first_loop_assign_end,
+            pos: fix.loop_assign.lhs[0].pos().0 as u32,
+            end: fix.loop_assign.rhs[0].end().0 as u32,
             category: String::new(),
             message: "using string += string in a loop is inefficient".into(),
             suggested_fixes: vec![SuggestedFix {

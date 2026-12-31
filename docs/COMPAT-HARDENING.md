@@ -42431,3 +42431,12 @@ golden と fix は `typecheck-import-test-only{,-syntaxonly,-testfile,-root}`。
 - Go ファイルの無い root があると上流は run 全体を cancel し、ほかの指摘が 1 件も出ないことが多い。guff は残す（`logged_package_errors` の説明）。その root を import している root（`./v ./x` の `v`。上流では必ず cancel される側）の指摘も残る。
 - swig が PATH に無いとき、上流の理由は `exec: "swig": executable file not found in $PATH`。guff は swig を動かさないので 0 件。
 - `.swig` のある package が root のとき、godot だけの構成の上流は、生成された `_s_swig.go` を読めずに終了コード 3 になる。guff は 0。
+
+### 2027-01-01 — modernize の stringsbuilder を、上流と同じ「宣言と使い方」の列で判定する
+
+V9-150 の書き換えで、手書きの walker が上流（`typeindex.Uses`）と違っていた所も直った。46 個の関数で 2.16.0 を測り、main は 10 行ずれていた。
+
+- 見逃し: package レベルの関数リテラルの中（kubernetes の e2e で 3 件）、`for s = range m`・`for _, s = range xs`（上流は読み出しに数える）、comm 節の `case s := <-c:`（上流は親が `CommClause` であることしか見ない）。
+- 過剰: `s, _ = …`・`_, s = …`・`s, n := …`（再利用）への代入、`for s = range m { s += … }`（読み出しの後の `+=`）、`(s) += x` しか無い変数（上流は候補にしない）。
+
+golden と fix は `modernize-stringsbuilder-uses` と `modernize-stringsbuilder-uses-range`。後者は上流の `--fix` 自体がビルドできないファイルを残す形で、guff も同じものを書く。
