@@ -36,7 +36,8 @@ use sha2::{Digest, Sha256};
 /// v12: goimports asks the other files in the order of their names.
 /// v13: goimports knows the modules of a workspace.
 /// v14: goimports leaves out the files whose build constraint went unread.
-pub const FMT_CHECK_SCHEMA: &str = "v14";
+/// v15: goimports goes by the module of the working directory in others, too.
+pub const FMT_CHECK_SCHEMA: &str = "v15";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";

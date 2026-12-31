@@ -184,7 +184,7 @@ fn has_prefix(dir: &Path, of: &Path) -> bool {
 }
 
 /// `knownFileExt` in go/build, without `go`.
-const C_LIKE: &[&str] = &[
+pub(super) const C_LIKE: &[&str] = &[
     "c", "cc", "cpp", "cxx", "m", "h", "hh", "hpp", "hxx", "f", "F", "for", "f90", "s", "S", "sx", "swig",
     "swigcxx", "syso",
 ];

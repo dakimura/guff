@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use super::absent::{is_absent, may_be_called};
-use super::names::{self, ModuleNames};
+use super::names::{names_for, ModuleNames};
 use super::search;
 use super::siblings::{siblings, Sibling};
 use crate::context::Basis;
@@ -145,9 +145,7 @@ fn fix_with_real_names(
 ) -> Result<Option<Vec<ImportFix>>, AstFormatError> {
     // Without a module there still is the standard library, whose names need
     // no reading.
-    let working = names::in_working_module(src_dir);
-    let names = ModuleNames::of(src_dir, working);
-    let working = working || names.as_ref().is_some_and(|n| n.workspace.is_some());
+    let (names, working) = names_for(src_dir, alone);
     let guessed = |i: &ImportInfo| {
         i.name.is_empty() && !stdlib_exports().contains_key(i.import_path.as_str())
     };
@@ -200,7 +198,7 @@ fn fix_with_real_names(
                 Some(fixes) => fixes,
                 // Then upstream searches everywhere for what is still missing.
                 None if working && !own_unknown && !*sibling_unknown => {
-                    let Some(names) = names.as_ref() else { return Ok(None) };
+                    let Some(names) = names.as_deref() else { return Ok(None) };
                     if !p.add_tree_candidates(names, filename) {
                         return Ok(None);
                     }
@@ -537,7 +535,7 @@ impl<'a> Pass<'a> {
         let find = |wanted: &[_]| search::find_in_tree(names, filename, &self.f.name.name, &all, wanted);
         let found = find(&wanted).or_else(|| {
             let there: Vec<_> =
-                wanted.iter().filter(|(name, _)| !is_absent(names, &all, name)).cloned().collect();
+                wanted.iter().filter(|(name, symbols)| !is_absent(names, &all, name, symbols)).cloned().collect();
             if there.is_empty() {
                 return Some(Vec::new());
             }

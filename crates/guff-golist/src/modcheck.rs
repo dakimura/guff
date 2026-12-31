@@ -17,6 +17,7 @@ use rustc_hash::FxHashSet;
 use crate::bail::{Bail, BailReason};
 use crate::goenv::{self, GoEnv};
 use crate::graph::{canonical, is_of_path_major};
+use crate::vendor::load_vendor_index;
 use crate::workspace::{Workspace, WorkspaceModule};
 
 /// `LoadWorkFile` and `loadModFile` for every file of `workspace`. `local` is
@@ -49,7 +50,8 @@ pub(crate) fn check(workspace: &Workspace, env: &GoEnv, local: &str, host: (&str
 }
 
 /// Whether `go list -m` gets as far as the module graph for the go.mod in
-/// `root`, which no go.work has a say in; `None` when that is not certain.
+/// `root`, which no go.work has a say in; `None` when that is not certain, or
+/// it refuses the vendor directory.
 /// `goroot` is that of the `go` on the PATH. `Some(true)` when the module or
 /// `GOTOOLCHAIN` asks for another one, to which `go` then switches.
 pub fn reads_go_mod(root: &Path, goroot: &Path) -> Option<bool> {
@@ -67,6 +69,9 @@ pub fn reads_go_mod(root: &Path, goroot: &Path) -> Option<bool> {
     };
     check(&workspace, &env, &local, guff_build::host_platform()).ok()?;
     workspace.check_replaces().ok()?;
+    if let Some(vendor) = load_vendor_index(&workspace).ok()? {
+        vendor.check_consistency(&workspace, &local).ok()?;
+    }
     Some(switches)
 }
 

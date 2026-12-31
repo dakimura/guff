@@ -5099,7 +5099,7 @@ repo 自身の設定（どれも gosec が有効）:
 
 **上流との一致**: 自前で答えるようになった 111 本を x/tools v0.53.0 の `imports.Process` と 1 本ずつ比べ、全部バイト一致。乱数の木（偽の module cache・`replace`・vendor・symlink・兄弟の import）で自前で答えた 2,387 本も全部一致。乱数の木は `replace` や前方一致の形をほとんど踏まなかったので、それらは 1 つずつ作って上流で測り、証明の部品を外すと誤答になることを確かめてから単体テストにしました。gopls の索引・go.mod の拒否・版違いの `replace`・`vendor_k` は、セルフレビューが両側を動かして見つけた形です。
 
-**残り**: ~~kubernetes・datadog-agent（go.work）~~ → V9-148。dagger（作業ディレクトリと別のモジュール）。
+**残り**: ~~kubernetes・datadog-agent（go.work）~~ → V9-148。~~dagger（作業ディレクトリと別のモジュール）~~ → V9-149。
 
 ### V9-145 — `go work vendor` した repo でも、`go list` を起動しない（**完了 / 2026-12-30。kubernetes `./...` の warm が 0.47s → 0.16s、`--no-cache` が約 4.4s → 1.36s。kubevirt の warm が 1.57s → 0.67s**）
 
@@ -5258,7 +5258,45 @@ goimports を自分の設定で有効にしているのは、この中では kub
 **残り**
 - go が拒む go.work、lister が一覧を作らない workspace（同じモジュールが 2 つの path で要る形など）、作業ディレクトリが go.work の外にある形は、従来の答え方に落ちます。使っていない入れ子のモジュールの名前を引いてしまい、上流と違うことがあります（main から）。
 - 足りない名前の package がツリーか module cache に**ある**ときは、workspace では外部に任せます（`search.rs` の `Tree` が go.work を知らない）。corpus には 1 本もありません。
-- dagger（作業ディレクトリと別のモジュール）は変わっていません。
+- ~~dagger（作業ディレクトリと別のモジュール）は変わっていません。~~ → V9-149
+
+### V9-149 — 作業ディレクトリと別のモジュールのファイルでも、goimports を自前で答える（**完了 / 2026-12-31。dagger の `fmt --diff` が約 42 分（推定）→ 3.5s、`run`（goimports だけ）が 23.2s → 2.4s**）
+
+`fmt` は、入れ子の go.mod の下のファイルも整形します。上流はそのファイルの名前も**作業ディレクトリの** go.mod で解決し、ファイル側の go.mod は見ません。guff はこの形をまるごと外部の `goimports` に任せていて、dagger（入れ子のモジュールが多い）では 409 本ありました。外部は 1 本ごとに module cache 全体を走査します（開発機で約 6s）。
+
+**直し方**
+- `names.rs`（`names_for`・`of_other_module`）: 作業ディレクトリのモジュールの build list で `findPackage` を行います（パスの要素の多いモジュールから、文字列の前方一致で）。cmd/go がその go.mod・vendor をどう読むか確かでないとき（`GOFLAGS`・go.work・拒否される go.mod・食い違う `vendor/modules.txt`・古い go.mod）は、今までどおり外部に任せます。
+- build list を「`go list -m` が `Dir` を付けうるモジュール」に絞りました。go.sum に zip の行が無いモジュールには `Dir` が付かず、上流は無視します。
+- `search.rs`（`nested`）: 入れ子のモジュールの package は、置き場所から決まる import パスがそのモジュールの名前で始まるときだけ候補です。
+- `absent.rs`: 同じ名前の package があっても、要る記号をどれも export していなければ「無い」と証明できます。
+- ツリーの走査を、ファイルごとから run で 1 回にしました。
+- 整形キャッシュの鍵に、作業ディレクトリ側の go.mod・go.sum・`vendor/modules.txt`・go.work を加えました（schema v15）。
+
+**実測**（開発機、本物の `goimports`、main と比較）:
+
+| dagger（goimports だけ） | 外部に渡す本数 | wall |
+|---|---|---|
+| `fmt --diff .` | 409 → 0 | 約 42 分（1 本 6.2s からの推定。測っていない）→ 3.4〜3.7s |
+| `fmt --diff docs/recorder2` | 3 → 0 | 18.7s → 0.60s（索引を作る初回は 4.2s）、peak RSS 223 → 49 MB |
+| `run ./... --no-cache` | → 0 | 23.2s → 2.4s、user 16.9s → 3.5s、sys 60.7s → 2.8s |
+
+`run` の出力は同じです。dagger 以外の corpus では、`fmt` で外部に渡す本数が cosmos-sdk 5 → 0、controller-runtime 2 → 0、beats 2 → 1、teleport 2 → 1、flipt・inspektor-gadget・milvus が 1 → 0。増えた repo はありません。controller-runtime と cosmos-sdk の `run` の時間は変わりません。時間の差は module cache の大きさで決まるので、小さい環境では小さくなります（未測定）。
+
+**上流との一致**: dagger の 409 本は x/tools v0.53.0 の `imports.Process` と全部バイト一致。corpus 126 repo の `fmt --diff` の出力は cosmos-sdk を除いて main と同じで、cosmos-sdk の違う 7 本は新しいほうが上流と一致します（main が誤り）。乱数の木（入れ子・`replace`・vendor・前方一致）は最終版で 900 本、途中の版を含めて約 5,000 本を走らせ、自前で答えた分の差は 0。
+
+**踏んだ罠**
+- 乱数の木は、わざと壊した 4 つの版のうち 2 つを見逃しました（`replace` 先の記号、入れ子のモジュールを確定させる条件）。1 つずつ作って上流で測り、テストにしました（`crates/guff-fmt/tests/goimports_other_module.rs`）。
+- 別のエージェントのレビューが、`replace` 先の中の入れ子のモジュール、作業ディレクトリと root の間の go.work、モジュールの順序、`vendor/modules.txt` の食い違いで誤答を見つけました。どれも乱数の木には無い形でした。
+- fixture の go.sum に zip の行が無いと、依存は上流にも見えません。`go mod download m@v` で書かせます。
+
+**レビューで見つかった退行**（マージ前に修正）: import パスが、go.sum にだけあるモジュール（`e.com/a`）のパスで文字列として始まると、本来のモジュール（`e.com/ab`）を見ずに「名前は不明」としていました。外部の `goimports` が v0.53 より古いと、使っている import が消えます。今は、go.sum が合計を持つ版（`replace` があればその先）のどれにもその package が無ければ、上流と同じく次のモジュールへ進みます。手で作った 54 形で上流と違うものは無く、go.sum にだけあるモジュールを増やした乱数の木では、自前で答えた 553 本が全部一致。golden と fix は `goimports-go-sum-module`。
+
+そのモジュールの、go.sum にあるどれかの版に同じ相対パスの package が**ある**ときは、build list を見ないと決まらないので、外部に任せます。main はここで本来のモジュールの名前を使っていて、上流と合うことも違うこともありました。`go mod tidy` した直後の go.sum で起きるのは、版が build list のものと同じときだけです。
+
+**残り**（上流は import を変えないか失敗するが、guff は直す）
+- 作業ディレクトリのモジュールの**中**のファイルで、go が go.mod を拒む形: 食い違う `vendor/`、依存がもっと新しい版を要る古い go.mod、無い toolchain、不正な `GOFLAGS`・`GO111MODULE`・`GOEXPERIMENT`・`godebug`。main から同じです。別モジュールのファイルでは、不正な環境変数と `godebug`、`exclude` のある古い go.mod、直接 require していないモジュールが新しい版を要る古い go.mod だけが残ります（最後のものは `go build` が「updates to go.mod needed」で止まる木で、版によって package 名も違うときだけ誤ります）。
+- 作業ディレクトリがどのモジュールにも無い形（main から同じ差）。
+- go.sum のハッシュが module cache の中身と違うモジュールを、上流は無視しますが guff は使います。
 
 ## 4. 次のセッションへの引き継ぎ
 

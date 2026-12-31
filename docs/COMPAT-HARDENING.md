@@ -42432,6 +42432,17 @@ golden と fix は `typecheck-import-test-only{,-syntaxonly,-testfile,-root}`。
 - swig が PATH に無いとき、上流の理由は `exec: "swig": executable file not found in $PATH`。guff は swig を動かさないので 0 件。
 - `.swig` のある package が root のとき、godot だけの構成の上流は、生成された `_s_swig.go` を読めずに終了コード 3 になる。guff は 0。
 
+### 2026-12-31（続き 11）— goimports: 作業ディレクトリと別のモジュールのファイル、記号の無い同名の package
+
+速度の作業（PERF_TASKS_V9 の V9-149）だが、`goimports` が PATH に無い環境と、次の形では結果も変わる。
+
+- 入れ子のモジュールのファイルを `fmt` するとき、上流は作業ディレクトリの go.mod で名前を解決する。guff はファイル側の go.mod を見ていて、cosmos-sdk の 7 本で上流と違う出力だった。
+- 足りない名前と同じ名前の package があっても、要る記号を export していなければ、上流は何も足さない。これを自前で証明し、外部に任せなくなった。golden と fix は `goimports-lacking-symbol`。
+- go.sum にだけあるモジュールのパスで import パスが始まる形（`e.com/a` と `e.com/ab/go-k`）は、前者にその package が無ければ後者で引く。golden と fix は `goimports-go-sum-module`。
+- go.sum に zip の行が無いモジュールを、上流（`go list -m` の `Dir` が空）と同じく無いものとして扱う。
+
+`run` は作業ディレクトリのモジュールの package しか見ないので、別モジュールの形は golden では書けない。`crates/guff-fmt/tests/goimports_other_module.rs` が見る。残りは V9-149。
+
 ### 2027-01-01 — modernize の stringsbuilder を、上流と同じ「宣言と使い方」の列で判定する
 
 V9-150 の書き換えで、手書きの walker が上流（`typeindex.Uses`）と違っていた所も直った。46 個の関数で 2.16.0 を測り、main は 10 行ずれていた。

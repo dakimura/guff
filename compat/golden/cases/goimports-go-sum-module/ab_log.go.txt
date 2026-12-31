@@ -1,0 +1,4 @@
+package log
+
+// New is not that of the standard library.
+func New() int { return 0 }

@@ -30,6 +30,7 @@ fn formatted(root: &Path, cwd: &str, name: &str, env: &[(&str, &str)]) -> String
         .current_dir(root.join(cwd))
         .env("PATH", root.join("nothing"))
         .env("GOENV", "off")
+        .env("GOROOT", root.join("go"))
         .env("GOMODCACHE", root.join("mod"))
         .envs(env.iter().copied())
         .args(["fmt", "--enable", "goimports"])
@@ -49,6 +50,9 @@ fn tree() -> TempDir {
     write(root, "m/go.sum", "example.com/dep v1.0.0 h1:x=\n");
     write(root, "m/p/a.go", CGO);
     write(root, "mod/example.com/dep@v1.0.0/odd/a.go", "package strange\n\nconst X = 1\n");
+    // What the go command makes of a go.mod depends on its version.
+    write(root, "go/VERSION", "go1.27.5\n");
+    write(root, "go/src/fmt/print.go", "package fmt\n");
     write(root, "other/go.mod", "module example.com/other\n");
     tmp
 }
@@ -61,8 +65,10 @@ fn names_come_from_the_module_of_the_working_directory() {
     assert_eq!(run("m", &[]), named);
     assert_eq!(run("m/p", &[]), named);
     assert_eq!(run("m", &[("GOFLAGS", "-modcacherw")]), named);
-    // Another module's list, or one that go.mod alone does not give.
-    assert_eq!(run("other", &[]), CGO);
+    // The other module does not require it: it goes by the name that its path
+    // suggests, and is taken for unused.
+    assert_eq!(run("other", &[]), CGO.replace("import (\n\t\"example.com/dep/odd\"\n)\n\n", ""));
+    // One that go.mod alone does not give.
     for env in [("GOFLAGS", "-mod=mod"), ("GOWORK", "off"), ("GO111MODULE", "off")] {
         assert_eq!(run("m", &[env]), CGO, "{env:?}");
     }

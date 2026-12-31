@@ -1,0 +1,7 @@
+# <dest>  <repo-relative source>
+go.sum  compat/golden/cases/goimports-go-sum-module/go.sum.txt
+ab/go.mod  compat/golden/cases/goimports-go-sum-module/ab_go.mod.txt
+ab/go-k/log.go  compat/golden/cases/goimports-go-sum-module/ab_log.go.txt
+uses/a.go  compat/golden/cases/goimports-go-sum-module/uses_a.go.txt
+both/a.go  compat/golden/cases/goimports-go-sum-module/both_a.go.txt
+named/a.go  compat/golden/cases/goimports-go-sum-module/named_a.go.txt

@@ -1,0 +1,26 @@
+# Golden case: goimports with a missing name that a package has, but not the
+# symbol.
+#
+# `Absent` and `Taken` are variables of a package that is imported with a dot,
+# which goimports does not see. It searches for packages of those names, and
+# there is one of each in the module. The one called "Absent" has no `X`, so
+# nothing is added: "lacks" is quiet, and "edited" is reported for the order of
+# its imports alone. The one called "Taken" has it: "finds" is reported, to have
+# that import added.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

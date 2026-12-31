@@ -1,0 +1,7 @@
+package dot
+
+type T struct{}
+
+func (T) X() int { return 1 }
+
+var Absent, Taken T

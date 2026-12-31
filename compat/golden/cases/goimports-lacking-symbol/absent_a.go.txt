@@ -1,0 +1,3 @@
+package Absent
+
+func Y() int { return 1 }
