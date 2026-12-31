@@ -150,7 +150,7 @@ fn build_lines_around_block_comments() {
 /// answer is `build.Context.MatchFile`'s (go1.27.5).
 #[test]
 fn build_lines_after_bom_and_odd_spaces() {
-    let long = format!("// +build {}\n", "never ".repeat(101));
+    let long = format!("// +build {}\n", "never ".repeat(200));
     for (header, want) in [
         ("\u{feff}//go:build never\n\n", false),
         ("\u{feff}//go:build !never\n\n", true),

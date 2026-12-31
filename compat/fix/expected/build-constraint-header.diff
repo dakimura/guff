@@ -43,6 +43,18 @@
  
 -func KeptGoBuildWins(err error) bool { return err == io.EOF }
 +func KeptGoBuildWins(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/kept_long_plus.go
++++ b/a/kept_long_plus.go
+@@ -1,7 +1,7 @@
+-// +build never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never 
++// +build never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never
+ 
+ package a
+ 
+ import "io"
+ 
+-func KeptLongPlus(err error) bool { return err == io.EOF }
++func KeptLongPlus(err error) bool { return errors.Is(err, io.EOF) }
 --- a/a/kept_no_blank_line.go
 +++ b/a/kept_no_blank_line.go
 @@ -1,6 +1,8 @@
