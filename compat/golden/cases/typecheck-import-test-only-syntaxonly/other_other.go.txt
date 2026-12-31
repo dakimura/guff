@@ -1,0 +1,4 @@
+package other
+
+// F will recieve.
+func F() {}

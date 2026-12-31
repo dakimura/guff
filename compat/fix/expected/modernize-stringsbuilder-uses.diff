@@ -1,0 +1,391 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh modernize-stringsbuilder-uses
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/modernize-stringsbuilder-uses/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/uses/uses.go
++++ b/uses/uses.go
+@@ -2,6 +2,8 @@
+ // where the variable may be declared, and in what order the uses may come.
+ // Each function is one shape; the comment says what golangci-lint answers.
+ package uses
++
++import "strings"
+ 
+ import "fmt"
+ 
+@@ -11,21 +13,21 @@
+ 
+ // want: a package-level function literal.
+ var PkgLit = func(xs []string) string {
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+-	return s
++	return s.String()
+ }
+ 
+ // want: a function literal inside a package-level composite literal.
+ var PkgMap = map[string]func([]string) string{
+ 	"a": func(xs []string) string {
+-		var s string
++		var s strings.Builder
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+-		return s
++		return s.String()
+ 	},
+ }
+ 
+@@ -33,42 +35,42 @@
+ 
+ // want: a method.
+ func (T) Method(xs []string) string {
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+-	return s
++	return s.String()
+ }
+ 
+ // want: a nested function literal.
+ func Nested(xs []string) func() string {
+ 	return func() string {
+-		s := ""
++		var s strings.Builder
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+-		return s
++		return s.String()
+ 	}
+ }
+ 
+ // want: the += is in a closure inside the loop.
+ func ClosureAssign(xs []string) string {
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		func() { s += x }()
++		func() { s.WriteString(x) }()
+ 	}
+-	return s
++	return s.String()
+ }
+ 
+ // want: the += is in a closure that a loop encloses only from within.
+ func LoopInClosure(xs []string) string {
+-	s := ""
++	var s strings.Builder
+ 	func() {
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+ 	}()
+-	return s
++	return s.String()
+ }
+ 
+ // --- the declaration ---
+@@ -117,19 +119,20 @@
+ func Clauses(xs []string, c chan int) {
+ 	switch len(xs) {
+ 	case 1:
+-		s := ""
++		var s strings.Builder
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+-		use(s)
++		use(s.String())
+ 	}
+ 	select {
+ 	case <-c:
+-		s := "a"
++		var s strings.Builder
++		s.WriteString("a")
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+-		use(s)
++		use(s.String())
+ 	}
+ }
+ 
+@@ -147,26 +150,27 @@
+ func GroupLast(xs []string) string {
+ 	var (
+ 		n int
+-		s string
++		s strings.Builder
+ 	)
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+ 	use(n)
+-	return s
++	return s.String()
+ }
+ 
+ // want: the last spec of a group, with an initializer.
+ func GroupLastInit(xs []string) string {
+ 	var (
+ 		n int
+-		s = "a"
++		s strings.Builder
+ 	)
++	s.WriteString("a")
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+ 	use(n)
+-	return s
++	return s.String()
+ }
+ 
+ // no: not the last spec.
+@@ -227,21 +231,21 @@
+ // want: an empty constant, spelled three ways.
+ func EmptyInits(xs []string) {
+ 	const empty = ""
+-	a := ("")
++	var a strings.Builder
+ 	for _, x := range xs {
+-		a += x
++		a.WriteString(x)
+ 	}
+-	use(a)
+-	b := empty
++	use(a.String())
++	var b strings.Builder
+ 	for _, x := range xs {
+-		b += x
++		b.WriteString(x)
+ 	}
+-	use(b)
+-	var c = "" + ""
++	use(b.String())
++	var c strings.Builder
+ 	for _, x := range xs {
+-		c += x
++		c.WriteString(x)
+ 	}
+-	use(c)
++	use(c.String())
+ }
+ 
+ // --- assignments ---
+@@ -297,20 +301,21 @@
+ // want: the variable is on both sides of one +=, which is a use after it; no
+ // later assignment.
+ func Double(xs []string) {
+-	s := "a"
++	var s strings.Builder
++	s.WriteString("a")
+ 	for range xs {
+-		s += s
++		s.WriteString(s.String())
+ 	}
+ }
+ 
+ // want: a parenthesized += next to a plain one.
+ func ParenAssign(xs []string) string {
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		(s) += x
+-		s += x
++		(s).WriteString(x)
++		s.WriteString(x)
+ 	}
+-	return s
++	return s.String()
+ }
+ 
+ // no: only a parenthesized +=, which makes no candidate.
+@@ -363,22 +368,23 @@
+ // want: a loop inside the one that holds the declaration.
+ func InnerLoop(xs []string) {
+ 	for range xs {
+-		s := "a"
+-		s += "b"
++		var s strings.Builder
++		s.WriteString("a")
++		s.WriteString("b")
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+-		use(s)
++		use(s.String())
+ 	}
+ }
+ 
+ // want: the += is in the loop's own post statement.
+ func PostStmt() string {
+-	s := ""
+-	for i := 0; i < 3; s += "x" {
++	var s strings.Builder
++	for i := 0; i < 3; s.WriteString("x") {
+ 		i++
+ 	}
+-	return s
++	return s.String()
+ }
+ 
+ // no: nothing reads the variable.
+@@ -411,86 +417,86 @@
+ 
+ // want: every way to read it.
+ func Reads(xs []string, c chan string, m map[string]int) string {
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+-	use(s[0], s[1:], xs[0][len(s):], len(s), (s), ((s)))
+-	use(T{f: s}, []string{s}, map[string]string{s: s}, [1]string{0: s})
+-	use(any(s).(string), m[s], []byte(s), s == "", !(s == ""), -len(s))
+-	go use(s)
+-	defer use(s)
+-	defer func() { use(s) }()
+-	c <- s
++	use(s.String()[0], s.String()[1:], xs[0][len(s.String()):], len(s.String()), (s).String(), (s).String())
++	use(T{f: s.String()}, []string{s.String()}, map[string]string{s.String(): s.String()}, [1]string{0: s.String()})
++	use(any(s.String()).(string), m[s.String()], []byte(s.String()), s.String() == "", !(s.String() == ""), -len(s.String()))
++	go use(s.String())
++	defer use(s.String())
++	defer func() { use(s.String()) }()
++	c <- s.String()
+ 	select {
+-	case c <- s:
++	case c <- s.String():
+ 	}
+-	switch s {
+-	case "a", s:
++	switch s.String() {
++	case "a", s.String():
+ 	}
+-	switch any(s).(type) {
++	switch any(s.String()).(type) {
+ 	}
+-	for range s {
++	for range s.String() {
+ 	}
+-	for i := len(s); i < len(s); i += len(s) {
++	for i := len(s.String()); i < len(s.String()); i += len(s.String()) {
+ 	}
+-	for i := range len(s) {
++	for i := range len(s.String()) {
+ 		use(i)
+ 	}
+-	if t := s; t == s {
++	if t := s.String(); t == s.String() {
+ 		use(t)
+-	} else if s == "" {
++	} else if s.String() == "" {
+ 		use(t)
+ 	}
+-	m[s]++
+-	m[s] = 1
+-	var v, w = s, fmt.Sprint(s)
++	m[s.String()]++
++	m[s.String()] = 1
++	var v, w = s.String(), fmt.Sprint(s.String())
+ 	use(v, w)
+ 	var arr [3]int
+-	arr[len(s)] += 1
++	arr[len(s.String())] += 1
+ 	goto done
+ done:
+-	use(s)
+-	return s
++	use(s.String())
++	return s.String()
+ }
+ 
+ // want: the variable's name also names a field, a key and a label.
+ func SameName(xs []string) string {
+ 	type box struct{ s string }
+-	s := ""
++	var s strings.Builder
+ 	for _, x := range xs {
+-		s += x
++		s.WriteString(x)
+ 	}
+ 	b := box{s: "k"}
+ 	b.s = "z"
+ 	use(&b.s)
+-	return s
++	return s.String()
+ }
+ 
+ // --- two candidates ---
+ 
+ // The outer fix spans the inner variable: only the outer one is reported.
+ func Overlap(xs []string) string {
+-	a := ""
++	var a strings.Builder
+ 	for _, x := range xs {
+ 		b := ""
+ 		for _, y := range xs {
+ 			b += y
+ 		}
+-		a += x + b
++		a.WriteString(x + b)
+ 	}
+-	return a
++	return a.String()
+ }
+ 
+ // The outer variable is rejected, so the inner one is reported.
+ func OverlapRejected(xs []string) string {
+ 	a := ""
+ 	for _, x := range xs {
+-		b := ""
++		var b strings.Builder
+ 		for _, y := range xs {
+-			b += y
++			b.WriteString(y)
+ 		}
+-		a += x + b
++		a += x + b.String()
+ 	}
+ 	a = "z"
+ 	return a
+@@ -500,11 +506,12 @@
+ func Shadowed(xs []string) string {
+ 	s := "o"
+ 	if len(xs) > 3 {
+-		s := "i"
++		var s strings.Builder
++		s.WriteString("i")
+ 		for _, x := range xs {
+-			s += x
++			s.WriteString(x)
+ 		}
+-		use(s)
++		use(s.String())
+ 	}
+ 	return s
+ }

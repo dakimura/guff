@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-import-test-only-root
+# Produced by running golangci-lint on compat/golden/cases/typecheck-import-test-only-root/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+r/r.go:3:10:typecheck::could not import example.com/m/t (-: no non-test Go files in t)

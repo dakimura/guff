@@ -1,0 +1,21 @@
+# Golden case: which declarations and uses modernize's stringsbuilder accepts.
+#
+# Upstream walks typeindex.Uses(v), so a package-level function literal, a
+# tuple assignment and a parenthesized use are all seen; guff walked function
+# bodies by hand and missed or over-reported some. One function per shape. The
+# fix tier replays this case with --fix.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

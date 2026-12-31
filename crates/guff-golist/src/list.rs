@@ -72,6 +72,10 @@ pub struct ListPackage {
     pub for_test: String,
     /// True when the package has `CgoFiles` (needs `go list -compiled` for real CompiledGoFiles).
     pub has_cgo: bool,
+    /// See [`guff_build::Package::uses_swig`]. Told of the plain package without
+    /// Go files; one with some may come from [`crate::modmeta`], which has no
+    /// record of it.
+    pub uses_swig: bool,
     /// `CgoFiles`, absolute; also at the end of the package's own `go_files`.
     pub cgo_files: Vec<PathBuf>,
     /// `EmbedPatterns`: the sorted `//go:embed` patterns of this variant.
@@ -462,7 +466,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         }
     }
     let deps_nanos = deps_start.map(|s| s.elapsed().as_nanos()).unwrap_or(0);
-    withdraw_build_errors(&mut packages);
+    withdraw_build_errors(&mut packages, cfg.upstream_export_data);
 
     let finish_start = bfs_debug.then(std::time::Instant::now);
     let mut pkgs: Vec<ListPackage> = packages.into_values().collect();
@@ -522,6 +526,7 @@ fn excluded_package(pkg_path: String, module: &ResolvedModule, e: guff_build::No
         dep_only: true,
         for_test: String::new(),
         has_cgo: false,
+        uses_swig: false,
         cgo_files: Vec::new(),
         embed_patterns: Vec::new(),
         embed_files: Vec::new(),
@@ -869,6 +874,7 @@ fn process_listed_package(
                 dep_only: !is_root,
                 for_test: String::new(),
                 has_cgo,
+                uses_swig: build_pkg.uses_swig,
                 cgo_files: cgo_files.clone(),
                 embed_patterns: prod_patterns.clone(),
                 embed_files: prod_files.clone(),
@@ -961,6 +967,7 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: pkg_path.clone(),
                             has_cgo,
+                            uses_swig: false,
                             cgo_files: cgo_files.clone(),
                             // `*ptest = *p` copies EmbedPatterns verbatim; only
                             // the file list gains the test patterns' output.
@@ -1046,6 +1053,7 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: pkg_path.clone(),
                             has_cgo: false,
+                            uses_swig: false,
                             cgo_files: Vec::new(),
                             // `pxtest` is built fresh: no EmbedPatterns, only
                             // XTestEmbedFiles and its own error.
@@ -1148,6 +1156,7 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: String::new(),
                             has_cgo: false,
+                            uses_swig: false,
                             cgo_files: Vec::new(),
                             embed_patterns: Vec::new(),
                             embed_files: Vec::new(),
@@ -1596,6 +1605,7 @@ fn ensure_unsafe(packages: &mut FxHashMap<String, ListPackage>, seen: &mut FxHas
             dep_only: true,
             for_test: String::new(),
             has_cgo: false,
+            uses_swig: false,
             cgo_files: Vec::new(),
             embed_patterns: Vec::new(),
             embed_files: Vec::new(),
@@ -1990,7 +2000,7 @@ impl GodebugCheck<'_> {
 /// `checkDirectives`: its own invalid `//go:debug` goes unreported. `deps`
 /// includes the test variants an xtest imports, so a failing `P` or
 /// `P [P.test]` also silences `P_test [P.test]`.
-fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
+fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>, export: bool) {
     if !packages
         .values()
         .any(|p| p.errors.iter().any(|e| e.from_build))
@@ -2000,8 +2010,8 @@ fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
     let failed: FxHashSet<String> = packages
         .values()
         // What is imported and has only test files fails to build: `no non-test
-        // Go files in p`.
-        .filter(|p| !p.errors.is_empty() || (p.go_files.is_empty() && p.id != "unsafe"))
+        // Go files in p`. Only `-export` builds it. SWIG makes Go files.
+        .filter(|p| !p.errors.is_empty() || (export && p.go_files.is_empty() && !p.uses_swig && p.id != "unsafe"))
         .map(|p| p.id.clone())
         .collect();
     for pkg in packages.values_mut() {

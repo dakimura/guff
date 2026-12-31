@@ -5200,8 +5200,28 @@ import される側の壊れ方 26 種 × 置き場所 5 の 130 通りを、1 p
 **一緒に直した誤り**: `/* … */` のコメントの下にある `//go:build` を読んでいませんでした（main から）。COMPAT-HARDENING の同日の項。
 
 **残り**:
-- 上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。
+- ~~上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。~~ → COMPAT-HARDENING の 2026-12-31「続き 10」。
 - cgo が失敗する package が 1 つでもあると、`go list -compiled` の答えは丸ごと保存されません（datadog-agent・kubevirt・milvus・photoprism）。エラーを持つ根本の package だけを聞き直す案を測りましたが、縮むのは milvus の約 0.2s だけでした（ほかの 3 つは 0.06s 以下）。文言も clang の出力順で実行ごとに変わるので、見送りました。
+
+### V9-150 — modernize の stringsbuilder が、候補の変数ごとにファイルを歩き直すのをやめる（**完了 / 2027-01-01。argo-cd で modernize だけの instructions −17%、repo の設定で約 −5%**）
+
+候補（ループの中かどうかを問わず `s += x` される local の string）1 つごとに、宣言を探してファイル全体を 1〜2 回、使い方を調べてもう 1 回歩いていました。候補の多い大きなファイルで効きます。
+
+**直し方**（`crates/guff-style/src/modernize.rs`）: 上流の `index.Def(v)` と `index.Uses(v)` に当たるものを、候補を含むトップレベルの宣言ごとに 1 回の `preorder_stack` で全候補ぶん集めます（`collect_stringsbuilder_vars`）。local は宣言の外から見えないので、候補の無い宣言は歩きません。識別子は名前で先にふるい、残りだけ `uses`／`defs` を引きます。手書きの文・式の walker 2 本は消えました。typeindex には戻していません（V9-39）。
+
+**実測**（開発機、`run --no-cache`、main と A B B A で交互、中央値。argo-cd の modernize だけは 8 回ずつ、cert-manager は 10 回ずつ、ほかは 3 連続の 2・3 回目の小さいほう）:
+
+| repo・設定 | instructions | wall |
+|---|---|---|
+| argo-cd（modernize だけ） | 25.0G → 20.8G（−17%） | 1.06s → 0.82s |
+| argo-cd（repo の設定） | 74.4G → 70.2G（−5.5%） | 2.06s → 1.76s |
+| gitea・cert-manager（modernize だけ） | 差は揺れの範囲 | 同左 |
+
+peak RSS は変わりません。
+
+**同一性**: corpus 127 repo（modernize だけ、上限なし、edit の位置と中身まで）で main と違ったのは kubernetes の 3 件の増加だけで、上流にもあります。書き換えで直った食い違いは COMPAT-HARDENING の 2027-01-01 の項。
+
+**残り**: `index_aliased_or_used_after_loop`（`for i = 0; …` のループごとにファイル全体を歩く）は同じ形ですが、対象のループが稀なので測っていません。
 
 ### V9-148 — go.work のある repo でも、goimports の名前と「無い名前」を自前で答える（**完了 / 2026-12-31。goimports だけの設定で datadog-agent の wall 33.5s → 3.2s、avalanchego 6.7s → 1.0s、kubernetes 3.9s → 1.9s**）
 

@@ -1,0 +1,12 @@
+# <dest>  <repo-relative source>
+dep/go.mod  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_go.mod.txt
+dep/t/t_test.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_t_t_test.go.txt
+dep/x/x_test.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_x_x_test.go.txt
+dep/both/both_test.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_both_both_test.go.txt
+dep/both/x_test.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_both_x_test.go.txt
+dep/ign/ign.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_ign_ign.go.txt
+dep/ign/ign_test.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_ign_ign_test.go.txt
+dep/mid/mid.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/dep_mid_mid.go.txt
+r/a.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/r_a.go.txt
+r/b.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/r_b.go.txt
+other/other.go  compat/golden/cases/typecheck-import-test-only-syntaxonly/other_other.go.txt

@@ -255,6 +255,10 @@ pub struct Package {
     /// True when the package has cgo sources (`CgoFiles`). Used by C-3e to
     /// decide which packages need a `go list -compiled=true` attach.
     pub has_cgo: bool,
+    /// True when a package without cgo sources has SWIG ones (`SwigFiles`,
+    /// `SwigCXXFiles`): its build has Go files that are in no list here. Only
+    /// to be relied on where [`Self::go_files`] is empty.
+    pub uses_swig: bool,
     /// The listing knew of nothing wrong with this cgo package, but there is no
     /// cgo output for it. Either cgo failed, and the `go list` error in
     /// [`Self::errors`] says why, or it never ran and there is no such error.
@@ -343,6 +347,7 @@ impl Clone for Package {
             for_test: self.for_test.clone(),
             production_deps: self.production_deps.clone(),
             has_cgo: self.has_cgo,
+            uses_swig: self.uses_swig,
             cgo_failed: self.cgo_failed,
             cgo_files: self.cgo_files.clone(),
             types: self.types,

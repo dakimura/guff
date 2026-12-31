@@ -2341,6 +2341,7 @@ fn json_package_to_package(p: &JsonPackage, cfg: &Config) -> Result<Package, GoL
         target: path_from_maybe_relative(&p.target, &dir),
         go_files: abs_join(&dir, &merge_slices(&p.go_files, &p.cgo_files)),
         cgo_files: abs_join(&dir, &p.cgo_files),
+        uses_swig: p.cgo_files.is_empty() && !(p.swig_files.is_empty() && p.swig_cxx_files.is_empty()),
         compiled_go_files: filter_compiled_go_files(abs_join(
             &dir,
             &p.compiled_go_files,
