@@ -9607,6 +9607,28 @@ fn modernize_flags_stringsbuilder() {
     );
 }
 
+/// Where the variable may live, how it may be declared, and every kind of use.
+/// The golden case `modernize-stringsbuilder-uses` pins the lines; this counts.
+#[test]
+fn modernize_stringsbuilder_uses() {
+    for (path, file, want) in [
+        ("uses", "stringsbuilder_uses.go", 22),
+        ("rangeuses", "stringsbuilder_uses_range.go", 3),
+    ] {
+        let pkg = support::typecheck_fixture(
+            "modernize",
+            &format!("example.com/modernize/{path}"),
+            file,
+        );
+        let messages = support::run_analyzer(modernize(), &pkg);
+        let hits = messages
+            .iter()
+            .filter(|m| m.contains("using string += string in a loop is inefficient"))
+            .count();
+        assert_eq!(hits, want, "{file}: {messages:?}");
+    }
+}
+
 /// A `_test.go` file is skipped, since golangci-lint 2.14.0.
 ///
 /// x/tools v0.44 had no such gate — `within(pass, "strings", "runtime")` was

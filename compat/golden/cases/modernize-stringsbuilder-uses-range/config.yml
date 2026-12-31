@@ -1,0 +1,21 @@
+# Golden case: stringsbuilder shapes whose upstream fix does not compile.
+#
+# `for s = range m` counts as a read of s, and `case s := <-c:` as a statement
+# in the clause's list. Both are reported; both fixes leave a file that does
+# not type-check or parse, so they are kept apart from
+# modernize-stringsbuilder-uses, whose fixes do.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
