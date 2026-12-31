@@ -42500,9 +42500,9 @@ golden と fix は `typecheck-redeclared-param`・`typecheck-duplicate-member`�
 golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-dep-godebug-go116`。`cache_load_errors_test` は 2 経路で回す。`compat/golden/materialize.sh` は、`env` の最終行が `GOARCH=` でないと何も言わずに終わっていたので直した。
 
 残り（どれも native の一覧でも同じ、main から）:
-- 本体の無い関数がある**依存**だけが壊れているとき（`guff run ./b`）、上流は `could not import p (-: # p … missing function body)`。guff は 0 件。
+- 本体の無い関数がある**依存**だけが壊れているとき（`guff run ./b`）、上流は `could not import p (-: # p … missing function body)`。guff は 0 件。→ 続き 4 で修正。
 - `GOARCH=wasm` の `missing function body`。`//go:wasmimport` を見分けていないので、何も出さない。
-- テストに不正な `//go:debug` があり、本体の無い関数を持つ依存も import するとき、上流は依存の `could not import`、guff は `//go:debug` の方を出す。
+- テストに不正な `//go:debug` があり、本体の無い関数を持つ依存も import するとき、上流は依存の `could not import`、guff は `//go:debug` の方を出す。→ 続き 4 で修正。
 - `go.mod` の `toolchain` 行で PATH と違う版の Go が動くとき、native の一覧は PATH の版の `//go:debug` の表を引く（`go list` 経路では直した）。
 - `vendor/` の中の依存の不正な `//go:debug`。
 - `misplaced compiler directive`、依存や root の構文エラーに並ぶ cmd/compile の `syntax error: …`。
@@ -42520,3 +42520,26 @@ golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-d
 
 残り（main から同じ）:
 - go.work のある木での、合計の食い違いと壊れた行（`go.work.sum` と全モジュールの go.sum を読む必要がある）。合計が無いだけなら、上流も workspace では問題にしない。`vendor/` のある workspace で `-mod=readonly` のときは、今までどおり `go list` に任せる。
+
+### 2027-01-01（続き 4）— 本体の無い関数が、lint していない依存にあるとき
+
+`guff run ./b` で、`b` が import する `a` に本体の無い関数があると、guff は何も言わなかった（ほかの package の指摘だけ、または `0 issues.`）。上流の `go list -export` は依存もコンパイルするので、`could not import p (-: # p … missing function body)` になる。
+
+調べる範囲を root だけから、ローカルの依存（main module、workspace の module、ディレクトリへの `replace`）まで広げた。不正な `//go:debug` と同じ範囲で、native の一覧と `attach_build_errors` の両方。文言は既存の `issues_from_import_failures` が組む。
+
+範囲を広げただけでは悪くなる形があり、`with_dependency_compile_errors` で直した:
+- 依存に型エラーや構文エラーもある: コンパイラはそちらで止まるので、本体の無いことは言わない。
+- 依存の依存に型エラーがある: ビルドされないので、同じく言わない。
+- 依存が import する root に型エラーや構文エラーがある（`./a ./c`、`c`→`b`→`a`）: 上流は `a` のエラーだけを出す。`b` に型エラーや不正な `//go:debug` があるときは、main でも `c` の `could not import` を余分に出していた。
+
+依存のコンパイル結果のキャッシュには `missing function body` を入れない。`.s` を足したり消したりすると答えが変わるのに、キャッシュの鍵に `.s` は無いため。
+
+測定（2.16.0、go1.27.5。`go 1.22` と `go 1.16`、native と `GUFF_NATIVE_LIST=off`）: 141 組で、差は 86 → 24（`off` では 23）。残る差は下の「残り」の形と、構文エラーの文言（go/parser と cmd/compile の違い）。corpus 125 repo（`./cmd/...`、無ければ `./...`）の出力は main と同じ。main で合っていて悪くなった組は無い。golden は `funcbody-dep`・`-go116`・`-transitive`・`-testfile`・`-typeerror`（最後の 1 つは main でも緑で、上の退行を防ぐ）。壊れた root の先の形は、root が ill-typed なので golden ではなく `cli_test` の `cli_run_reports_a_failing_dependency_on_its_importer` に 3 つ（うち 2 つは main で赤）。`cache_load_errors_test` の本体の手順は、root と依存の両方で回す。
+
+残り:
+- **`could not import` やコンパイルのエラーの行に `//nolint`（`all`・名前なし・`typecheck`）があると、guff はそれを消して `0 issues.`・終了コード 0 になる。上流は消さない**（main から、依存の型エラーや見つからない import でも同じ）。`nolint_filter.go` を読む限りでは消えるはずなので、上流でなぜ残るかから調べる。
+- `vendor/` と module cache の依存。`replace` 先を vendor した依存は、`go list` 経路では出て native では出ない。
+- `could not import` と並んで出る、同じ root の型エラー。
+- テストのために作り直された依存 `P [Q.test]` は、型エラーを調べていない。そこに型エラーがあると、代わりに本体の無い関数の方を出すことがある。ディレクトリ名に `@` がある `replace` 先も同じ。
+- 行末が `}` の宣言（`func F() struct{ X int }`）は、本体が無くても見つけない。`//go:build ignore` の `.s` があると native の経路だけ何も言わない（どちらも root と同じ）。
+- `misplaced compiler directive`、`//line` の下、`generic function is missing function body`、依存の構文エラーの文言（root と同じ制限）。

@@ -1,0 +1,5 @@
+# <dest>  <repo-relative source>
+dep/go.mod  compat/golden/cases/funcbody-dep-go116/dep_go.mod.txt
+dep/a/a.go  compat/golden/cases/funcbody-dep-go116/dep_a_a.go.txt
+b/b.go  compat/golden/cases/funcbody-dep-go116/b_b.go.txt
+other/other.go  compat/golden/cases/funcbody-dep-go116/other_other.go.txt

@@ -160,15 +160,27 @@ fn embed_targets_of_tests_and_dependencies() {
 #[test]
 #[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
 fn functions_without_a_body() {
-    for lister in ["on", "off"] {
-        functions_without_a_body_with(lister);
-    }
+    std::thread::scope(|s| {
+        for lister in ["on", "off"] {
+            s.spawn(move || functions_without_a_body_with(lister, false));
+            s.spawn(move || functions_without_a_body_with(lister, true));
+        }
+    });
 }
 
-fn functions_without_a_body_with(lister: &'static str) {
+/// `dependency`: the package is not linted, and one that imports it is.
+fn functions_without_a_body_with(lister: &'static str, dependency: bool) {
     let mut m = Module::new(&[("a/a.go", BODYLESS)]);
     m.lister = lister;
-    m.check("no body", NO_BODY);
+    let no_body = if dependency {
+        m.write("b/b.go", B_IMPORTS_A);
+        m.pattern = "./b";
+        // The last line of `could not import example.com/m/a (…`.
+        "a/a.go:5:6: missing function body) (typecheck)"
+    } else {
+        NO_BODY
+    };
+    m.check("no body", no_body);
     m.write("a/a.go", PLAIN);
     m.check("function removed", FINDING);
     m.assert_hit("function removed");
@@ -176,19 +188,28 @@ fn functions_without_a_body_with(lister: &'static str) {
     m.write("a/a.go", &BODYLESS.replace("func N()", "func N() {}"));
     m.check("body present", FINDING);
     m.write("a/a.go", BODYLESS);
-    m.check("body removed", NO_BODY);
+    m.check("body removed", no_body);
     m.write("a/a.s", "\n");
     m.check("assembly added", FINDING);
     m.assert_hit("assembly added");
     m.remove("a/a.s");
-    m.check("assembly removed", NO_BODY);
+    m.check("assembly removed", no_body);
 
     let link = "package a\n\nimport _ \"unsafe\"\n";
     m.write("a/l.go", &format!("{link}\n//go:linkname N runtime.GC\n"));
     m.check("linkname in another file", FINDING);
     m.assert_hit("linkname in another file");
     m.write("a/l.go", link);
-    m.check("linkname removed", NO_BODY);
+    m.check("linkname removed", no_body);
+
+    // The compiler stops at the syntax error, whatever the assembly file says.
+    if dependency {
+        m.write("a/l.go", "package a\n\nvar x = = 1\n");
+        let syntax_error = "a/l.go:3:9: expected operand, found '=') (typecheck)";
+        m.check("syntax error", syntax_error);
+        m.write("a/a.s", "\n");
+        m.check("syntax error and assembly", syntax_error);
+    }
 }
 
 /// Only a load with export data compiles the packages: a list made for a

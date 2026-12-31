@@ -60,8 +60,9 @@ const EXT_FILE_EXTENSIONS: &[&str] = &[
     "swigcxx",
 ];
 
-/// The scanned Go files of one directory: taken only for a pattern root, and
-/// only when some file may declare a function without a body.
+/// The scanned Go files of one directory: taken only for a pattern root or a
+/// dependency in a module without a version (`GodebugCheck::checks`), and only
+/// when some file may declare a function without a body.
 pub(crate) struct PackageScan {
     /// Base name → scan; `None` for a file that did not scan cleanly.
     files: FxHashMap<String, Option<FileFuncs>>,

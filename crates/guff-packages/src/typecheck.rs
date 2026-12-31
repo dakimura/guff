@@ -573,7 +573,7 @@ fn compiler_pos(pos: &guff::position::Position) -> String {
 
 /// Whether `msg` is the compiler report `guff_golist` builds for functions
 /// without a body, which has nothing else in it.
-fn is_missing_body_report(msg: &str) -> bool {
+pub fn is_missing_body_report(msg: &str) -> bool {
     let mut lines = msg.lines();
     lines.next().is_some_and(|l| l.starts_with("# "))
         && lines.clone().next().is_some()
@@ -624,8 +624,11 @@ pub fn package_module_key(pkg: &Package) -> String {
 /// compiler's own syntax errors are worded differently (`syntax error:
 /// unexpected }, expected expression`), and guff does not phrase them. The
 /// run still fails, as upstream's does (issue #351).
+///
+/// The lister's `missing function body` is no answer of this check: the
+/// compiler says it only of a package without any other error.
 pub fn dependency_compile_error(pkg: &Package) -> Option<String> {
-    if let Some(e) = pkg.errors.iter().find(|e| e.kind == ErrorKind::List && e.msg.starts_with("# ")) {
+    if let Some(e) = pkg.errors.iter().find(|e| e.kind == ErrorKind::List && e.msg.starts_with("# ") && !is_missing_body_report(&e.msg)) {
         return Some(e.msg.clone());
     }
     let parse: Vec<(guff::position::Position, &str)> = pkg

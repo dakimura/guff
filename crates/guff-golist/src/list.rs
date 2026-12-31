@@ -30,7 +30,7 @@ pub struct ListConfig {
     /// means what this lister already does — see [`vendor_for_mod_flag`].
     pub mod_flag: Option<String>,
     /// golangci-lint's load asks for export data, so `go list -export`
-    /// compiles each root and its compile errors become package errors
+    /// compiles what it lists and compile errors become package errors
     /// (`missing function body`, see `funcbody`), and resolves the
     /// `//go:embed` patterns of the files that are not tests.
     pub upstream_export_data: bool,
@@ -284,10 +284,9 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 } else {
                     modmeta_session.import_dir(&ctxt, dir, &key, include_tests)
                 };
-                // Only roots are compiled where it shows: a dependency's
-                // compile error is compiler text on the importer's
-                // `could not import`, which guff does not phrase.
-                let body_scan = if cfg.upstream_export_data && *is_root {
+                // `-export` compiles the dependencies too, and one that fails
+                // is `could not import` on the root that imports it.
+                let body_scan = if cfg.upstream_export_data && GodebugCheck::checks(*is_root, module) {
                     result
                         .as_ref()
                         .ok()

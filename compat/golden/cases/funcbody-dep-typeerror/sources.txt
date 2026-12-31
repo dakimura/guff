@@ -1,0 +1,6 @@
+# <dest>  <repo-relative source>
+dep/go.mod  compat/golden/cases/funcbody-dep-typeerror/dep_go.mod.txt
+dep/a/a.go  compat/golden/cases/funcbody-dep-typeerror/dep_a_a.go.txt
+dep/b/b.go  compat/golden/cases/funcbody-dep-typeerror/dep_b_b.go.txt
+c/c.go  compat/golden/cases/funcbody-dep-typeerror/c_c.go.txt
+other/other.go  compat/golden/cases/funcbody-dep-typeerror/other_other.go.txt

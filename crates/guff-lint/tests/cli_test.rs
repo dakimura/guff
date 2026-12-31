@@ -2065,12 +2065,25 @@ func TestX(t *testing.T) { a.F() }\n"),
     let compile_both: &[(&str, &str)] = &[broken_a, broken_b, r_on_b];
     let compile_middle: &[(&str, &str)] =
         &[("a/a.go", "package a\n\nfunc F() int { return 1 }\n"), broken_b, r_on_b];
+    // `b` is no root and is not built either: what is wrong with it is not
+    // said on `r`. Five runs of golangci-lint out of five.
+    let unbuilt_body: &[(&str, &str)] = &[
+        broken_a,
+        ("b/b.go", "package b\n\nimport \"example.com/m/a\"\n\nfunc H() { a.F() }\n\nfunc own()\n"),
+        r_on_b,
+    ];
+    let unbuilt_directive: &[(&str, &str)] = &[
+        broken_a,
+        ("b/b.go", "//go:debug foo=1\npackage b\n\nimport \"example.com/m/a\"\n\nfunc H() { a.F() }\n"),
+        r_on_b,
+    ];
     const A_COMPILE: &str = "# example.com/m/a\na/a.go:3:23: cannot use \"s\" (untyped string constant) as \
 int value in return statement";
     const A_ERR: &str = "# example.com/m/a\na/a.go:1:1: invalid //go:debug: unknown //go:debug setting \"foo\"";
     let a_import = |file: &str, line: &str, src: &str, caret: &str| {
         format!("{file}:{line}: could not import example.com/m/a (-: {A_ERR}) (typecheck)\n{src}\n{caret}^\n")
     };
+    let a_alone = format!("a/a.go:1: : {A_COMPILE} (typecheck)\npackage a\n");
     // (name, files, patterns, want stdout)
     let cases: Vec<(&str, &[(&str, &str)], &[&str], String)> = vec![
         ("chain", chain, &["./r/..."], format!(
@@ -2106,6 +2119,9 @@ example.com/m/a (-: {A_COMPILE})) (typecheck)\nimport \"example.com/m/b\"\n     
         ("compile-middle", compile_middle, &["./r/..."], "r/r.go:3:8: could not import example.com/m/b \
 (-: # example.com/m/b\nb/b.go:5:34: cannot use 1 (untyped int constant) as string value in variable \
 declaration) (typecheck)\nimport \"example.com/m/b\"\n       ^\n".to_string()),
+        ("unbuilt-body", unbuilt_body, &["./a/...", "./r/..."], a_alone.clone()),
+        ("unbuilt-type", compile_both, &["./a/...", "./r/..."], a_alone.clone()),
+        ("unbuilt-directive", unbuilt_directive, &["./a/...", "./r/..."], a_alone),
     ];
     let lint = |module: &std::path::Path, config: &str, patterns: &[&str]| {
         std::fs::write(module.join(".golangci.yml"), config).unwrap();
