@@ -233,8 +233,10 @@ fn parse_file_header(content: &[u8]) -> Result<(&[u8], Option<&[u8]>, bool), Mat
             saw_binary_only = true;
         }
 
+        // A line that ends with its comment, or is blank after one, goes on to
+        // the next: `//go:build` may stand below a `/* license */`.
         let mut line = trimmed;
-        loop {
+        while !line.is_empty() {
             if in_slash_star {
                 if let Some(i) = find_subslice(line, b"*/") {
                     in_slash_star = false;

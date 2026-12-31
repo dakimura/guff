@@ -301,6 +301,8 @@ impl Context {
             }
             return Err(BuildError::NoGo(NoGoError {
                 dir: pkg.dir.clone(),
+                ignored_go_files: std::mem::take(&mut pkg.ignored_go_files),
+                name: std::mem::take(&mut pkg.name),
             }));
         }
 

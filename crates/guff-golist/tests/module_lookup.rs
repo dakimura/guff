@@ -95,7 +95,8 @@ fn an_import_is_looked_for_in_every_module_that_could_hold_it() {
         ("no Go file", require, API, &[("main/api/README", "")], ok("cache/ex.com/x/api@v1.0.0 ex.com/x/api")),
         ("a directory x.go", require, API, &[("main/api/x.go/README", "")], ok("cache/ex.com/x/api@v1.0.0 ex.com/x/api")),
         ("no Go file at all", "", API, &[("main/api/README", "")], Err(BailReason::PackageError)),
-        ("excluded", "", API, &[("main/api/a.go", "//go:build ignore\n\npackage p\n")], Err(BailReason::PackageError)),
+        // One the build excludes is found all the same, with its error.
+        ("excluded", "", API, &[("main/api/a.go", "//go:build ignore\n\npackage p\n")], ok("main/api ex.com/x main")),
         // Below a `replace` to a directory.
         (
             "replaced, nested",

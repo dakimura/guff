@@ -112,6 +112,12 @@ impl Package {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoGoError {
     pub dir: PathBuf,
+    /// `IgnoredGoFiles`: what a build constraint or the file name leaves out.
+    /// Without the test files when those were not asked for.
+    pub ignored_go_files: Vec<String>,
+    /// `Name`: set by the files that import "C" when cgo is off, which are
+    /// read before they are left out.
+    pub name: String,
 }
 
 impl std::fmt::Display for NoGoError {

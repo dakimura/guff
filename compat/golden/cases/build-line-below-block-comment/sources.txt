@@ -1,0 +1,7 @@
+# <dest>  <repo-relative source>
+a/v.go  compat/golden/cases/build-line-below-block-comment/a_v.go.txt
+a/one_line.go  compat/golden/cases/build-line-below-block-comment/a_one_line.go.txt
+a/lines.go  compat/golden/cases/build-line-below-block-comment/a_lines.go.txt
+a/tight.go  compat/golden/cases/build-line-below-block-comment/a_tight.go.txt
+a/test_test.go  compat/golden/cases/build-line-below-block-comment/a_test_test.go.txt
+other/bad.go  compat/isolate/fixtures/errorlint/bad.go

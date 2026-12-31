@@ -117,3 +117,31 @@ fn match_tag_records_consulted_tags() {
     let tags = tags.unwrap();
     assert!(tags.contains("linux"));
 }
+
+/// `parseFileHeader` goes on past a block comment, on its last line and on the
+/// blank ones after it. Each answer is `build.Context.MatchFile`'s (go1.27.5).
+#[test]
+fn build_lines_around_block_comments() {
+    for (header, want) in [
+        ("/* license */\n\n//go:build never\n\n", false),
+        ("/*\nlicense\n*/\n\n//go:build never\n\n", false),
+        ("/*\nlicense\n*/\n//go:build never\n", false),
+        ("// a\n/* b */\n\n//go:build never\n", false),
+        ("/* a */ /* b */\n\n//go:build never\n", false),
+        ("/* a */ // b\n\n//go:build never\n", false),
+        ("/* a\n*/ /* b\n*/\n//go:build never\n", false),
+        ("//go:build never\n\n/* license */\n\n", false),
+        // No line of its own.
+        ("/* a */ //go:build never\n\n", true),
+        ("/*\n//go:build never\n*/\n\n", true),
+        // `+build` has to come before any block comment.
+        ("/* license */\n\n// +build never\n\n", true),
+        ("// +build never\n\n/* license */\n\n", false),
+        ("package p\n\n//go:build never\n\n", true),
+    ] {
+        let content = format!("{header}package p\n");
+        assert_eq!(ctx("darwin", "arm64").match_file("a.go", content.as_bytes()).unwrap(), want, "{header:?}");
+    }
+    let twice = b"//go:build never\n\n/* license */\n\n//go:build never\n\npackage p\n";
+    assert!(ctx("darwin", "arm64").match_file("a.go", twice).is_err());
+}

@@ -1,0 +1,18 @@
+# Golden case: a `//go:build` line below a `/* license */` counts. Each of the
+# excluded files would be a type error (`V redeclared`), which leaves nothing
+# but `typecheck` in the report.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

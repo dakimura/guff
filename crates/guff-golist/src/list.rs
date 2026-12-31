@@ -246,8 +246,9 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         Some(v) if v.trim().parse::<u8>().unwrap_or(1).max(1) >= 2
     );
     let mut bfs_levels: Vec<(usize, u128, u128)> = Vec::new();
-    // What `...` reached and found no buildable file in.
-    let mut left_out: FxHashSet<String> = FxHashSet::default();
+    // What `...` reached and found no buildable file in: no root, but `go list`
+    // has it as a dependency of what imports it. `None`: see [`is_excluded`].
+    let mut left_out: FxHashMap<String, Option<ListPackage>> = FxHashMap::default();
     while !queue.is_empty() {
         let batch: Vec<(String, PathBuf, ResolvedModule, bool)> = queue.drain(..).collect();
         let level_width = batch.len();
@@ -314,17 +315,39 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     // `MatchDirs` leaves out only what has no Go file. Any
                     // other error (`found packages a and b`) is reported on
                     // the package, or on what imports it.
-                    if !matches!(e, guff_build::BuildError::NoGo(_)) {
+                    let guff_build::BuildError::NoGo(e) = e else {
                         return Err(Bail::new(
                             BailReason::PackageError,
                             format!("{}: {e}", dir.display()),
                         ));
-                    }
+                    };
                     if is_root {
-                        left_out.insert(pkg_path);
+                        let pkg = is_excluded(&e).then(|| excluded_package(pkg_path.clone(), &module, e));
+                        left_out.insert(pkg_path, pkg);
                         continue;
                     }
-                    return Err(imported_without_files(&pkg_path));
+                    // A dependency's test files were passed over. With one
+                    // that is not excluded it is a package without an error,
+                    // which only fails to build. (Unless it is a command:
+                    // `is a program, not an importable package`. Or `internal`:
+                    // whether it may be imported is not looked at here.)
+                    match ctxt.scan_dir(&dir, true) {
+                        Ok(p)
+                            if p.name != "main"
+                                && !pkg_path.split('/').any(|elem| elem == "internal")
+                                && headers_are_plain(&p.dir, &p.ignored_go_files) =>
+                        {
+                            without_tests(p)
+                        }
+                        Err(guff_build::BuildError::NoGo(e))
+                            if is_excluded(&e) && headers_are_plain(&e.dir, &e.ignored_go_files) =>
+                        {
+                            direct_imports.insert(pkg_path.clone(), Vec::new());
+                            packages.insert(pkg_path.clone(), excluded_package(pkg_path, &module, e));
+                            continue;
+                        }
+                        _ => return Err(imported_without_files(&pkg_path)),
+                    }
                 }
             };
 
@@ -385,8 +408,14 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     }
 
     if !left_out.is_empty() {
-        if let Some(id) = direct_imports.values().flatten().find(|id| left_out.contains(*id)) {
-            return Err(imported_without_files(id));
+        let imported: FxHashSet<String> =
+            direct_imports.values().flatten().filter(|id| left_out.contains_key(*id)).cloned().collect();
+        for id in imported {
+            let Some(pkg) = left_out.remove(&id).flatten().filter(|p| files_are_plain(&p.ignored_files)) else {
+                return Err(imported_without_files(&id));
+            };
+            direct_imports.insert(id.clone(), Vec::new());
+            packages.insert(id, pkg);
         }
     }
 
@@ -448,8 +477,60 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     Ok(response)
 }
 
-/// `go list` words it: `no required module provides package p`, or `build
-/// constraints exclude all Go files in p`.
+/// Whether file names and build constraints are all there is to it. Of a file
+/// that only cgo being off leaves out, `go list` looks at more: a malformed
+/// `#cgo` line is its error, and nothing can import a `package main`.
+fn is_excluded(e: &guff_build::NoGoError) -> bool {
+    !e.ignored_go_files.is_empty() && e.name.is_empty()
+}
+
+/// [`files_are_plain`] for the files called `names` in `dir`.
+fn headers_are_plain(dir: &Path, names: &[String]) -> bool {
+    files_are_plain(&abs_join(dir, names))
+}
+
+/// Whether nothing is wrong with the package clause and the imports of these
+/// excluded files. `cmd/go`'s module index reads them before it looks at any
+/// constraint, and an error there is the package's (`expected 'package', found
+/// 'EOF'`), in place of `build constraints exclude all Go files`.
+fn files_are_plain(files: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .all(|f| std::fs::read(f).is_ok_and(|content| guff_build::go_source::header_is_plain(&content)))
+}
+
+/// A package all of whose files are excluded, as `go list -e` lists it where
+/// something imports it. `setLoadPackageDataError` gives a `NoGoError` no
+/// position: the import is not what is at fault.
+fn excluded_package(pkg_path: String, module: &ResolvedModule, e: guff_build::NoGoError) -> ListPackage {
+    ListPackage {
+        id: pkg_path.clone(),
+        name: String::new(),
+        pkg_path,
+        go_files: Vec::new(),
+        compiled_go_files: Vec::new(),
+        ignored_files: abs_join(&e.dir, &e.ignored_go_files),
+        imports: Vec::new(),
+        deps: Vec::new(),
+        module: (!module.standard).then(|| to_list_module(module)),
+        standard: module.standard,
+        dep_only: true,
+        for_test: String::new(),
+        has_cgo: false,
+        cgo_files: Vec::new(),
+        embed_patterns: Vec::new(),
+        embed_files: Vec::new(),
+        errors: vec![ListError {
+            pos: String::new(),
+            msg: format!("build constraints exclude all Go files in {}", e.dir.display()),
+            from_build: false,
+        }],
+        dir: e.dir,
+    }
+}
+
+/// For `go list` to word: `no required module provides package p`, `no Go
+/// files in p`, or what [`is_excluded`] does not cover.
 fn imported_without_files(pkg_path: &str) -> Bail {
     Bail::new(
         BailReason::PackageError,
@@ -1847,7 +1928,9 @@ fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
     }
     let failed: FxHashSet<String> = packages
         .values()
-        .filter(|p| !p.errors.is_empty())
+        // What is imported and has only test files fails to build: `no non-test
+        // Go files in p`.
+        .filter(|p| !p.errors.is_empty() || (p.go_files.is_empty() && p.id != "unsafe"))
         .map(|p| p.id.clone())
         .collect();
     for pkg in packages.values_mut() {

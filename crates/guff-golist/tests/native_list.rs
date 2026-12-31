@@ -1152,3 +1152,141 @@ fn std_and_module_importers_resolve_the_same_path_apart() {
         let _ = fs::remove_dir_all(&tmp);
     }
 }
+
+/// Imported packages without a buildable non-test file. Every expectation is
+/// what `go list -e -deps [-test]` (go1.27.5) printed for this tree.
+#[test]
+fn imported_packages_the_build_excludes() {
+    let tmp = std::env::temp_dir().join(format!("guff-golist-excluded-{}-{}", std::process::id(), unique_suffix()));
+    let never = |p: &str| format!("//go:build never\n\npackage {p}\n");
+    let m = |s: &str| format!("example.com/m/{s}");
+    write(
+        &tmp.join("go.mod"),
+        "module example.com/m\n\ngo 1.22\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ./dep\n",
+    );
+    write(&tmp.join("dep/go.mod"), "module example.com/dep\n\ngo 1.22\n");
+    let imports: String = ["dep/p", "dep/q", "m/bc", "m/ex", "m/ext", "m/hc", "m/testonly", "m/testonlyx"]
+        .iter()
+        .map(|p| format!("\t_ \"example.com/{p}\"\n"))
+        .collect();
+    write(&tmp.join("a/a.go"), &format!("package a\n\nimport (\n{imports})\n"));
+    write(&tmp.join("a/a_test.go"), "package a\n\nimport _ \"example.com/m/ex2\"\n");
+    for p in ["ex", "ex2", "lone", "hc", "ext", "testonlyx"] {
+        write(&tmp.join(p).join("x.go"), &never(p));
+    }
+    write(&tmp.join("ext/x_test.go"), &never("ext"));
+    write(&tmp.join("hc/x.c"), "int x;\n");
+    write(&tmp.join("bc/x.go"), "/*\nlicense\n*/\n\n//go:build never\n\npackage bc\n");
+    write(&tmp.join("testonly/x_test.go"), "package testonly\n");
+    write(&tmp.join("testonlyx/x_test.go"), "package testonlyx_test\n");
+    write(&tmp.join("dep/p/x.go"), &never("p"));
+    write(&tmp.join("dep/q/q_test.go"), "package q\n");
+
+    // Reached by the walk as well (`./...`), and by the import alone (`./a`).
+    for (pattern, tests) in [("./...", true), ("./...", false), ("./a", true), ("./a", false)] {
+        let cfg = ListConfig {
+            dir: tmp.clone(),
+            tests,
+            need_deps: true,
+            gomodcache: Some(tmp.join("empty-cache")),
+            ..ListConfig::default()
+        };
+        let resp = list_packages(&cfg, &[pattern.to_string()]).expect("list");
+        let find = |id: &str| resp.packages.iter().find(|p| p.id == id);
+        let excluded = |id: &str, dir: &str, ignored: &[&str]| {
+            let p = find(id).unwrap_or_else(|| panic!("{pattern} {tests}: no {id}"));
+            // Collected from its components: the message has the OS separator.
+            let dir: std::path::PathBuf = tmp.join(dir).components().collect();
+            assert_eq!(p.errors.len(), 1, "{id}: {:?}", p.errors);
+            assert_eq!(p.errors[0].pos, "", "{id}");
+            assert_eq!(p.errors[0].msg, format!("build constraints exclude all Go files in {}", dir.display()));
+            assert_eq!(p.ignored_files, ignored.iter().map(|f| dir.join(f)).collect::<Vec<_>>(), "{id}");
+            assert!(p.dep_only && p.name.is_empty() && p.go_files.is_empty() && p.deps.is_empty(), "{id}: {p:?}");
+            assert!(p.module.is_some() && !resp.roots.contains(&p.id), "{id}");
+        };
+        excluded("example.com/dep/p", "dep/p", &["x.go"]);
+        for p in ["bc", "ex", "hc"] {
+            excluded(&m(p), p, &["x.go"]);
+        }
+        excluded(&m("ext"), "ext", &["x.go", "x_test.go"]);
+        assert_eq!(find(&m("ex2")).is_some(), tests, "{pattern}: imported by a test only");
+        if tests {
+            excluded(&m("ex2"), "ex2", &["x.go"]);
+        }
+        assert!(find(&m("lone")).is_none(), "nothing imports it");
+        for (id, name) in [("example.com/dep/q", "q"), (&m("testonly"), "testonly"), (&m("testonlyx"), "testonlyx")] {
+            let p = find(id).unwrap_or_else(|| panic!("{pattern} {tests}: no {id}"));
+            assert_eq!(p.name, name);
+            assert!(p.errors.is_empty() && p.go_files.is_empty(), "{id}: {p:?}");
+        }
+        let a = find(&m("a")).unwrap();
+        assert!(a.errors.is_empty() && a.deps.contains(&m("ex")) && a.deps.contains(&"example.com/dep/p".to_string()));
+    }
+
+    // `no Go files in <dir>`, `import "p" is a program, not an importable
+    // package`, `use of internal package p not allowed` and what is wrong with
+    // the header of an excluded file are left to `go list`.
+    write(&tmp.join("und/_x.go"), "package und\n");
+    write(&tmp.join("u/u.go"), "package u\n\nimport _ \"example.com/m/und\"\n");
+    write(&tmp.join("cmd/x_test.go"), "package main\n");
+    write(&tmp.join("v/v.go"), "package v\n\nimport _ \"example.com/m/cmd\"\n");
+    let cfg = ListConfig {
+        dir: tmp.clone(),
+        need_deps: true,
+        gomodcache: Some(tmp.join("empty-cache")),
+        ..ListConfig::default()
+    };
+    let mut left_to_go = vec!["./u".to_string(), "./v".to_string()];
+    let mut imported_by = |name: &str, path: &str| {
+        write(&tmp.join(name).join("a.go"), &format!("package a\n\nimport _ \"{path}\"\n"));
+        left_to_go.push(format!("./{name}"));
+    };
+    write(&tmp.join("dep/internal/k/x_test.go"), "package k\n");
+    imported_by("i1", "example.com/dep/internal/k");
+    write(&tmp.join("dep/internal/x.go"), &never("internal"));
+    write(&tmp.join("dep/internal/x_test.go"), "package internal\n");
+    imported_by("i2", "example.com/dep/internal");
+    for (i, rest) in [
+        "",
+        "package {{.Name}}\n",
+        "<<<<<<< HEAD\npackage k\n",
+        "package k\n\nimport",
+        "package k\n\nimport (\n",
+        "package k\n\nimport (\n\t\"fmt\"\n",
+        "package k\n\nimport \"fmt\n",
+        "package k\n\nimport fmt\n",
+        "package k\n\nimport \"a b\"\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        write(&tmp.join(format!("h{i}/x.go")), &format!("//go:build never\n\n{rest}"));
+        imported_by(&format!("ih{i}"), &m(&format!("h{i}")));
+        write(&tmp.join(format!("t{i}/x.go")), &format!("//go:build never\n\n{rest}"));
+        write(&tmp.join(format!("t{i}/x_test.go")), "package k\n");
+        imported_by(&format!("it{i}"), &m(&format!("t{i}")));
+    }
+    write(&tmp.join("hos/x_plan9.go"), "package {{.Name}}\n");
+    imported_by("ihos", &m("hos"));
+    // The walk reaches the excluded package itself.
+    left_to_go.push("./...".to_string());
+    for pattern in &left_to_go {
+        let bail = list_packages(&cfg, &[pattern.to_string()]).unwrap_err();
+        assert_eq!(bail.reason, BailReason::PackageError, "{bail}");
+    }
+
+    // An importer of a package that does not build is not built either, and
+    // only that would find its bad `//go:debug`.
+    let bad = "//go:debug bogus=1\n\npackage main\n\n";
+    write(&tmp.join("w/w.go"), bad);
+    write(&tmp.join("w1/w.go"), &format!("{bad}import _ \"example.com/m/testonly\"\n"));
+    write(&tmp.join("w2/w.go"), &format!("{bad}import _ \"example.com/m/ex\"\n"));
+    let cfg = ListConfig { upstream_export_data: true, ..cfg };
+    for (dir, errors) in [("w", 1), ("w1", 0), ("w2", 0)] {
+        let resp = list_packages(&cfg, &[format!("./{dir}")]).expect("list");
+        let w = resp.packages.iter().find(|p| p.id == m(dir)).unwrap();
+        assert_eq!(w.errors.len(), errors, "{dir}: {:?}", w.errors);
+    }
+
+    let _ = fs::remove_dir_all(&tmp);
+}
