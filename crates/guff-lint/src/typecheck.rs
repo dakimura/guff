@@ -251,14 +251,8 @@ pub fn issues_from_package_errors(
             if !matches!(err.kind, ErrorKind::List | ErrorKind::Parse) {
                 continue;
             }
-            // A build-action error (the compiler's report, an invalid
-            // `//go:debug`, a missing function body) of a root that never got
-            // built: see [`withdrawn_build_errors`].
-            if withdrawn
-                && err.kind == ErrorKind::List
-                && err.pos.is_empty()
-                && (pkg.cgo_failed || err.msg.starts_with("# "))
-            {
+            // Of a root that never got built: see [`withdrawn_build_errors`].
+            if withdrawn && is_build_error(pkg, err) {
                 continue;
             }
             let (pos, msg) = anchor_to_first_file(&err.pos, &err.msg, pkg, base);
@@ -287,6 +281,12 @@ pub fn issues_from_package_errors(
         }
     }
     out
+}
+
+/// Whether `err` is from the build action: the compiler's report, an invalid
+/// `//go:debug`, a missing function body, cgo's.
+fn is_build_error(pkg: &Package, err: &guff_packages::Error) -> bool {
+    err.kind == ErrorKind::List && err.pos.is_empty() && (pkg.cgo_failed || err.msg.starts_with("# "))
 }
 
 /// Errors guff knows of and golangci-lint does not print, by the id of the root.
@@ -539,7 +539,14 @@ pub fn package_loader_error(roots: &[Arc<Package>]) -> Option<guff_packages::Loa
 /// package per path, so later specs are silent). A root none of whose
 /// dependencies failed — the common case — costs a hash lookup; files are
 /// read only once some package in the graph has a `go list` error.
-pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>]) -> Vec<Issue> {
+///
+/// `builds` is [`withdrawn_build_errors`]: a root whose only error is withdrawn
+/// has none to show in place of its imports'.
+pub fn issues_from_import_failures(
+    roots: &[Arc<Package>],
+    all: &[Arc<Package>],
+    builds: &HashSet<String>,
+) -> Vec<Issue> {
     if !all
         .iter()
         .chain(roots)
@@ -552,12 +559,17 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         by_id: &by_id,
         memo: HashMap::new(),
     };
+    let shows_own_error = |failures: &mut Failures, root: &Arc<Package>| {
+        failures.own_error(root).is_some()
+            && !(builds.contains(&root.id)
+                && root.errors.iter().filter(|e| e.kind == ErrorKind::List).all(|e| is_build_error(root, e)))
+    };
     let failing: Vec<&Arc<Package>> = roots.iter().filter(|r| failures.of(r).is_some()).collect();
     let failing_roots = FailingRoots::new(failing.iter().copied());
     // Rings one of whose roots has an error of its own to print.
     let own_error_rings: HashSet<usize> = failing
         .iter()
-        .filter(|r| failures.own_error(r).is_some())
+        .filter(|r| shows_own_error(&mut failures, r))
         .filter_map(|r| failing_roots.ring_of(r))
         .collect();
 
@@ -570,7 +582,7 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         // import's. (A root whose invalid `//go:debug` was withdrawn because
         // a dependency failed has none, and does get `could not import`. The
         // same goes for cgo's error.)
-        if failures.own_error(root).is_some() {
+        if shows_own_error(&mut failures, root) {
             continue;
         }
         // A dependency that is itself linted and fails cancels the run before
@@ -952,7 +964,7 @@ mod tests {
         let r = pkg("x/r", vec![r_go.clone(), r2_go], vec![b.clone(), c.clone()], None);
         let all = vec![a.clone(), b.clone(), c, r.clone()];
 
-        let issues = issues_from_import_failures(&[r.clone()], &all);
+        let issues = issues_from_import_failures(&[r.clone()], &all, &HashSet::new());
         // One issue per path, at its first spec; the middle position is absolute.
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!((issues[0].filename.as_str(), issues[0].line, issues[0].column),
@@ -962,25 +974,35 @@ mod tests {
             format!("could not import x/b ({}:3:8: could not import x/a (-: # x/a\nbad))", b_go.display())
         );
         // `b` a root too: it reports, and cancels `r`.
-        let issues = issues_from_import_failures(&[r.clone(), b.clone()], &all);
+        let issues = issues_from_import_failures(&[r.clone(), b.clone()], &all, &HashSet::new());
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].filename, b_go.to_str().unwrap());
         // `a` a root: neither reports here (its own error is `issues_from_package_errors`'s).
-        assert!(issues_from_import_failures(&[r.clone(), b, a.clone()], &all).is_empty());
+        assert!(issues_from_import_failures(&[r.clone(), b, a.clone()], &all, &HashSet::new()).is_empty());
         // With tests on, the linted variant is `x/a [x/a.test]` and `r`'s
         // chain reaches plain `x/a`: it is still cancelled (matched by path).
         let a_test = pkg("x/a [x/a.test]", vec![], vec![], Some("# x/a [x/a.test]\nbad"));
         let mut all_t = all.clone();
         all_t.push(a_test.clone());
-        assert!(issues_from_import_failures(&[r.clone(), a_test], &all_t).is_empty());
+        assert!(issues_from_import_failures(&[r.clone(), a_test], &all_t, &HashSet::new()).is_empty());
         assert_eq!(id_path("x/a [x/a.test]"), "x/a");
         assert_eq!(id_path("x/a_test [x/a.test]"), "x/a_test");
+        // Its own error is the build's, which never ran: the import's shows.
+        let r_debug = Arc::new(Package {
+            errors: vec![guff_packages::Error { pos: String::new(), msg: "# x/r\nbad".into(), kind: ErrorKind::List }],
+            ..(*r).clone()
+        });
+        let roots = [r_debug];
+        let builds = withdrawn_build_errors(&roots, &all);
+        assert_eq!(issues_from_import_failures(&roots, &all, &builds).len(), 1);
+        let withdrawn = WithdrawnErrors { builds, ..Default::default() };
+        assert!(issues_from_package_errors(&roots, Path::new("/m"), &withdrawn).is_empty());
         // A root with its own `go list` error is never type-checked.
         let r_own = Arc::new(Package {
             errors: vec![guff_packages::Error { pos: "r.go:1:1".into(), msg: "own".into(), kind: ErrorKind::List }],
             ..(*r).clone()
         });
-        assert!(issues_from_import_failures(&[r_own], &all).is_empty());
+        assert!(issues_from_import_failures(&[r_own], &all, &HashSet::new()).is_empty());
     }
 
     #[test]
@@ -1053,7 +1075,7 @@ mod tests {
             let (roots, all) = ([r.clone()], [a, r]);
             let withdrawn = WithdrawnErrors { builds: withdrawn_build_errors(&roots, &all), ..Default::default() };
             let mut issues = issues_from_package_errors(&roots, dir.path(), &withdrawn);
-            issues.extend(issues_from_import_failures(&roots, &all));
+            issues.extend(issues_from_import_failures(&roots, &all, &withdrawn.builds));
             issues.into_iter().map(|i| (i.line, i.text)).collect::<Vec<_>>()
         };
         // No `# x/r` line: cmd/go refuses the flag itself.
@@ -1075,7 +1097,7 @@ mod tests {
             cgo_failed: true,
             ..Package::default()
         });
-        let issues = issues_from_import_failures(&[r.clone()], &[r]);
+        let issues = issues_from_import_failures(&[r.clone()], &[r], &HashSet::new());
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!((issues[0].line, &issues[0].text), (3, &both[0].1));
     }

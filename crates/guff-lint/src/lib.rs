@@ -1096,7 +1096,7 @@ pub(crate) fn run_linters_on_graph(
     };
     let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
         withdrawn_errors.cancelled = crate::typecheck::cancelled_roots(&packages, all_packages);
-        crate::typecheck::issues_from_import_failures(roots, all_packages)
+        crate::typecheck::issues_from_import_failures(roots, all_packages, &withdrawn_errors.builds)
     } else {
         Vec::new()
     };
