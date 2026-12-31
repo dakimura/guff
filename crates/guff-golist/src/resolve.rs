@@ -10,6 +10,7 @@ use guff_build::{module_import_dir, Replace};
 
 use crate::bail::{Bail, BailReason};
 use crate::build_list::BuildListModule;
+use crate::gosum::GoSum;
 use crate::graph;
 use crate::list::go_version_less;
 use crate::modcache::{module_dir, ModCache};
@@ -63,6 +64,8 @@ pub struct Resolver<'a> {
     cache: &'a ModCache,
     goroot: &'a Path,
     vendor: Option<&'a VendorIndex>,
+    /// `mustHaveSums`: `None` in a workspace and with a `vendor/`.
+    sums: Option<GoSum>,
     /// The build list, by module path.
     modules: FxHashMap<String, Module<'a>>,
     /// Whether a directory of `vendor/` that `modules.txt` does not name is a
@@ -126,6 +129,7 @@ impl<'a> Resolver<'a> {
             cache,
             goroot,
             vendor,
+            sums: (vendor.is_none() && !workspace.has_go_work()).then(|| GoSum::next_to_go_mod(&workspace.root)),
             modules,
             unlisted_vendored: go_version_less(workspace.go_version.as_deref().unwrap_or("1.16"), "1.23"),
             main_go: match &workspace.modules[..] {
@@ -337,12 +341,22 @@ impl<'a> Resolver<'a> {
             Some((r, _)) => (self.cached_module(&r.new_path, &r.new_version)?, r.new_version.as_str(), false),
             None => (self.cached_module(mod_path, version)?, version, false),
         };
+        // Of every module that could hold it, as upstream: without the sum of
+        // one, whether the package is in that one too is not known.
+        let sums = self.sums.as_ref().filter(|_| !is_local);
+        let actual = replace.map_or(mod_path, |(r, _)| r.new_path.as_str());
+        if let Some(sums) = sums {
+            sums.check_module(&self.cache.root, actual, version)?;
+        }
         let Some(dir) = self.dir_in_module(import_path, mod_path, &mod_dir, is_local) else {
             return Ok(None);
         };
+        if let Some(sums) = sums {
+            // Asked only of the one that has the package.
+            sums.check_go_mod(&self.cache.root, actual, version).or_else(|e| if is_go_dir(&dir) { Err(e) } else { Ok(()) })?;
+        }
         if implicit && !is_local {
-            let declared = replace.map_or(mod_path, |(r, _)| r.new_path.as_str());
-            graph::check_implicit(&mod_dir, &[mod_path, declared], toolchain_version(self.goroot).as_deref())?;
+            graph::check_implicit(&mod_dir, &[mod_path, actual], toolchain_version(self.goroot).as_deref())?;
         }
         // Only a local module's is read: its packages are the ones checked for
         // whether they compile (`in_local_module`), and nothing else asks.

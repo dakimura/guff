@@ -5130,7 +5130,7 @@ kubevirt の warm が 0.4s を一覧に使うのは、エラーのある一覧�
 
 **残り**:
 - ~~kubevirt を macOS で `./...` すると、Linux 専用の package を import しているので `go list` に回ります（`build constraints exclude all Go files` を native が答えない）。判定の分だけ warm が約 0.06s 遅くなります。~~ → V9-147。
-- native lister は go.sum の不足を見ません（main から）。
+- ~~native lister は go.sum の不足を見ません（main から）。~~ → V9-151。
 - vendor を使わない workspace で、`replace` されたモジュールの `Module.Version` に置き換え先の版を入れます（`go list` は元の版。main から）。読むコードは無いので指摘は変わりません。
 - `[P.test]` の `EmbedFiles` に、native はテスト用の embed も入れます（main から）。値を読む linter は無いので指摘は変わりません。
 
@@ -5297,6 +5297,29 @@ goimports を自分の設定で有効にしているのは、この中では kub
 - 作業ディレクトリのモジュールの**中**のファイルで、go が go.mod を拒む形: 食い違う `vendor/`、依存がもっと新しい版を要る古い go.mod、無い toolchain、不正な `GOFLAGS`・`GO111MODULE`・`GOEXPERIMENT`・`godebug`。main から同じです。別モジュールのファイルでは、不正な環境変数と `godebug`、`exclude` のある古い go.mod、直接 require していないモジュールが新しい版を要る古い go.mod だけが残ります（最後のものは `go build` が「updates to go.mod needed」で止まる木で、版によって package 名も違うときだけ誤ります）。
 - 作業ディレクトリがどのモジュールにも無い形（main から同じ差）。
 - go.sum のハッシュが module cache の中身と違うモジュールを、上流は無視しますが guff は使います。
+
+### V9-151 — `modules-download-mode: readonly` と `vendor/` がある repo でも、`go list` を起動しない（**完了 / 2027-01-01。`--no-cache` で cilium の wall 2.62s → 1.00s、karmada 1.38s → 0.49s、podman 0.53s → 0.24s**）
+
+`-mod=readonly` を渡すと、cmd/go は `vendor/` を見ずに module cache から読みます。native lister は「既定と違う写しを読む」という理由で `go list` に任せていました。corpus では cilium・karmada・podman がこの形です。
+
+**直し方**
+- `list.rs`（`vendor_for_mod_flag`）: `readonly` なら `vendor/` を読みません。`modules.txt` の食い違いも見ません（上流と同じ）。`-mod=mod`、既定でない `-mod=vendor`、go.work と `vendor/` がある木の `readonly` は今までどおり `go list` に任せます。
+- `gosum.rs`: module cache から読むなら go.sum の検査が要ります。`vendor/` のある repo では go.sum が欠けていても誰も気づかないので、これが無いと誤答します。`vendor/` の無い**普通の repo でも検査が無く**、main は誤答していました（COMPAT-HARDENING の同日の項）。合計が無い・module cache と違う（本体は `ziphash`、`go.mod` は中身のハッシュ）・行が壊れているときは `go list` に任せます。
+
+**実測**（開発機、repo の設定に `--enable-only=ineffassign --no-cache`、main と交互、中央値。cilium は各 4 回、karmada と podman は各 3 回、prometheus は各 10 回）:
+
+| repo | wall | CPU（user+sys） | peak RSS |
+|---|---|---|---|
+| cilium | 2.62s → 1.00s | 5.98s → 2.76s | 1662 → 1799 MiB（揺れの中） |
+| karmada | 1.38s → 0.49s | 2.82s → 1.26s | 1013 → 917 MiB |
+| podman | 0.53s → 0.24s | 1.29s → 0.68s | 378 → 355 MiB |
+| prometheus（対照） | 0.52s → 0.54s | 1.17s → 1.17s | 1029 → 1026 MiB |
+
+効くのは初回と CI です。2 回目以降は、main でも `go list` の答えのキャッシュが効きます。`go list` の CPU は guff の instructions には入りません。go.sum の検査の費用は測れませんでした（prometheus の一覧 2 回分で 4,292M → 4,290M 命令）。
+
+**同一性**: 3 repo の設定のまま（件数の上限なし）の出力は main と同じで、cold と warm も同じ。corpus 127 repo の一覧（`-mod` なし、テストの有無）は main と全部同じで、go.sum のために `go list` に回るようになった repo はありません。
+
+**残り**: COMPAT-HARDENING の同日の項。
 
 ## 4. 次のセッションへの引き継ぎ
 

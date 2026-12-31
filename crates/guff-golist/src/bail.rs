@@ -37,13 +37,17 @@ pub enum BailReason {
     GoWork,
     /// `vendor/` directory present without usable `modules.txt`.
     Vendor,
+    /// `go.sum` has no checksum of a module that packages come from, or another
+    /// one than the module cache.
+    GoSum,
     /// `exclude` / `retract` in go.mod (conservative).
     ExcludeOrRetract,
     /// Unsupported pattern (only `.` / `./...` / abs / main-module paths).
     UnsupportedPattern,
     /// Formerly used when `Config.tests` was unsupported; kept for ABI stability.
     Tests,
-    /// Build flags other than `-tags=...` (and a `-mod=` that matches the default).
+    /// Build flags other than `-tags=...`, `-mod=readonly` and a `-mod=vendor`
+    /// that is the default.
     UnsupportedBuildFlags,
     /// A required module is not extracted under GOMODCACHE (never download).
     ModuleNotInCache,

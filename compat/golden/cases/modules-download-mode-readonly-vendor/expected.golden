@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modules-download-mode-readonly-vendor
+# Produced by running golangci-lint on compat/golden/cases/modules-download-mode-readonly-vendor/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:6:7:errcheck::Error return value of `dep.F` is not checked

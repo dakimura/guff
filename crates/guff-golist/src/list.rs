@@ -12,7 +12,7 @@ use crate::bail::{Bail, BailReason};
 use crate::modcache::ModCache;
 use crate::modmeta::{self, ModMetaKey, ModMetaSession};
 use crate::resolve::{Rejected, ResolvedModule, Resolver};
-use crate::vendor::load_vendor_index;
+use crate::vendor::{load_vendor_index, VendorIndex};
 use crate::workspace::{load_workspace, Workspace};
 
 /// Input for [`list_packages`] (mirrors the subset of `packages.Config` we need).
@@ -27,7 +27,7 @@ pub struct ListConfig {
     /// Override GOROOT (tests). `None` → `Context` default.
     pub goroot: Option<PathBuf>,
     /// `-mod=<mode>` (`run.modules-download-mode`). Only listed where it
-    /// means what this lister already does — see [`check_mod_flag`].
+    /// means what this lister already does — see [`vendor_for_mod_flag`].
     pub mod_flag: Option<String>,
     /// golangci-lint's load asks for export data, so `go list -export`
     /// compiles each root and its compile errors become package errors
@@ -147,8 +147,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     let module_root = active.dir.clone();
     let mod_file = active.mod_file.clone();
 
-    let vendor = load_vendor_index(&workspace)?;
-    check_mod_flag(cfg.mod_flag.as_deref(), &workspace.root, vendor.is_some())?;
+    let vendor = vendor_for_mod_flag(cfg.mod_flag.as_deref(), &workspace)?;
 
     // Version / exclude gates apply to the active module (the one we list from).
     // Other workspace modules are only used for path resolution.
@@ -1421,27 +1420,28 @@ fn remap_imports_with_var_map(
     }
 }
 
-/// `-mod=<mode>` is listed natively only where it changes nothing: `vendor`
-/// when this lister already resolves from `vendor/`, and `readonly` where
-/// there is no `vendor/` directory (cmd/go's default there). `-mod=mod` may
-/// rewrite go.mod, and in a workspace is an error; `-mod=vendor` without a
-/// vendor index and `-mod=readonly` next to one pick a different copy of the
-/// dependencies (or fail) — `go list` answers those. `root` is the directory
-/// of `go.work`, or of the one module.
-fn check_mod_flag(mod_flag: Option<&str>, root: &Path, vendored: bool) -> Result<(), Bail> {
-    let same_as_default = match mod_flag {
-        None => true,
-        Some("vendor") => vendored,
-        Some("readonly") => !vendored && !root.join("vendor").exists(),
-        Some(_) => false,
-    };
-    if same_as_default {
-        Ok(())
-    } else {
-        Err(Bail::new(
-            BailReason::UnsupportedBuildFlags,
-            format!("-mod={} differs from the default here", mod_flag.unwrap_or("")),
-        ))
+/// The `vendor/` to list from under `-mod=<mode>` (`setDefaultBuildMod`), `None`
+/// for the module cache: `readonly` has that read whether or not there is a
+/// `vendor/`, and nothing of a `vendor/` is looked at then.
+///
+/// Bails for `mod`, which may rewrite go.mod and in a workspace is an error, and
+/// for `vendor` where that is not the default: `go list` answers those. Also for
+/// `readonly` in a workspace with a `vendor/`: nobody has had a use for its sums
+/// there, and those of a workspace are not checked here (see [`crate::gosum`]).
+fn vendor_for_mod_flag(mod_flag: Option<&str>, workspace: &Workspace) -> Result<Option<VendorIndex>, Bail> {
+    if mod_flag == Some("readonly") {
+        if workspace.has_go_work() && workspace.root.join("vendor").exists() {
+            return Err(Bail::new(BailReason::UnsupportedBuildFlags, "-mod=readonly in a vendored workspace"));
+        }
+        return Ok(None);
+    }
+    let vendor = load_vendor_index(workspace)?;
+    match mod_flag {
+        None => Ok(vendor),
+        Some("vendor") if vendor.is_some() => Ok(vendor),
+        Some(mode) => {
+            Err(Bail::new(BailReason::UnsupportedBuildFlags, format!("-mod={mode} differs from the default here")))
+        }
     }
 }
 
@@ -2145,33 +2145,5 @@ mod linker_deps_tests {
         );
         // android/arm64 links internally (PIE supported internally).
         assert_eq!(linker_deps("android", "arm64", false), Ok(vec!["runtime"]));
-    }
-}
-
-#[cfg(test)]
-mod mod_flag_tests {
-    use super::check_mod_flag;
-
-    #[test]
-    fn only_the_mode_cmd_go_would_pick_anyway_is_listed_natively() {
-        let root = std::env::temp_dir().join(format!("guff-mod-flag-{}", std::process::id()));
-        let bare = root.join("bare");
-        let with_vendor = root.join("with-vendor");
-        std::fs::create_dir_all(&bare).unwrap();
-        std::fs::create_dir_all(with_vendor.join("vendor")).unwrap();
-
-        assert!(check_mod_flag(None, &bare, false).is_ok());
-        // Default without vendor/ is readonly; with a vendor index, vendor.
-        assert!(check_mod_flag(Some("readonly"), &bare, false).is_ok());
-        assert!(check_mod_flag(Some("vendor"), &with_vendor, true).is_ok());
-        // Anything that picks another copy, may write go.mod, or fails.
-        assert!(check_mod_flag(Some("readonly"), &with_vendor, true).is_err());
-        // A vendor/ dir that yielded no index (e.g. outside the active module).
-        assert!(check_mod_flag(Some("readonly"), &with_vendor, false).is_err());
-        assert!(check_mod_flag(Some("vendor"), &bare, false).is_err());
-        assert!(check_mod_flag(Some("mod"), &bare, false).is_err());
-        assert!(check_mod_flag(Some("mod"), &with_vendor, true).is_err());
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

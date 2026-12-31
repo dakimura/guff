@@ -175,7 +175,9 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // package p not allowed`, a `package main`, a path with `vendor` in it).
 //
 // v28: a graph tells which packages use SWIG.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v28";
+//
+// v29: a v28 graph can be of modules that `go.sum` has no checksum of.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v29";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

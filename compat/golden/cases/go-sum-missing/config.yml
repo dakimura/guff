@@ -1,0 +1,17 @@
+# Golden case: a dependency that go.sum has no checksum of. cmd/go does not use
+# it, whether or not the module cache has it, and errcheck has nothing to go by.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

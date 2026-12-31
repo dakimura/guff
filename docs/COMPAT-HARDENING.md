@@ -42506,3 +42506,17 @@ golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-d
 - `go.mod` の `toolchain` 行で PATH と違う版の Go が動くとき、native の一覧は PATH の版の `//go:debug` の表を引く（`go list` 経路では直した）。
 - `vendor/` の中の依存の不正な `//go:debug`。
 - `misplaced compiler directive`、依存や root の構文エラーに並ぶ cmd/compile の `syntax error: …`。
+
+### 2027-01-01（続き 3）— go.sum に合計の無い依存を、黙って使っていた
+
+速度の作業（PERF_TASKS_V9 の V9-151）で `-mod=readonly` を native で一覧しようとして見つけた。cmd/go は、`vendor/` を使わない単独のモジュールでは、go.sum に合計の無いモジュールを module cache にあっても使わない（`mustHaveSums`）。native の一覧は go.sum を読んでいなかったので、上流が `typecheck` を出すか止まる木で、普通に解析した結果を出していた。
+
+- 合計が無い（モジュール本体、または `/go.mod` の行）: 上流は `could not import p (… missing go.sum entry …)`（typecheck）。
+- 合計が module cache と違う（本体か `/go.mod`）、go.sum の行が壊れている（マージの衝突など）: 上流は `Running error`（終了コード 5）。
+
+文言は `go list` のものなので、native は判定だけして任せる（`guff-golist/src/gosum.rs`、`BailReason::GoSum`）。go.sum を読むのは、最初に module cache の package を探すとき。何も import しない木では、壊れた go.sum も上流と同じく問題にならない。package がありうるモジュールは全部に合計が要り、`/go.mod` の合計は package のあったモジュールだけに要る。`replace` があれば置き換え先の版で引く。
+
+測定（go1.27.5）: 29 形を `GUFF_NATIVE_LIST=off` の出力と比べて 27 形が一致。残る 2 形は下の「残り」。golden は `go-sum-missing`（main で赤）と `modules-download-mode-readonly-vendor`。形の表は `crates/guff-golist/tests/gosum.rs`。
+
+残り（main から同じ）:
+- go.work のある木での、合計の食い違いと壊れた行（`go.work.sum` と全モジュールの go.sum を読む必要がある）。合計が無いだけなら、上流も workspace では問題にしない。`vendor/` のある workspace で `-mod=readonly` のときは、今までどおり `go list` に任せる。

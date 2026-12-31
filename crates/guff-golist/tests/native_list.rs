@@ -1,7 +1,7 @@
 //! Integration: native list against a planted GOMODCACHE + local replace.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use guff_golist::{list_packages, BailReason, ListConfig};
 
@@ -25,6 +25,14 @@ fn write(path: &PathBuf, body: &str) {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(path, body).unwrap();
+}
+
+/// `module`@`version` in the go.sum of `main` and, with the same sum, in `cache`.
+fn write_sums(main: &Path, cache: &Path, module: &str, version: &str) {
+    let sums = format!("{module} {version} h1:zip=\n{module} {version}/go.mod h1:+XzRKL5DdaYRXTiVQo5Rl8f+QPr0NB6TY5CRyQnVbD0=\n");
+    write(&main.join("go.sum"), &sums);
+    write(&cache.join("cache/download").join(module).join("@v").join(format!("{version}.ziphash")), "h1:zip=");
+    write(&cache.join("cache/download").join(module).join("@v").join(format!("{version}.mod")), "module ex.com/d\n");
 }
 
 #[test]
@@ -54,6 +62,7 @@ fn lists_module_from_fake_gomodcache() {
         "module example.com/lib\n\ngo 1.22\n",
     );
     write(&lib_root.join("lib.go"), "package lib\n\nconst V = 1\n");
+    write_sums(&main, &cache, "example.com/lib", "v1.0.0");
 
     let cfg = ListConfig {
         dir: main.clone(),
@@ -1130,6 +1139,7 @@ fn std_and_module_importers_resolve_the_same_path_apart() {
         let lib = cache.join("golang.org/x/net@v0.1.0");
         write(&lib.join("go.mod"), "module golang.org/x/net\n\ngo 1.22\n");
         write(&lib.join("http/httpguts/g.go"), "package httpguts\n");
+        write_sums(&main, &cache, "golang.org/x/net", "v0.1.0");
 
         let cfg = ListConfig {
             dir: main.clone(),
