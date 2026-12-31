@@ -265,3 +265,48 @@ fn flags_without_effect_are_accepted() {
         assert!(stderr.contains(line), "{stderr}");
     }
 }
+
+/// The values of `run.build-tags` and `--build-tags` are one `-tags` argument,
+/// joined with a space, and cmd/go splits it.
+#[test]
+fn build_tags_split_as_cmd_go_splits_them() {
+    const PREFIX: &str = "context loading failed: failed to load packages: failed to load packages: \
+                          failed to load with go/packages: err: exit status 2: stderr: ";
+    let module = |config: &str| {
+        let m = Module::new(config);
+        let tagged = "//go:build custom\n\npackage sub\n\n// TODO: t\nvar   T = 1\n";
+        fs::write(m.root().join("sub/tagged.go"), tagged).unwrap();
+        m
+    };
+    const ON: &str = "godox:sub/s.go:5 godox:sub/tagged.go:5 gofmt:sub/tagged.go:6";
+    const OFF: &str = "godox:sub/s.go:5";
+    let base = "linters: {default: none, enable: [godox]}\nformatters: {enable: [gofmt]}\n";
+    let m = module(base);
+    for (args, want) in [
+        (&["--build-tags=custom,other"][..], ON),
+        (&["--build-tags", "custom other"], ON),
+        (&["--build-tags='other' 'custom'"], ON),
+        (&["--build-tags=x", "--build-tags=!y custom"], ON),
+        (&["--build-tags='x", "--build-tags=custom'"], OFF),
+        (&["--build-tags=\tcustom"], OFF),
+        (&[], OFF),
+    ] {
+        // The second round is served from the caches.
+        for _ in 0..2 {
+            m.check(&[args, &["./sub"]].concat(), want);
+        }
+    }
+    m.refused(&["--build-tags='custom"], &format!("{PREFIX}invalid value \\\"'custom\\\" for flag -tags: unterminated ' string"));
+
+    // The flag's values follow the config's.
+    let m = module(&format!("{base}run: {{build-tags: [x]}}\n"));
+    m.check(&["--build-tags=custom other", "./sub"], ON);
+    // A comma does not separate once a space does. go/packages reports that,
+    // unless the load asks for export data: then nothing was listed.
+    let m = module(&format!("{base}run: {{build-tags: ['custom,other', x]}}\n"));
+    m.refused(&["./sub"], &format!("{PREFIX}go: -tags space-separated list contains comma"));
+    let out = m.guff(&["run", "--enable-only=errcheck", "./sub"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(5), "{stderr}");
+    assert!(stderr.contains("context loading failed: no go files to analyze"), "{stderr}");
+}

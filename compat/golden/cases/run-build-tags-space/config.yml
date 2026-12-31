@@ -1,0 +1,27 @@
+# Golden case: a `run.build-tags` value that is a space-separated list.
+#
+# golangci-lint joins the values with a space into one `-tags` argument, and
+# cmd/go splits that: this is `x`, `custom` and `other`, quotes removed.
+# Same findings as `run-build-tags`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+  settings:
+    govet:
+      enable:
+        - printf
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  build-tags:
+    - "x 'custom'"
+    - other

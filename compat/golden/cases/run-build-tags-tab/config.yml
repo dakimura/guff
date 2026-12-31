@@ -1,0 +1,25 @@
+# Golden case: a `run.build-tags` value cmd/go does not split.
+#
+# Without a space or a single quote, a tab is part of the tag, so `custom` is
+# off. Same findings as `run-build-tags-none`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+  settings:
+    govet:
+      enable:
+        - printf
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  build-tags:
+    - "\tcustom"

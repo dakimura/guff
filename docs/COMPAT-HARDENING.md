@@ -42336,4 +42336,15 @@ golangci-lint は設定のリストを、既定値の入ったリストの上に
 
 測定（golangci-lint 2.16.0、タグ付き 2 ファイル＋`!integration` 1 ファイル）: 指定なし・1 つ・`=`・CSV・繰り返し・引用符・空・未知・`-x`・パターンの後ろ・設定だけ・設定＋フラグの 12 通りで両ツールの指摘が一致。
 
-残り: 空白区切りの `--build-tags "integration e2e"` は、go と同じく上流では 2 つのタグになるが、`guff run` は 1 つのタグとして読む（main から。`compare` は差として表示する）。
+残り: 空白区切りの `--build-tags "integration e2e"` は、go と同じく上流では 2 つのタグになるが、`guff run` は 1 つのタグとして読む（main から。`compare` は差として表示する）。→ 続き 6 で対応。
+
+### 2026-12-31（続き 6）— `run.build-tags`／`--build-tags` の値を cmd/go と同じに分ける
+
+上流（`makeBuildFlags`）は設定とフラグの値を空白でつないで 1 つの `-tags` 引数にし、cmd/go の `tagsFlag.Set` がそれを分ける。guff は値ごとに 1 つのタグと読んでいたので、`build-tags: ["integration e2e"]` ではタグ付きファイルの指摘が黙って消えていた。
+
+- つないだ文字列に空白か `'` があれば、空白・タブ・改行で分けて語頭の引用符を外す（このときカンマでは分けない）。どちらも無ければカンマで分ける。だから `["\tcustom"]` は一致しないタグ 1 つで、`["\tcustom", "x"]` は 2 つ。
+- 引用符が閉じていないと exit 3。空白で分けた語にカンマが残ると、型の要る構成では exit 5（`no go files to analyze`）、構文だけの構成では exit 3（`-tags space-separated list contains comma`）。以前の guff は `["custom,other", "x"]` を 3 つのタグとして読んでいた。
+
+go が拒否する値だけは上流と同じ綴り（`-tags`, `a b`）で `go list` に渡し、エラーは go のものをそのまま使う。ふつうの値は今までどおり native で一覧する。
+
+測定（golangci-lint 2.16.0、値の形 × 型あり／構文だけ／gofmt 併用／gofmt だけ、フラグ、設定＋フラグ、`GOFLAGS=-tags=…`）: 284 通りで終了コードと指摘の差が 0（main は 100 以上で差）。golden は `run-build-tags-space`・`run-build-tags-tab`、エラーは `run_flags_test`。`linux custom` のように OS 名を足す形は表に入れていない。
