@@ -12,7 +12,7 @@ for the same reason as `../embed`.
 
 | Dir | Shape |
 |-----|-------|
-| `testfile/` | ldez/usetesting's `testdata/src/bodyless/typecheck`: only `P [P.test]` fails, and usetesting's finding goes with the rest of the report |
+| `testfile/` | (also `funcbody-go116`, where `go list` lists the module) ldez/usetesting's `testdata/src/bodyless/typecheck`: only `P [P.test]` fails, and usetesting's finding goes with the rest of the report |
 | `order/` | errors in three files and a method: line order within a file; files in the order of their alphabetically first failing declaration (the writer visits `scope.Names()`) |
 | `toomany/` | twelve errors: the tenth in visit order (a type's methods come with the type, and `T` sorts before `h01`) ends the compile with `too many errors` |
 | `xtestasm/` | an empty `a.s`: `P` and `P [P.test]` are not `-complete`, `P_test [P.test]` is built without it and fails |

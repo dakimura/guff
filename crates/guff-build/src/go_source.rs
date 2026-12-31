@@ -30,16 +30,8 @@ pub struct DebugDirective {
 ///
 /// Port of the package/import scan in `build.readGoInfo` (simplified).
 pub fn parse_go_file_info(content: &[u8]) -> Result<GoFileInfo, String> {
-    let mut data = strip_bom(content);
-    data = skip_space_and_comments(data);
-    // Everything before `package` is space and comments; the directives are
-    // among them. Most headers hold none, so look before scanning.
-    let header = &content[..content.len() - data.len()];
-    let debug_directives = if find_subslice(header, b"//go:debug").is_some() {
-        scan_debug_directives(content, header.len())
-    } else {
-        Vec::new()
-    };
+    let data = skip_space_and_comments(strip_bom(content));
+    let debug_directives = debug_directives(content);
 
     let (word, rest) = parse_word(data).ok_or_else(|| "expected package clause".to_string())?;
     if word != b"package" {
@@ -119,6 +111,18 @@ pub fn parse_go_file_info(content: &[u8]) -> Result<GoFileInfo, String> {
         imports,
         debug_directives,
     })
+}
+
+/// [`GoFileInfo::debug_directives`] of a file.
+pub fn debug_directives(content: &[u8]) -> Vec<DebugDirective> {
+    // Everything before `package` is space and comments; the directives are
+    // among them. Most headers hold none, so look before scanning.
+    let header = content.len() - skip_space_and_comments(strip_bom(content)).len();
+    if find_subslice(&content[..header], b"//go:debug").is_some() {
+        scan_debug_directives(content, header)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The `//go:debug…` line comments in `content[..end]`, which holds only
