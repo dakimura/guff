@@ -110,14 +110,15 @@ fn has_package(names: &ModuleNames, cache: Option<&Path>, all: &[&str], name: &s
 /// directories that upstream walks, or whether it gets to walk any, are not
 /// certain: once the go command fails it leaves the imports as they are.
 fn is_vendored(names: &ModuleNames) -> Option<bool> {
-    if let Some(workspace) = &names.workspace {
-        return (workspace.vendored || !workspace.switches).then_some(workspace.vendored);
-    }
-    let vendor = names.deps.iter().any(|d| d.path.is_empty());
-    if !vendor && names.modules.is_none() {
-        return None;
-    }
-    let switches = guff_golist::reads_go_mod(&names.root, Path::new(&names.ctx.goroot))?;
+    let (vendor, switches) = if let Some(workspace) = &names.workspace {
+        (workspace.vendored, workspace.switches)
+    } else {
+        let vendor = names.deps.iter().any(|d| d.path.is_empty());
+        if !vendor && names.modules.is_none() {
+            return None;
+        }
+        (vendor, guff_golist::reads_go_mod(&names.root, Path::new(&names.ctx.goroot))?)
+    };
     // The GOROOT searched is then the other toolchain's, in the module cache.
     (!vendor || !switches).then_some(vendor)
 }
@@ -663,10 +664,12 @@ mod tests {
             ModuleNames::of(&self.0.join("m"), true).unwrap()
         }
 
-        /// `names`, in a workspace of its own.
-        fn workspace_names(&self) -> ModuleNames {
+        /// `names`, in a workspace of its own, for which `go` hands over to
+        /// another toolchain if it `switches`.
+        fn workspace_names(&self, switches: bool) -> ModuleNames {
             self.write("goroot/VERSION", "go1.27.5\n");
-            let workspace = Workspace::load(&self.0.join("m"), &self.0.join("goroot"), &self.0.join("cache")).unwrap();
+            let mut workspace = Workspace::load(&self.0.join("m"), &self.0.join("goroot"), &self.0.join("cache")).unwrap();
+            workspace.switches = switches;
             let replaced = workspace.replaced.clone();
             ModuleNames { path: String::new(), deps: Vec::new(), modules: None, replaced, workspace: Some(Arc::new(workspace)), ..self.names() }
         }
@@ -707,7 +710,7 @@ mod tests {
     /// replace, but not a module cache that the vendor directory stands for.
     #[test]
     fn a_name_in_a_workspace() {
-        let has = |files: &[(&str, &str)], vendor: bool| {
+        let has_with = |files: &[(&str, &str)], vendor: bool, switches: bool| {
             let world = World::new("", files);
             world.write("m/go.work", "go 1.22\n\nuse (\n\t.\n\t../o\n)\n");
             world.write("o/go.mod", "module example.com/o\n\ngo 1.22\n\nrequire e.com/K v1.0.0\n\nreplace e.com/K => e.com/x v1.0.0\n");
@@ -717,8 +720,9 @@ mod tests {
                 world.write("m/vendor/modules.txt", modules);
             }
             forget();
-            has_package(&world.workspace_names(), Some(&world.0.join("cache")), &["K"], "K")
+            has_package(&world.workspace_names(switches), Some(&world.0.join("cache")), &["K"], "K")
         };
+        let has = |files: &[(&str, &str)], vendor: bool| has_with(files, vendor, false);
         assert_eq!(has(NOTHING, false), Some(false));
         assert_eq!(has(&[("o/k/z.go", "K")], false), Some(true));
         assert_eq!(has(&[("cache/e.com/y@v1.0.0/k/z.go", "K")], false), Some(true));
@@ -726,6 +730,14 @@ mod tests {
         assert_eq!(has(&[("cache/e.com/x@v1.0.0/z.go", "K")], true), Some(false));
         assert_eq!(has(&[("o/k/z.go", "K")], true), Some(true));
         assert_eq!(has(&[("m/vendor/e.com/k/z.go", "K")], true), Some(true));
+
+        // The GOROOT of another toolchain is in the module cache, which is not
+        // looked at with a vendor directory.
+        let std = [("cache/golang.org/toolchain@v0.0.1-go1.27.9.linux-amd64/src/k/z.go", "K")];
+        assert_eq!(has_with(NOTHING, true, true), None);
+        assert_eq!(has_with(&std, true, true), None);
+        assert_eq!(has_with(NOTHING, false, true), Some(false));
+        assert_eq!(has_with(&std, false, true), Some(true));
     }
 
     /// Upstream adds an import for each of these.

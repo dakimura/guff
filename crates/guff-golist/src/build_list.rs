@@ -7,7 +7,6 @@ use guff_build::Replace;
 
 use crate::goenv::{self, GoEnv};
 use crate::modcache::ModCache;
-use crate::modcheck::asks_for_newer;
 use crate::resolve::{toolchain_version, Resolver};
 use crate::vendor::load_vendor_index;
 use crate::workspace::{find_workspace_root, load_workspace};
@@ -21,7 +20,7 @@ pub struct WorkspaceModules {
     pub modules: Vec<BuildListModule>,
     /// The `vendor/` that takes the place of the module cache.
     pub vendor: Option<PathBuf>,
-    /// Whether the `go` at `goroot` hands over to a newer one.
+    /// Whether the `go` at `goroot` hands over to another one.
     pub switches: bool,
     /// Those of `go.work` and of every main module.
     pub replaces: Vec<Replace>,
@@ -59,7 +58,7 @@ pub fn workspace_modules(dir: &Path, goroot: &Path, cache: &Path) -> Option<Work
     workspace.check_replaces().ok()?;
     let local = toolchain_version(goroot)?;
     crate::modcheck::check(&workspace, &env, &local, guff_build::host_platform()).ok()?;
-    let switches = asks_for_newer(&workspace, &local)?;
+    let switches = crate::modcheck::switches(&workspace, &env, &local)?;
     let vendor = load_vendor_index(&workspace).ok()?;
     if let Some(vendor) = &vendor {
         vendor.check_consistency(&workspace, &local).ok()?;

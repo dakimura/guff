@@ -32,7 +32,7 @@ pub(crate) struct Workspace {
     /// Whether a vendor directory, which is among the modules, takes the place
     /// of those that are not in the tree.
     pub(super) vendored: bool,
-    /// Whether `go` hands over to a newer toolchain.
+    /// Whether `go` hands over to another toolchain.
     pub(super) switches: bool,
     /// The modules with one of the module cache in their place, and the
     /// directory of that one, below the cache.

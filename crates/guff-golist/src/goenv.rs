@@ -149,6 +149,13 @@ pub(crate) fn check_toolchain(
     }
 }
 
+/// Whether a `GOTOOLCHAIN` of `setting` alone has the `go` of version `local`
+/// hand over to another, be it newer or older: `go1.26.5`, `go1.26.5+auto`.
+pub(crate) fn names_other_toolchain(setting: &str, local: &str) -> bool {
+    let min = setting.split('+').next().and_then(|min| min.strip_prefix("go"));
+    min.is_some_and(|min| guff_gover::compare(min, local) != 0)
+}
+
 fn selects(setting: &str, local: &str, go: &str, toolchain: Option<&str>, in_cache: &dyn Fn(&str) -> bool) -> bool {
     let version = |name: &str| name.strip_prefix("go").filter(|v| guff_gover::is_valid(v)).map(str::to_string);
     let (min, mode) = match setting {

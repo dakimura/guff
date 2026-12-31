@@ -5235,6 +5235,7 @@ goimports を自分の設定で有効にしているのは、この中では kub
 - **整形のスレッドの中で lister を呼ぶと止まります。** lister は go.mod を rayon で読むので、待っている worker が別のファイルの整形を拾い、同じ一覧を待って自分を待ち続けます（avalanchego で 3 回に 1 回）。専用のスレッドと pool で呼びます（`off_the_pool`）。乱数も突き合わせも 1 ファイルずつなので、これは見つけられませんでした。
 - 乱数の木は、前方一致・同順位・展開途中のモジュールをほとんど踏みません（外した変異版が緑のまま）。1 つずつ作って上流で測り、単体テストにしました。
 - セルフレビューが両側を動かして見つけた形: 同じ path のモジュールが 2 つある go.work、go.work が workspace のモジュールを全版 `replace` する形（どちらも go が拒む。lister も見ていなかったので一緒に直しました）、途中に `vendor` を含むモジュールパス（`...` に合わない）、`/x/mod` に対する `/x/mod-y`、module の root より下にある go.work のキャッシュの鍵。
+- 独立レビューが見つけた形: `go` が別の toolchain に切り替わるとき、上流が探す GOROOT は module cache の中の切り替え先です。`vendor/` があると module cache を見ないので外部に任せる必要がありますが、workspace 側の条件が逆でした（vendor 無しのほうを任せていた）。`GOTOOLCHAIN=go1.27.5` のように環境変数だけで切り替わる形も、go.mod だけの木を含めて（main から）見ていませんでした。go.work／go.mod × vendor の有無 × `go`・`toolchain` 行 4 通り × `GOTOOLCHAIN` 7 通り × 名前 3 つの 336 本を `imports.Process` と比べ、差は 13 件から 0 件になりました（切り替え先だけにある package は、toolchain の一時コピーに足したもの）。
 
 **残り**
 - go が拒む go.work、lister が一覧を作らない workspace（同じモジュールが 2 つの path で要る形など）、作業ディレクトリが go.work の外にある形は、従来の答え方に落ちます。使っていない入れ子のモジュールの名前を引いてしまい、上流と違うことがあります（main から）。
