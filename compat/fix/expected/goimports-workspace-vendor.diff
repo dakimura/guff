@@ -1,0 +1,32 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh goimports-workspace-vendor
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/goimports-workspace-vendor/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a/a.go
++++ b/a/a.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"os"
+ 
+-	"example.com/lib/k"
++	vendored "example.com/lib/k"
+ )
+ 
+ var _ = os.Args
+--- a/own/a.go
++++ b/own/a.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"os"
+ 
+-	"example.com/b/def"
++	mine "example.com/b/def"
+ )
+ 
+ var _ = os.Args
