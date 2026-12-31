@@ -1,0 +1,11 @@
+package own
+
+import (
+	"os"
+
+	"example.com/b/def"
+)
+
+var _ = os.Args
+
+var _ = mine.X

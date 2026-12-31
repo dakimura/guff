@@ -1,0 +1,18 @@
+# <dest>  <repo-relative source>
+go.work  compat/golden/cases/goimports-workspace/go.work.txt
+lib/go.mod  compat/golden/cases/goimports-workspace/lib_go.mod.txt
+lib/go-odd/a.go  compat/golden/cases/goimports-workspace/lib_go-odd_a.go.txt
+lib/plain/a.go  compat/golden/cases/goimports-workspace/lib_plain_a.go.txt
+lib/def/go.mod  compat/golden/cases/goimports-workspace/lib_def_go.mod.txt
+lib/def/a.go  compat/golden/cases/goimports-workspace/lib_def_a.go.txt
+repl/go.mod  compat/golden/cases/goimports-workspace/repl_go.mod.txt
+repl/k/a.go  compat/golden/cases/goimports-workspace/repl_k_a.go.txt
+other/go.mod  compat/golden/cases/goimports-workspace/other_go.mod.txt
+other/k/a.go  compat/golden/cases/goimports-workspace/other_k_a.go.txt
+dot/a.go  compat/golden/cases/goimports-workspace/dot_a.go.txt
+used/a.go  compat/golden/cases/goimports-workspace/used_a.go.txt
+nested/a.go  compat/golden/cases/goimports-workspace/nested_a.go.txt
+replaced/a.go  compat/golden/cases/goimports-workspace/replaced_a.go.txt
+plain/a.go  compat/golden/cases/goimports-workspace/plain_a.go.txt
+named/a.go  compat/golden/cases/goimports-workspace/named_a.go.txt
+variable/a.go  compat/golden/cases/goimports-workspace/variable_a.go.txt

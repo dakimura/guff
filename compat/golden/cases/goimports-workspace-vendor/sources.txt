@@ -1,0 +1,12 @@
+# <dest>  <repo-relative source>
+go.work  compat/golden/cases/goimports-workspace-vendor/go.work.txt
+b/go.mod  compat/golden/cases/goimports-workspace-vendor/b_go.mod.txt
+b/def/a.go  compat/golden/cases/goimports-workspace-vendor/b_def_a.go.txt
+lib/go.mod  compat/golden/cases/goimports-workspace-vendor/lib_go.mod.txt
+lib/k/a.go  compat/golden/cases/goimports-workspace-vendor/lib_k_a.go.txt
+vendor/modules.txt  compat/golden/cases/goimports-workspace-vendor/vendor_modules.txt.txt
+vendor/example.com/lib/k/a.go  compat/golden/cases/goimports-workspace-vendor/vendor_example.com_lib_k_a.go.txt
+vendor/example.com/lib/plain/a.go  compat/golden/cases/goimports-workspace-vendor/vendor_example.com_lib_plain_a.go.txt
+a/a.go  compat/golden/cases/goimports-workspace-vendor/a_a.go.txt
+own/a.go  compat/golden/cases/goimports-workspace-vendor/own_a.go.txt
+plain/a.go  compat/golden/cases/goimports-workspace-vendor/plain_a.go.txt

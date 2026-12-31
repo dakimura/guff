@@ -9,6 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use guff_build::{module_import_dir, Replace};
 
 use crate::bail::{Bail, BailReason};
+use crate::build_list::BuildListModule;
 use crate::graph;
 use crate::list::go_version_less;
 use crate::modcache::{module_dir, ModCache};
@@ -136,6 +137,26 @@ impl<'a> Resolver<'a> {
             has_go_mod: Default::default(),
             resolved: Default::default(),
         })
+    }
+
+    /// The build list with the directories, `None` when the module cache cannot
+    /// hold one of them by its name.
+    pub(crate) fn into_modules(self) -> Option<Vec<BuildListModule>> {
+        let cache = &self.cache.root;
+        let located = self.modules.into_iter().map(|(path, module)| {
+            let (dir, main, cached) = match module {
+                Module::Main(m) => (m.dir.clone(), true, false),
+                Module::Required { replace: Some((r, anchor)), .. } if r.new_version.is_empty() => {
+                    (guff_build::join_clean(anchor, Path::new(&r.new_path)), false, false)
+                }
+                Module::Required { replace: Some((r, _)), .. } => {
+                    (module_dir(cache, &r.new_path, &r.new_version)?, false, true)
+                }
+                Module::Required { version, replace: None, .. } => (module_dir(cache, &path, &version)?, false, true),
+            };
+            Some(BuildListModule { path, dir, main, cached })
+        });
+        located.collect()
     }
 
     pub fn resolve(&self, import_path: &str, from_standard: bool) -> Result<Rc<Resolved>, Bail> {

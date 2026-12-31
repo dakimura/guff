@@ -41,15 +41,26 @@ fn has_package(names: &ModuleNames, cache: Option<&Path>, all: &[&str], name: &s
         return Some(true);
     }
     // The vendor directory is below the root.
-    let locals = names.deps.iter().filter(|d| d.local).map(|d| (d.path.as_str(), d.dir.as_path()));
-    let locals = std::iter::once((names.path.as_str(), names.root.as_path())).chain(locals);
+    let locals: Vec<(&str, &Path)> = match &names.workspace {
+        // The vendor directory is one of them.
+        Some(w) => w.modules.iter().filter(|m| !m.cached).map(|m| (m.path.as_str(), m.dir.as_path())).collect(),
+        None => {
+            let locals = names.deps.iter().filter(|d| d.local).map(|d| (d.path.as_str(), d.dir.as_path()));
+            std::iter::once((names.path.as_str(), names.root.as_path())).chain(locals).collect()
+        }
+    };
+    let vendor_dir = match &names.workspace {
+        Some(w) => w.root.join("vendor"),
+        None => names.root.join("vendor"),
+    };
+    let vendor_dir = vendor_dir.to_string_lossy().replace('\\', "/");
     let mut candidates = Vec::new();
     for (path, dir) in locals {
         let below = once(&LISTS, dir, list)?;
         let shown = dir.to_string_lossy().replace('\\', "/");
         // `findModuleByDir` goes by string prefix, so `/m/vendor_k` is package
         // `k` of the vendor directory `/m/vendor`.
-        let of_vendor = |below: &str| below.strip_prefix("/vendor").and_then(|b| b.get(1..)).map(str::to_string);
+        let of_vendor = |below: &str| format!("{shown}{below}").strip_prefix(&vendor_dir)?.get(1..).map(str::to_string);
         candidates.extend(
             below
                 .lines()
@@ -99,6 +110,9 @@ fn has_package(names: &ModuleNames, cache: Option<&Path>, all: &[&str], name: &s
 /// directories that upstream walks, or whether it gets to walk any, are not
 /// certain: once the go command fails it leaves the imports as they are.
 fn is_vendored(names: &ModuleNames) -> Option<bool> {
+    if let Some(workspace) = &names.workspace {
+        return (workspace.vendored || !workspace.switches).then_some(workspace.vendored);
+    }
     let vendor = names.deps.iter().any(|d| d.path.is_empty());
     if !vendor && names.modules.is_none() {
         return None;
@@ -155,10 +169,10 @@ fn modindex_in(dir: &Path, cache: &Path, name: &str) -> Option<bool> {
 }
 
 /// What was found out about paths, `None` where that failed.
-type Memo<T> = OnceLock<Mutex<HashMap<PathBuf, Arc<OnceLock<Option<Arc<T>>>>>>>;
+pub(super) type Memo<T> = OnceLock<Mutex<HashMap<PathBuf, Arc<OnceLock<Option<Arc<T>>>>>>>;
 
 /// `make` of `path`, once until [`forget`]. Others that ask meanwhile wait.
-fn once<T>(memo: &Memo<T>, path: &Path, make: impl FnOnce(&Path) -> Option<T>) -> Option<Arc<T>> {
+pub(super) fn once<T>(memo: &Memo<T>, path: &Path, make: impl FnOnce(&Path) -> Option<T>) -> Option<Arc<T>> {
     let made = {
         let mut all = memo.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
         all.entry(path.to_path_buf()).or_default().clone()
@@ -173,13 +187,15 @@ static INDEXES: Memo<Index> = OnceLock::new();
 /// to be formatted: `guff watch` does so again and again, and what is in the
 /// tree and in the module cache changes in between.
 pub(crate) fn forget() {
-    fn clear<T>(memo: &Memo<T>) {
-        if let Some(all) = memo.get() {
-            all.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        }
-    }
     clear(&LISTS);
     clear(&INDEXES);
+    super::workspace::forget();
+}
+
+pub(super) fn clear<T>(memo: &Memo<T>) {
+    if let Some(all) = memo.get() {
+        all.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
 }
 
 /// Whether an import of `path`, whose name is not known, may go by one of
@@ -201,6 +217,10 @@ fn may_be_called_in(names: &ModuleNames, cache: Option<&Path>, path: &str, wante
 /// the module cache for the one in the build list.
 fn dirs_of(names: &ModuleNames, cache: Option<&Path>, path: &str) -> Option<Vec<PathBuf>> {
     is_vendored(names)?;
+    if names.workspace.is_some() {
+        // It is known where they are looked for, if not which is found.
+        return None;
+    }
     let vendor = names.deps.iter().find(|d| d.path.is_empty());
     // By string prefix, as `findPackage`.
     let in_module = |module: &str, dir: &Path| Some(join(dir, path.strip_prefix(module)?));
@@ -556,7 +576,7 @@ fn module_dirs(root: &Path) -> Option<Vec<String>> {
 }
 
 /// Whether the go command has put all of `module` there.
-fn is_unpacked(root: &Path, module: &str) -> bool {
+pub(super) fn is_unpacked(root: &Path, module: &str) -> bool {
     let (path, version) = module.rsplit_once('@').unwrap_or((module, ""));
     let download = root.join("cache/download").join(path).join("@v");
     let exists = |suffix: &str| download.join(format!("{version}.{suffix}")).exists();
@@ -614,6 +634,7 @@ fn write(file: &Path, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::native::goimports::workspace::Workspace;
 
     /// A module `example.com/m` in `m` and a module cache in `cache`. Where
     /// upstream adds an import, or none, was measured with `imports.Process` of
@@ -640,6 +661,14 @@ mod tests {
 
         fn names(&self) -> ModuleNames {
             ModuleNames::of(&self.0.join("m"), true).unwrap()
+        }
+
+        /// `names`, in a workspace of its own.
+        fn workspace_names(&self) -> ModuleNames {
+            self.write("goroot/VERSION", "go1.27.5\n");
+            let workspace = Workspace::load(&self.0.join("m"), &self.0.join("goroot"), &self.0.join("cache")).unwrap();
+            let replaced = workspace.replaced.clone();
+            ModuleNames { path: String::new(), deps: Vec::new(), modules: None, replaced, workspace: Some(Arc::new(workspace)), ..self.names() }
         }
 
         fn has(&self, cache: &str, all: &[&str], name: &str) -> Option<bool> {
@@ -672,6 +701,31 @@ mod tests {
         ] {
             assert_eq!(World::new("", files).has("cache", &["K"], "K"), Some(false), "{files:?}");
         }
+    }
+
+    /// The module cache, the other modules of the workspace and what they
+    /// replace, but not a module cache that the vendor directory stands for.
+    #[test]
+    fn a_name_in_a_workspace() {
+        let has = |files: &[(&str, &str)], vendor: bool| {
+            let world = World::new("", files);
+            world.write("m/go.work", "go 1.22\n\nuse (\n\t.\n\t../o\n)\n");
+            world.write("o/go.mod", "module example.com/o\n\ngo 1.22\n\nrequire e.com/K v1.0.0\n\nreplace e.com/K => e.com/x v1.0.0\n");
+            world.write("cache/cache/download/e.com/x/@v/v1.0.0.mod", "module e.com/x\n");
+            if vendor {
+                let modules = "## workspace\n# e.com/K v1.0.0 => e.com/x v1.0.0\n## explicit\ne.com/K\n# e.com/K => e.com/x v1.0.0\n";
+                world.write("m/vendor/modules.txt", modules);
+            }
+            forget();
+            has_package(&world.workspace_names(), Some(&world.0.join("cache")), &["K"], "K")
+        };
+        assert_eq!(has(NOTHING, false), Some(false));
+        assert_eq!(has(&[("o/k/z.go", "K")], false), Some(true));
+        assert_eq!(has(&[("cache/e.com/y@v1.0.0/k/z.go", "K")], false), Some(true));
+        assert_eq!(has(&[("cache/e.com/x@v1.0.0/z.go", "K")], false), Some(true));
+        assert_eq!(has(&[("cache/e.com/x@v1.0.0/z.go", "K")], true), Some(false));
+        assert_eq!(has(&[("o/k/z.go", "K")], true), Some(true));
+        assert_eq!(has(&[("m/vendor/e.com/k/z.go", "K")], true), Some(true));
     }
 
     /// Upstream adds an import for each of these.

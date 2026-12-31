@@ -20,6 +20,7 @@ mod fix;
 pub(crate) mod names;
 mod search;
 mod siblings;
+pub(crate) mod workspace;
 
 use std::sync::Arc;
 

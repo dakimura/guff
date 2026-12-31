@@ -119,3 +119,31 @@ fn gowork_modules_share_one_resolution_per_import_path() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+/// `makeMainModules`: `go list` exits 1 with `module … appears multiple times
+/// in workspace` and `workspace module … is replaced at all versions`, and so
+/// does golangci-lint 2.16.0 with 3.
+#[test]
+fn a_module_path_is_that_of_one_module() {
+    let tmp = std::env::temp_dir().join(format!("guff-golist-work-twice-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    write(&tmp.join("app/go.mod"), "module example.com/app\n\ngo 1.22\n");
+    write(&tmp.join("app/a.go"), "package app\n");
+    for lib in ["lib", "lib2"] {
+        write(&tmp.join(lib).join("go.mod"), "module example.com/lib\n\ngo 1.22\n");
+        write(&tmp.join(lib).join("a.go"), "package lib\n");
+    }
+    let listed = |go_work: &str| {
+        write(&tmp.join("go.work"), &format!("go 1.22\n\n{go_work}"));
+        let cfg = ListConfig { dir: tmp.join("app"), gomodcache: Some(tmp.join("cache")), ..ListConfig::default() };
+        list_packages(&cfg, &[".".to_string()])
+    };
+    let two = "use (\n\t./app\n\t./lib\n)\n";
+    assert!(listed(two).is_ok());
+    assert!(listed("use (\n\t./app\n\t./lib\n\t./lib2\n)\n").is_err());
+    assert!(listed(&format!("{two}\nreplace example.com/lib => ./lib2\n")).is_err());
+    // Of one version it is no matter.
+    assert!(listed(&format!("{two}\nreplace example.com/lib v1.0.0 => ./lib2\n")).is_ok());
+
+    let _ = fs::remove_dir_all(&tmp);
+}

@@ -1,0 +1,6 @@
+## workspace
+# example.com/lib v1.0.0 => ./lib
+## explicit; go 1.22
+example.com/lib/k
+example.com/lib/plain
+# example.com/lib => ./lib

@@ -1,0 +1,3 @@
+package mine
+
+const X = 1

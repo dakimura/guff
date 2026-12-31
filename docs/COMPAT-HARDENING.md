@@ -42348,3 +42348,14 @@ golangci-lint は設定のリストを、既定値の入ったリストの上に
 go が拒否する値だけは上流と同じ綴り（`-tags`, `a b`）で `go list` に渡し、エラーは go のものをそのまま使う。ふつうの値は今までどおり native で一覧する。
 
 測定（golangci-lint 2.16.0、値の形 × 型あり／構文だけ／gofmt 併用／gofmt だけ、フラグ、設定＋フラグ、`GOFLAGS=-tags=…`）: 284 通りで終了コードと指摘の差が 0（main は 100 以上で差）。golden は `run-build-tags-space`・`run-build-tags-tab`、エラーは `run_flags_test`。`linux custom` のように OS 名を足す形は表に入れていない。
+
+### 2026-12-31（続き 7）— go が拒む go.work を native lister も拒む
+
+速度の作業（PERF_TASKS_V9 の V9-148）のセルフレビューで見つけた。cmd/go の `makeMainModules` は、次の 2 つの go.work を読んだ時点でエラーにする。上流は exit 3 で止まるが、guff は気づかずに指摘を出して exit 1 で終わっていた。
+
+- `use` した 2 つのモジュールの path が同じ（`module … appears multiple times in workspace`）。
+- workspace のモジュールを、go.work が版の指定なしで `replace` している（`workspace module … is replaced at all versions in the go.work file`）。版を指定した `replace` は通る。
+
+いまは `go list` に任せ、エラーは go のものをそのまま使う。2 つとも 2.16.0 と終了コード・文言が一致。テストは `crates/guff-golist/tests/gowork.rs`。
+
+goimports が go.work のある木で import の名前を自前で答えるようになった件は V9-148。golden と fix は `goimports-workspace`・`goimports-workspace-vendor`。

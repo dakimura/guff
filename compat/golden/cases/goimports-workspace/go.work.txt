@@ -1,0 +1,9 @@
+go 1.22
+
+use (
+	.
+	./lib
+	./lib/def
+)
+
+replace example.com/repl => ./repl

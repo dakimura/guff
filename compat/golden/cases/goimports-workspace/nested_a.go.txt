@@ -1,0 +1,11 @@
+package nested
+
+import (
+	"os"
+
+	"example.com/lib/def"
+)
+
+var _ = os.Args
+
+var _ = nested.X

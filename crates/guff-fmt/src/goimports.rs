@@ -227,8 +227,8 @@ impl Formatter for Goimports {
     fn outside(&self) -> String {
         // What `go env` says about where modules are, as far as the variables
         // set it and as far as `go env -w` does.
-        const VARS: [&str; 7] =
-            ["GOFLAGS", "GOPATH", "GOMODCACHE", "GOWORK", "GO111MODULE", "GOPROXY", "GOENV"];
+        const VARS: [&str; 8] =
+            ["GOFLAGS", "GOPATH", "GOMODCACHE", "GOWORK", "GO111MODULE", "GOPROXY", "GOENV", "GOTOOLCHAIN"];
         let env_file = go_env_file().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
         let env_file = crate::content_hash(&env_file);
         // Which files are built, by the platform, the experiments and the

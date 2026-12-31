@@ -72,6 +72,15 @@ pub fn reads_go_mod(root: &Path, goroot: &Path) -> Option<bool> {
     Some(switches)
 }
 
+/// Whether `go.work` asks for a newer Go than `local`, to which `go` then
+/// switches if it may.
+pub(crate) fn asks_for_newer(workspace: &Workspace, local: &str) -> Option<bool> {
+    let text = read(&workspace.root.join("go.work")).ok()?;
+    let file = parse(&text, Kind::Work, local).ok()?;
+    let toolchain = file.toolchain.and_then(|name| name.strip_prefix("go"));
+    Some(file.go.into_iter().chain(toolchain).any(|version| guff_gover::compare(version, local) > 0))
+}
+
 fn read(file: &Path) -> Result<String, Bail> {
     std::fs::read_to_string(file).map_err(|e| Bail::new(BailReason::Io, format!("{}: {e}", file.display())))
 }

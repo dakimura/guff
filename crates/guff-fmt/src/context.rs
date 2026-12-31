@@ -22,6 +22,7 @@ use guff::FileSet;
 
 use crate::content_hash;
 use crate::native::goimports::names::{self, Dependency};
+use crate::native::goimports::workspace::working_workspace;
 
 /// What an answer was made from, besides the formatter's options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -181,7 +182,9 @@ impl<'a> Contexts<'a> {
         let Some(root) = guff_build::find_module_root(&start) else {
             return "none".into();
         };
-        let work = go_work(&root);
+        // One may be below the root of the module.
+        let work = go_work(&start);
+        let workspace = working_workspace(&start);
         let mut parts = vec![
             file_hash(&root.join("go.mod")),
             work.as_deref().map_or_else(String::new, file_hash),
@@ -192,6 +195,8 @@ impl<'a> Contexts<'a> {
             file_hash(&root.join("vendor/modules.txt")),
         ];
         let dependencies = self.dependencies.get(root.clone(), || names::dependencies(&root));
+        // Of the workspace of the working directory, or of go.mod alone.
+        parts.push(workspace.is_some().to_string());
         let modules = local_modules(&root, work.as_deref());
         let vendors: Vec<PathBuf> = [Some(root.as_path()), work.as_deref().and_then(Path::parent)]
             .into_iter()
@@ -207,6 +212,9 @@ impl<'a> Contexts<'a> {
         }
         for import in imports {
             // A module that is downloaded later has names that were unknown.
+            // In a workspace the version hangs on every go.mod, so what comes
+            // of the import stands for them.
+            parts.extend(workspace.as_ref().map(|w| format!("{:?}", w.find(&import))));
             for dir in dependencies.iter().filter_map(|dep| dep.package_dir(&import)) {
                 parts.push(dir.is_dir().to_string());
             }
