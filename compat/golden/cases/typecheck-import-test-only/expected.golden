@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-import-test-only
+# Produced by running golangci-lint on compat/golden/cases/typecheck-import-test-only/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+r/a.go:3:10:typecheck::could not import example.com/dep/t (-: no non-test Go files in dep/t)
+r/a.go:4:10:typecheck::could not import example.com/dep/x (-: no non-test Go files in dep/x)
+r/a.go:5:10:typecheck::could not import example.com/dep/mid (dep/mid/mid.go:3:10: could not import example.com/dep/t (-: no non-test Go files in dep/t))
+r/b.go:4:10:typecheck::could not import example.com/dep/both (-: no non-test Go files in dep/both)
+r/b.go:5:10:typecheck::could not import example.com/dep/ign (-: build constraints exclude all Go files in dep/ign)

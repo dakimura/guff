@@ -5200,7 +5200,7 @@ import される側の壊れ方 26 種 × 置き場所 5 の 130 通りを、1 p
 **一緒に直した誤り**: `/* … */` のコメントの下にある `//go:build` を読んでいませんでした（main から）。COMPAT-HARDENING の同日の項。
 
 **残り**:
-- 上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。
+- ~~上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。~~ → COMPAT-HARDENING の 2026-12-31「続き 10」。
 - cgo が失敗する package が 1 つでもあると、`go list -compiled` の答えは丸ごと保存されません（datadog-agent・kubevirt・milvus・photoprism）。エラーを持つ根本の package だけを聞き直す案を測りましたが、縮むのは milvus の約 0.2s だけでした（ほかの 3 つは 0.06s 以下）。文言も clang の出力順で実行ごとに変わるので、見送りました。
 
 ### V9-148 — go.work のある repo でも、goimports の名前と「無い名前」を自前で答える（**完了 / 2026-12-31。goimports だけの設定で datadog-agent の wall 33.5s → 3.2s、avalanchego 6.7s → 1.0s、kubernetes 3.9s → 1.9s**）

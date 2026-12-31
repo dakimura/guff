@@ -1082,6 +1082,27 @@ pub(crate) fn run_linters_on_graph(
     //
     // With export data, `go list -export` also compiles every dependency, and
     // one that does not compile fails its importers the same way (issue #351).
+    //
+    // A package with test files only does not build either, though it lists
+    // without an error.
+    let with_unbuildable;
+    let mut all_packages = all_packages;
+    if env.compile_errors {
+        let mut unbuildable = crate::typecheck::imported_without_go_files(all_packages);
+        if !unbuildable.is_empty() {
+            // One given as a root says so itself (`logged_package_errors`).
+            for root in packages.iter_mut() {
+                if let Some(failed) = unbuildable.get(&root.id) {
+                    *root = std::sync::Arc::clone(failed);
+                }
+            }
+            let mut all: Vec<_> =
+                all_packages.iter().map(|p| unbuildable.remove(&p.id).unwrap_or_else(|| p.clone())).collect();
+            all.extend(unbuildable.into_values());
+            with_unbuildable = all;
+            all_packages = &with_unbuildable;
+        }
+    }
     let checked_packages;
     let all_packages = if env.compile_errors && analyzers_type_check_roots(&opts.analyzers) {
         checked_packages =
@@ -1092,6 +1113,11 @@ pub(crate) fn run_linters_on_graph(
     };
     let mut withdrawn_errors = crate::typecheck::WithdrawnErrors {
         builds: crate::typecheck::withdrawn_build_errors(&packages, all_packages),
+        unparsed: packages
+            .iter()
+            .filter(|p| p.errors.iter().any(|e| e.kind == ErrorKind::Parse))
+            .map(|p| p.id.clone())
+            .collect(),
         ..Default::default()
     };
     let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
@@ -1199,15 +1225,7 @@ fn with_dependency_compile_errors(
     Some(
         all.iter()
             .map(|p| match reports.get(&p.id) {
-                Some(Some(report)) => {
-                    let mut failed = (**p).clone();
-                    failed.errors.push(guff_packages::Error {
-                        pos: String::new(),
-                        msg: report.clone(),
-                        kind: ErrorKind::List,
-                    });
-                    std::sync::Arc::new(failed)
-                }
+                Some(Some(report)) => crate::typecheck::with_list_error(p, report.clone()),
                 _ => std::sync::Arc::clone(p),
             })
             .collect(),

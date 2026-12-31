@@ -173,7 +173,9 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v27: a v26 graph can have an import `cmd/go` refuses (`use of internal
 // package p not allowed`, a `package main`, a path with `vendor` in it).
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v27";
+//
+// v28: a graph tells which packages use SWIG.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v28";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -279,6 +281,8 @@ struct CachedPackage {
     for_test: String,
     #[serde(default)]
     has_cgo: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    uses_swig: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     cgo_files: Vec<PathBuf>,
     /// Messages for which [`follows_from_files`] holds. They have no position.
@@ -1237,6 +1241,7 @@ impl CachedGraph {
                 }),
                 for_test: p.for_test.clone(),
                 has_cgo: p.has_cgo,
+                uses_swig: p.uses_swig,
                 cgo_files: p.cgo_files.clone(),
                 errors: p.errors.iter().map(|e| e.msg.clone()).collect(),
             })
@@ -1341,6 +1346,7 @@ impl CachedPackage {
             }),
             for_test: self.for_test,
             has_cgo: self.has_cgo,
+            uses_swig: self.uses_swig,
             cgo_files: self.cgo_files,
             errors: self
                 .errors

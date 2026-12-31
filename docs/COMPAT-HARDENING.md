@@ -42400,3 +42400,34 @@ package は存在していても、cmd/go が import を拒むことがある（
 golden と fix は `typecheck-internal-import{,-dep,-xtest}`・`typecheck-program-import`・`typecheck-vendor-path-import`・`typecheck-cancelled-importer`・`internal-import-allowed`（通る形）。
 
 残り: 失敗する root どうしが import でつながっていないとき、上流は実行ごとに出す組が変わる。guff は全部出す。
+
+### 2026-12-31（続き 10）— テストファイルしか無い package の import を黙って通していた
+
+`_test.go` しか無い package は、`go list` ではエラー無しで一覧される。失敗するのはビルドだけで（`work/exec.go` の `NoGoError`）、`go list -export` はグラフの全 package をビルドするので、上流では import する側が `could not import p (-: no non-test Go files in <dir>)` になる。guff は `-export` なしで一覧するため、ビルドできない木に「0 issues.」と答えていた（V9-147 の「残り」）。
+
+直し方: export data を使う構成で、import される package に Go ファイルもエラーも無ければ、その文言のエラーを補う（`typecheck::imported_without_go_files`）。native の一覧でも `go list` 経由でも同じに効く。
+
+- 制約で外れる `.go` があれば文言は `build constraints exclude all Go files in <dir>`（`NoGoError.Error` の順）。
+- その package 自身が root のとき: 内部テストがあると root は `t [t.test]` で、ビルドできるので何も言わず、import する側に行が出る。外部テスト（`u_test`）だけ、または `--tests=false` では素の `u` が root に残り、上流は import する側を cancel して `typechecking error: …` をログに出す（終了コード 7）。どこからも import されなければビルドされず、何も出ない。
+- 構文だけの構成ではビルドしないので何も出ない。`//go:debug` の誤りをこの理由で取り下げていたのも、export data を使う構成だけにした。
+
+一緒に直した差:
+- 構文エラーのある root に、import の `could not import` も並べていた（main から）。上流はパースできない root を型検査しない。
+- Go ファイルの無い root（制約で全部外れる package も）は、それを import する root 自身の構文エラーや embed のエラーも cancel する。guff は出していた。
+- 依存が構文エラーで、その import も壊れているとき、`could not import` の理由に import の方を書いていた。上流は構文エラー（go/parser の文言）を書く。
+- `t [t.test]` の失敗を理由に、素の `t` を import する root まで黙らせていた。`t` に Go ファイルが無いときは別物として扱う。
+
+測定（2.16.0、go1.27.5）:
+- 木 × 引数 × 2 構成の 186 通りで、上流が 5 回のうちに出した答えと 179 通りが一致（main は約 6 割）。2 回目の実行も同じ。残る 7 は、下の「残り」が 6 と、上流の競合（2 行のうちどちらか片方だけ出る輪）が 1。
+- corpus 127 repo（errorlint、上限なし）で差が出たのは datadog-agent・k3s・milvus・woodpecker（ほかに photoprism の既知の揺れ）。差の出た package だけを上流に渡すと、増えた行は全部上流にもあり、消えた行（`undefined: test` など、import できない package の名前を数えていたもの）は上流にも無い。woodpecker の `pipeline/backend/dummy` は終了コード 7 とログまで一致。
+
+SWIG の package は対象外（レビューで見つかった）: `(*Builder).build` は SWIG が作る Go ファイルを足してから「Go ファイルが無い」を調べるので、`.swig`／`.swigcxx` があればビルドできる。最初の版はこれに `could not import` を出し、`//go:debug` の誤りも取り下げていた（後者は main から）。native の一覧は `other_files` を持たないので、`uses_swig` を build → 一覧 → キャッシュ（`native-list-v28`）→ `Package` に通した。制約やファイル名で外れる `.swig` と `CGO_ENABLED=0` では、上流と同じく SWIG を使わない package になる。代用の swig で、10 本の木 × 引数 4 通りの errorlint は、cgo の有無とも 2.16.0 と全部一致した。
+
+golden と fix は `typecheck-import-test-only{,-syntaxonly,-testfile,-root}`。引数で変わる形は `cli_run_reports_an_import_of_a_package_with_tests_only`。
+
+残り（どれも main から）:
+- 壊れた import のある root に型エラーもあると、上流は `could not import` と並べて型エラーも出す（k3s の `pkg/agent/cridockerd` で 4 件対 7 件）。guff は前者だけ。
+- root ではない依存の構文エラーは、その import が全部通るとき、cmd/compile の文言（`syntax error: unexpected {, expected )`）になる。guff は go/parser の文言。
+- Go ファイルの無い root があると上流は run 全体を cancel し、ほかの指摘が 1 件も出ないことが多い。guff は残す（`logged_package_errors` の説明）。その root を import している root（`./v ./x` の `v`。上流では必ず cancel される側）の指摘も残る。
+- swig が PATH に無いとき、上流の理由は `exec: "swig": executable file not found in $PATH`。guff は swig を動かさないので 0 件。
+- `.swig` のある package が root のとき、godot だけの構成の上流は、生成された `_s_swig.go` を読めずに終了コード 3 になる。guff は 0。

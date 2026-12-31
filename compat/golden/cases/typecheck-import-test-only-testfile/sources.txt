@@ -1,0 +1,6 @@
+# <dest>  <repo-relative source>
+dep/go.mod  compat/golden/cases/typecheck-import-test-only-testfile/dep_go.mod.txt
+dep/t/t_test.go  compat/golden/cases/typecheck-import-test-only-testfile/dep_t_t_test.go.txt
+x/x.go  compat/golden/cases/typecheck-import-test-only-testfile/x_x.go.txt
+x/x_test.go  compat/golden/cases/typecheck-import-test-only-testfile/x_x_test.go.txt
+other/other.go  compat/golden/cases/typecheck-import-test-only-testfile/other_other.go.txt

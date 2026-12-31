@@ -1,0 +1,3 @@
+package x_test
+
+import _ "example.com/dep/t"

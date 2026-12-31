@@ -284,6 +284,7 @@ fn to_package(p: ListPackage, interner: &mut crate::package::DepInterner) -> Pac
         module: p.module.map(to_module),
         for_test: p.for_test,
         has_cgo: p.has_cgo,
+        uses_swig: p.uses_swig,
         cgo_files: p.cgo_files,
         // `go list`'s converter joins patterns onto the package dir
         // (`abs_join`), odd as that is for a glob; match it so the two routes

@@ -121,6 +121,7 @@ pub fn build(pass: &Pass<'_>) -> Option<SourceView> {
         module: pkg.module.clone(),
         for_test: pkg.for_test.clone(),
         has_cgo: pkg.has_cgo,
+        uses_swig: pkg.uses_swig,
         fset: pkg.fset.clone(),
         source_files,
         types_sizes: pkg.types_sizes,
