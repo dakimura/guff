@@ -42421,9 +42421,13 @@ golden と fix は `typecheck-internal-import{,-dep,-xtest}`・`typecheck-progra
 - 木 × 引数 × 2 構成の 186 通りで、上流が 5 回のうちに出した答えと 179 通りが一致（main は約 6 割）。2 回目の実行も同じ。残る 7 は、下の「残り」が 6 と、上流の競合（2 行のうちどちらか片方だけ出る輪）が 1。
 - corpus 127 repo（errorlint、上限なし）で差が出たのは datadog-agent・k3s・milvus・woodpecker（ほかに photoprism の既知の揺れ）。差の出た package だけを上流に渡すと、増えた行は全部上流にもあり、消えた行（`undefined: test` など、import できない package の名前を数えていたもの）は上流にも無い。woodpecker の `pipeline/backend/dummy` は終了コード 7 とログまで一致。
 
+SWIG の package は対象外（レビューで見つかった）: `(*Builder).build` は SWIG が作る Go ファイルを足してから「Go ファイルが無い」を調べるので、`.swig`／`.swigcxx` があればビルドできる。最初の版はこれに `could not import` を出し、`//go:debug` の誤りも取り下げていた（後者は main から）。native の一覧は `other_files` を持たないので、`uses_swig` を build → 一覧 → キャッシュ（`native-list-v28`）→ `Package` に通した。制約やファイル名で外れる `.swig` と `CGO_ENABLED=0` では、上流と同じく SWIG を使わない package になる。代用の swig で、10 本の木 × 引数 4 通りの errorlint は、cgo の有無とも 2.16.0 と全部一致した。
+
 golden と fix は `typecheck-import-test-only{,-syntaxonly,-testfile,-root}`。引数で変わる形は `cli_run_reports_an_import_of_a_package_with_tests_only`。
 
 残り（どれも main から）:
 - 壊れた import のある root に型エラーもあると、上流は `could not import` と並べて型エラーも出す（k3s の `pkg/agent/cridockerd` で 4 件対 7 件）。guff は前者だけ。
 - root ではない依存の構文エラーは、その import が全部通るとき、cmd/compile の文言（`syntax error: unexpected {, expected )`）になる。guff は go/parser の文言。
-- Go ファイルの無い root があると上流は run 全体を cancel し、ほかの指摘が 1 件も出ないことが多い。guff は残す（`logged_package_errors` の説明）。
+- Go ファイルの無い root があると上流は run 全体を cancel し、ほかの指摘が 1 件も出ないことが多い。guff は残す（`logged_package_errors` の説明）。その root を import している root（`./v ./x` の `v`。上流では必ず cancel される側）の指摘も残る。
+- swig が PATH に無いとき、上流の理由は `exec: "swig": executable file not found in $PATH`。guff は swig を動かさないので 0 件。
+- `.swig` のある package が root のとき、godot だけの構成の上流は、生成された `_s_swig.go` を読めずに終了コード 3 になる。guff は 0。

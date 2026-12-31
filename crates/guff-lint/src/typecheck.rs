@@ -657,6 +657,8 @@ pub fn imported_without_go_files(all: &[Arc<Package>]) -> HashMap<String, Arc<Pa
         if !pkg.go_files.is_empty()
             || !pkg.compiled_go_files.is_empty()
             || !pkg.errors.is_empty()
+            // SWIG writes the Go files (`UsesSwig` in `(*Builder).build`).
+            || pkg.uses_swig
             || pkg.id == "unsafe"
             || pkg.dir.as_os_str().is_empty()
             || out.contains_key(&pkg.id)

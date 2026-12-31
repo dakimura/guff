@@ -42,6 +42,9 @@ pub struct Package {
     /// Sources that only a package with cgo or SWIG may have, in one that has
     /// neither: the language `cmd/go` names in its error, and the files.
     pub misplaced_sources: Option<(&'static str, Vec<String>)>,
+    /// `UsesSwig`, of a package without cgo files: the build adds a Go file for
+    /// each `.swig` and `.swigcxx`, so it needs none of its own.
+    pub uses_swig: bool,
     /// `_test.go` files in the package.
     pub test_go_files: Vec<String>,
     /// `_test.go` files with `package foo_test`.

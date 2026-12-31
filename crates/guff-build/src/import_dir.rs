@@ -312,14 +312,20 @@ impl Context {
         }
 
         if !foreign.is_empty() && pkg.cgo_files.is_empty() {
-            pkg.misplaced_sources = self.misplaced_sources(&pkg.dir, &foreign)?;
+            (pkg.uses_swig, pkg.misplaced_sources) = self.foreign_sources(&pkg.dir, &foreign)?;
         }
         Ok(())
     }
 
-    /// See [`Package::misplaced_sources`]. `names` are the sources of a package
-    /// without cgo files in the languages of [`foreign_language`], sorted.
-    fn misplaced_sources(&self, dir: &Path, names: &[String]) -> Result<Option<(&'static str, Vec<String>)>, BuildError> {
+    /// [`Package::uses_swig`] and [`Package::misplaced_sources`]. `names` are the
+    /// sources of a package without cgo files in the languages of
+    /// [`foreign_language`], sorted.
+    #[allow(clippy::type_complexity)]
+    fn foreign_sources(
+        &self,
+        dir: &Path,
+        names: &[String],
+    ) -> Result<(bool, Option<(&'static str, Vec<String>)>), BuildError> {
         let mut built: Vec<(&'static str, &String)> = Vec::new();
         for name in names {
             let Some(language) = foreign_language(name) else { continue };
@@ -338,19 +344,20 @@ impl Context {
         }
         // Without cgo `cmd/go` forgets about all of them but Fortran.
         if self.cgo_enabled && built.iter().any(|(language, _)| *language == SWIG) {
-            return Ok(None);
+            return Ok((true, None));
         }
         let languages: &[&'static str] =
             if self.cgo_enabled { &["C", "C++", "Objective-C", "Fortran"] } else { &["Fortran"] };
-        Ok(languages.iter().find_map(|wanted| {
+        let misplaced = languages.iter().find_map(|wanted| {
             let files: Vec<String> =
                 built.iter().filter(|(language, _)| language == wanted).map(|(_, name)| (*name).clone()).collect();
             (!files.is_empty()).then_some((*wanted, files))
-        }))
+        });
+        Ok((false, misplaced))
     }
 }
 
-/// Whether [`Package::misplaced_sources`] may depend on a file of this name.
+/// Whether [`Package::misplaced_sources`] or [`Package::uses_swig`] may depend on a file of this name.
 pub fn is_foreign_source(name: &str) -> bool {
     foreign_language(name).is_some()
 }

@@ -61,6 +61,35 @@ fn sources_that_take_cgo_are_named_in_a_package_without_it() {
     }
 }
 
+/// `UsesSwig`: the build of such a package has Go files though it lists none.
+/// Measured with `go build` 1.27.5 on a package that has test files only.
+#[test]
+fn a_package_uses_swig_when_a_source_of_it_is_built() {
+    let ignored = "//go:build ignore\n\n%module s\n";
+    let rows: &[(&str, &str, bool, bool)] = &[
+        // The file, what is in it, whether cgo is enabled, the answer.
+        ("s.swig", "%module s\n", true, true),
+        ("s.swigcxx", "%module s\n", true, true),
+        ("s.swig", "%module s\n", false, false),
+        ("s.swig", ignored, true, false),
+        ("s_windows.swig", "%module s\n", true, false),
+        ("_s.swig", "%module s\n", true, false),
+        ("s.i", "%module s\n", true, false),
+    ];
+    for (i, (name, body, cgo_enabled, want)) in rows.iter().enumerate() {
+        let dir = std::env::temp_dir().join(format!("guff-build-swig-{}-{i}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("s_test.go"), "package s\n").unwrap();
+        fs::write(dir.join(name), body).unwrap();
+        let ctxt =
+            Context { goos: "linux".into(), goarch: "amd64".into(), cgo_enabled: *cgo_enabled, ..Context::default() };
+        let pkg = ctxt.scan_dir(&dir, true).unwrap();
+        assert_eq!(pkg.uses_swig, *want, "{name}, cgo={cgo_enabled}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 /// `z.c: parsing //go:build line: …`, with cgo and without: left to `go list`.
 #[test]
 fn a_constraint_that_does_not_parse_is_an_error() {

@@ -2188,6 +2188,14 @@ fn cli_run_reports_an_import_of_a_package_with_tests_only() {
         ("syn/s.go", "package syn\n\nimport _ \"example.com/m/u\"\n\nfunc F( {\n"),
         ("onsyn/o.go", "package onsyn\n\nimport _ \"example.com/m/syn\"\n"),
         ("synx/s.go", "package synx\n\nimport _ \"example.com/m/x\"\n\nfunc F( {\n"),
+        // The build of `sw` has the Go file SWIG writes; `swoff` has no such source left.
+        ("sw/sw.swig", "%module sw\n"),
+        ("sw/sw_test.go", "package sw_test\n"),
+        ("onsw/o.go", "package onsw\n\nimport _ \"example.com/m/sw\"\n"),
+        ("dbgsw/o.go", "//go:debug nosuch=1\npackage main\n\nimport _ \"example.com/m/sw\"\n\nfunc main() {}\n"),
+        ("swoff/sw.swigcxx", "//go:build ignore\n\n%module swoff\n"),
+        ("swoff/sw_test.go", "package swoff\n"),
+        ("onswoff/o.go", "package onswoff\n\nimport _ \"example.com/m/swoff\"\n"),
     ]);
     let ring = write("ring", &[
         ("t/t_test.go", "package t\n\nimport _ \"example.com/m/a\"\n"),
@@ -2223,6 +2231,13 @@ example.com/m/a example.com/m/b example.com/m/t] (typecheck)";
 expected ')', found '{') (typecheck)"], ""),
         // `x` cancels a root with an error of its own too.
         (&main, &["./synx", "./x"], 7, vec![], &x_log),
+        (&main, &["./onsw"], 0, vec![], ""),
+        (&main, &["./onsw", "./sw"], 0, vec![], ""),
+        (&main, &["--tests=false", "./onsw", "./sw"], 0, vec![], ""),
+        (&main, &["./dbgsw"], 1, vec!["dbgsw/o.go:1:1: invalid //go:debug: unknown //go:debug setting \"nosuch\" \
+(typecheck)"], ""),
+        (&main, &["./onswoff"], 1, vec!["onswoff/o.go:3:10: could not import example.com/m/swoff (-: no non-test \
+Go files in swoff) (typecheck)"], ""),
         (&ring, &["./..."], 1, vec![&b_on_t, t_cycle], ""),
     ];
     for (module, args, code, want, stderr_want) in &cases {
@@ -2234,6 +2249,8 @@ expected ')', found '{') (typecheck)"], ""),
                 .current_dir(module)
                 .env("PWD", module)
                 .env("GUFF_CACHE", root.join("guff-cache"))
+                // SWIG sources count with cgo only.
+                .env("CGO_ENABLED", "1")
                 .env_remove("GOWORK")
                 .env_remove("GOFLAGS")
                 .output()
