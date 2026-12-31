@@ -319,22 +319,90 @@ pub fn cancelled_roots(packages: &[Arc<Package>], all: &[Arc<Package>]) -> HashS
     let by_id: HashMap<&str, &Arc<Package>> = all.iter().map(|p| (p.id.as_str(), p)).collect();
     let mut failures = Failures { by_id: &by_id, memo: HashMap::new() };
     // One without a Go file prints nothing itself (`logged_package_errors`).
-    let failing: HashMap<&str, &Arc<Package>> = packages
-        .iter()
-        .filter(|p| !p.go_files.is_empty() && (has_error(p) || failures.of(p).is_some()))
-        .map(|p| (id_path(&p.id), p))
-        .collect();
-    own.filter(|pkg| {
-        let path = id_path(&pkg.id);
-        pkg.deps.iter().any(|d| {
-            let dep = id_path(d);
-            // In an import cycle neither comes first.
-            dep != path
-                && failing.get(dep).is_some_and(|dep| !dep.deps.iter().any(|d| id_path(d) == path))
-        })
-    })
-    .map(|pkg| pkg.id.clone())
-    .collect()
+    let failing = FailingRoots::new(
+        packages.iter().filter(|p| !p.go_files.is_empty() && (has_error(p) || failures.of(p).is_some())),
+    );
+    own.filter(|pkg| failing.imports_one_outside_its_ring(pkg)).map(|pkg| pkg.id.clone()).collect()
+}
+
+/// The failing roots of a run by package path, and which of them import each
+/// other.
+///
+/// With tests on that is legal: `a [a.test]` imports `b` and `b [b.test]`
+/// imports `a`, or more of them in a ring. None of a ring comes first, so
+/// "silent because an import fails" must not be said of all of it: the run
+/// would print nothing and succeed.
+struct FailingRoots<'a> {
+    /// The ring a root is in, alone in most cases.
+    ring: HashMap<&'a str, usize>,
+}
+
+impl<'a> FailingRoots<'a> {
+    fn new(roots: impl Iterator<Item = &'a Arc<Package>>) -> Self {
+        let mut index: HashMap<&str, usize> = HashMap::new();
+        let mut members: Vec<Vec<&Arc<Package>>> = Vec::new();
+        for root in roots {
+            let node = *index.entry(id_path(&root.id)).or_insert(members.len());
+            if node == members.len() {
+                members.push(Vec::new());
+            }
+            members[node].push(root);
+        }
+        let mut imports: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        let mut importers: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        for (node, roots) in members.iter().enumerate() {
+            for dep in roots.iter().flat_map(|r| r.deps.iter()).filter_map(|d| index.get(id_path(d))) {
+                if *dep != node {
+                    imports[node].push(*dep);
+                    importers[*dep].push(node);
+                }
+            }
+        }
+        // Strongly connected components (Kosaraju).
+        let mut finished = Vec::with_capacity(members.len());
+        let mut seen = vec![false; members.len()];
+        for start in 0..members.len() {
+            if std::mem::replace(&mut seen[start], true) {
+                continue;
+            }
+            let mut stack = vec![(start, 0)];
+            while let Some((node, next)) = stack.last_mut() {
+                if let Some(&dep) = imports[*node].get(*next) {
+                    *next += 1;
+                    if !std::mem::replace(&mut seen[dep], true) {
+                        stack.push((dep, 0));
+                    }
+                } else {
+                    finished.push(*node);
+                    stack.pop();
+                }
+            }
+        }
+        let mut ring_of = vec![usize::MAX; members.len()];
+        for &start in finished.iter().rev() {
+            let mut stack = vec![start];
+            while let Some(node) = stack.pop() {
+                if ring_of[node] == usize::MAX {
+                    ring_of[node] = start;
+                    stack.extend(&importers[node]);
+                }
+            }
+        }
+        Self { ring: index.into_iter().map(|(path, node)| (path, ring_of[node])).collect() }
+    }
+
+    fn imports_one_outside_its_ring(&self, pkg: &Package) -> bool {
+        let own = self.ring_of(pkg);
+        pkg.deps
+            .iter()
+            .map(|d| id_path(d))
+            .filter(|path| *path != id_path(&pkg.id))
+            .any(|path| self.ring.get(path).is_some_and(|ring| Some(*ring) != own))
+    }
+
+    fn ring_of(&self, pkg: &Package) -> Option<usize> {
+        self.ring.get(id_path(&pkg.id)).copied()
+    }
 }
 
 /// Roots whose build `cmd/go` never runs, so the compiler's report that
@@ -353,23 +421,20 @@ pub fn withdrawn_build_errors(packages: &[Arc<Package>], all: &[Arc<Package>]) -
         .filter(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List))
         .map(|p| p.id.as_str())
         .collect();
-    let failed_root_paths: HashSet<&str> = packages
+    let mut failed_roots = packages
         .iter()
         // The compiler's report is a `List` error; a type error alone (a run
         // that compiles nothing) fails no build.
         .filter(|p| p.errors.iter().any(|e| matches!(e.kind, ErrorKind::List | ErrorKind::Parse)))
-        .map(|p| id_path(&p.id))
-        .collect();
-    if failed_ids.is_empty() && failed_root_paths.is_empty() {
+        .peekable();
+    if failed_ids.is_empty() && failed_roots.peek().is_none() {
         return HashSet::new();
     }
+    let failed_roots = FailingRoots::new(failed_roots);
     packages
         .iter()
         .filter(|pkg| {
-            pkg.deps.iter().any(|d| {
-                let path = id_path(d);
-                failed_ids.contains(&**d) || (path != id_path(&pkg.id) && failed_root_paths.contains(path))
-            })
+            pkg.deps.iter().any(|d| failed_ids.contains(&**d)) || failed_roots.imports_one_outside_its_ring(pkg)
         })
         .map(|pkg| pkg.id.clone())
         .collect()
@@ -487,10 +552,13 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         by_id: &by_id,
         memo: HashMap::new(),
     };
-    let failing_root_paths: HashSet<&str> = roots
+    let failing: Vec<&Arc<Package>> = roots.iter().filter(|r| failures.of(r).is_some()).collect();
+    let failing_roots = FailingRoots::new(failing.iter().copied());
+    // Rings one of whose roots has an error of its own to print.
+    let own_error_rings: HashSet<usize> = failing
         .iter()
-        .filter(|r| failures.of(r).is_some())
-        .map(|r| id_path(&r.id))
+        .filter(|r| failures.own_error(r).is_some())
+        .filter_map(|r| failing_roots.ring_of(r))
         .collect();
 
     let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
@@ -510,10 +578,10 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         // package path, not the id: with tests on, the linted variant is
         // `P [P.test]` while importers reach plain `P`, and upstream still
         // prints `P`'s line alone (alertmanager's `ui`, 3 runs of 3).
-        let cancelled = root.deps.iter().any(|d| {
-            let path = id_path(d);
-            path != id_path(&root.id) && failing_root_paths.contains(path)
-        });
+        // In a ring of roots that import each other, one with its own error
+        // stands for all.
+        let cancelled = failing_roots.imports_one_outside_its_ring(root)
+            || failing_roots.ring_of(root).is_some_and(|ring| own_error_rings.contains(&ring));
         if cancelled {
             continue;
         }
@@ -942,8 +1010,20 @@ mod tests {
         // Without a file it is a log line, not an issue that stands for both.
         let no_files = Arc::new(Package { go_files: vec![], ..(*pkg("m/b", &[], true)).clone() });
         assert!(cancelled(&[r.clone(), no_files]).is_empty());
-        // Both stay when they import each other.
-        assert!(cancelled(&[r, pkg("m/b", &["m/r"], true)]).is_empty());
+        // A ring keeps its errors, of two or more; what imports one of it, or
+        // what it imports, is as before.
+        assert!(cancelled(&[r.clone(), pkg("m/b", &["m/r"], true)]).is_empty());
+        let ring = [
+            pkg("m/a [m/a.test]", &["m/b"], true),
+            pkg("m/b [m/b.test]", &["m/c"], true),
+            pkg("m/c [m/c.test]", &["m/a"], true),
+        ];
+        assert!(cancelled(&ring).is_empty());
+        assert_eq!(cancelled(&[&ring[..], &[r]].concat()), ["m/r"]);
+        let with_leaf = [&ring[..2], &[pkg("m/c [m/c.test]", &["m/a", "m/d"], true), pkg("m/d", &[], true)]].concat();
+        assert_eq!(cancelled(&with_leaf), ["m/c [m/c.test]"]);
+        // The compiler's report (the id is not in the graph `go list` printed).
+        assert!(withdrawn_build_errors(&ring, &[]).is_empty());
 
         let withdrawn = WithdrawnErrors { cancelled: ["m/r".to_string()].into(), ..Default::default() };
         let issues = issues_from_package_errors(&[pkg("m/r", &[], true), pkg("m/b", &[], true)], Path::new("/m"), &withdrawn);
