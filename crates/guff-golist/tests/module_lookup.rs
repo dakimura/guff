@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use guff_golist::{list_packages, BailReason, ListConfig, ListResponse};
 
-/// A tree of its own; the counter keeps two made in one clock tick apart.
+/// A tree of its own; the counter keeps two made in one clock tick apart. Every
+/// `go.sum` has the modules of `cache`: see `tests/gosum.rs` for what else.
 fn tree(files: &[(&str, &str)]) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
@@ -20,6 +21,24 @@ fn tree(files: &[(&str, &str)]) -> PathBuf {
         let path = root.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, body).unwrap();
+    }
+    let mut sums = std::collections::BTreeSet::new();
+    for (path, _) in files {
+        let Some((module, rest)) = path.strip_prefix("cache/").and_then(|p| p.split_once('@')) else {
+            continue;
+        };
+        let version = rest.split('/').next().unwrap();
+        let dir = root.join("cache/cache/download").join(module).join("@v");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{version}.ziphash")), "h1:zip=").unwrap();
+        let go_mod = dir.join(format!("{version}.mod"));
+        if !go_mod.exists() {
+            fs::write(go_mod, "module ex.com/d\n").unwrap();
+        }
+        sums.insert(format!("{module} {version} h1:zip=\n{module} {version}/go.mod h1:+XzRKL5DdaYRXTiVQo5Rl8f+QPr0NB6TY5CRyQnVbD0=\n"));
+    }
+    for (path, _) in files.iter().filter(|(path, _)| path.ends_with("go.mod") && !path.starts_with("cache/")) {
+        fs::write(root.join(path).with_file_name("go.sum"), sums.iter().map(String::as_str).collect::<String>()).unwrap();
     }
     root
 }

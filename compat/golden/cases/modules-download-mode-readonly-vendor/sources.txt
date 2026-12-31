@@ -1,0 +1,6 @@
+# <dest>  <repo-relative source>
+a.go  compat/golden/cases/modules-download-mode-readonly-vendor/a.go.txt
+dep/go.mod  compat/golden/cases/modules-download-mode-readonly-vendor/dep.go.mod
+dep/dep.go  compat/golden/cases/modules-download-mode-readonly-vendor/local.go.txt
+vendor/modules.txt  compat/golden/cases/modules-download-mode-readonly-vendor/modules.txt
+vendor/example.com/dep/dep.go  compat/golden/cases/modules-download-mode-readonly-vendor/vendored.go.txt

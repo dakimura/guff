@@ -12,6 +12,7 @@ mod escape;
 mod funcbody;
 mod godebug;
 pub mod goenv;
+mod gosum;
 mod graph;
 mod list;
 mod modcache;

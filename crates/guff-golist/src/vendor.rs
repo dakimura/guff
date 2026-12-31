@@ -66,9 +66,8 @@ pub fn load_vendor_index(workspace: &Workspace) -> Result<Option<VendorIndex>, B
     let of_use = guff_gover::compare(workspace.go_version.as_deref().unwrap_or(""), "1.14") >= 0
         && for_workspace == workspace.has_go_work();
     if !of_use {
-        // Then the packages come from the module cache, and whether `go.sum`
-        // has what that takes is `go list`'s to see: with `vendor/` in use
-        // nobody would have noticed.
+        // Then the packages come from the module cache. A workspace's `vendor/`
+        // next to a module alone is rare enough to leave to `go list`.
         if for_workspace {
             return Err(Bail::new(BailReason::Vendor, "vendor/ is a workspace's"));
         }

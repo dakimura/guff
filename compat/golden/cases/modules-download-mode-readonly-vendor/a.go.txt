@@ -1,0 +1,7 @@
+package m
+
+import "example.com/dep"
+
+func G() {
+	dep.F()
+}

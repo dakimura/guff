@@ -1,0 +1,3 @@
+# <dest>  <repo-relative source>
+a.go  compat/golden/cases/go-sum-missing/a.go.txt
+go.sum  compat/golden/cases/go-sum-missing/go.sum.txt

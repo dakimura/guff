@@ -34,8 +34,19 @@ pub fn module_dir(cache: &Path, module_path: &str, version: &str) -> Option<Path
 /// The `go.mod` of `module_path`@`version` as it was downloaded, which it is
 /// without the sources too.
 pub(crate) fn module_go_mod(cache: &Path, module_path: &str, version: &str) -> Option<PathBuf> {
+    downloaded(cache, module_path, version, "mod")
+}
+
+/// The file with the checksum of `module_path`@`version`, as it goes into
+/// `go.sum`.
+pub(crate) fn module_zip_hash(cache: &Path, module_path: &str, version: &str) -> Option<PathBuf> {
+    downloaded(cache, module_path, version, "ziphash")
+}
+
+/// `modfetch.CachePath`.
+fn downloaded(cache: &Path, module_path: &str, version: &str, suffix: &str) -> Option<PathBuf> {
     let dir = cache.join("cache").join("download").join(escape_path(module_path)?).join("@v");
-    Some(dir.join(format!("{}.mod", escape_version(version)?)))
+    Some(dir.join(format!("{}.{suffix}", escape_version(version)?)))
 }
 
 /// Default `GOMODCACHE` without shelling out to `go env`.
