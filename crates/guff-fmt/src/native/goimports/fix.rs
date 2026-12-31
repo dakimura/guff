@@ -147,6 +147,7 @@ fn fix_with_real_names(
     // no reading.
     let working = names::in_working_module(src_dir);
     let names = ModuleNames::of(src_dir, working);
+    let working = working || names.as_ref().is_some_and(|n| n.workspace.is_some());
     let guessed = |i: &ImportInfo| {
         i.name.is_empty() && !stdlib_exports().contains_key(i.import_path.as_str())
     };

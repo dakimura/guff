@@ -1,0 +1,11 @@
+package plainuse
+
+import (
+	"os"
+
+	"example.com/lib/plain"
+)
+
+var _ = os.Args
+
+var _ = plain.X

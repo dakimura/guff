@@ -34,7 +34,8 @@ use sha2::{Digest, Sha256};
 /// v10: golines is native.
 /// v11: goimports knows when no package has the name that is missing.
 /// v12: goimports asks the other files in the order of their names.
-pub const FMT_CHECK_SCHEMA: &str = "v12";
+/// v13: goimports knows the modules of a workspace.
+pub const FMT_CHECK_SCHEMA: &str = "v13";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";

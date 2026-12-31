@@ -1,0 +1,7 @@
+package variable
+
+import (
+	. "example.com/ws/dot"
+)
+
+var _ = Another.X()

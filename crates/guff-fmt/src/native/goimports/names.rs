@@ -13,6 +13,8 @@ use guff::parser::{Mode as ParserMode, PACKAGE_CLAUSE_ONLY, SKIP_OBJECT_RESOLUTI
 use guff::FileSet;
 use guff_build::ModFile;
 
+use super::workspace::{working_workspace, Lookup, Workspace};
+
 /// The packages of the module that a file belongs to, of the modules nested in
 /// it, and of those its go.mod requires. The first two are looked up in the
 /// tree although the build may use another version of them; the name is hardly
@@ -28,6 +30,9 @@ pub(super) struct ModuleNames {
     /// The modules that a `replace` puts another module of the module cache in
     /// place of, and the directory of that one, below the cache.
     pub(super) replaced: Vec<(String, String)>,
+    /// The workspace of the working directory, which then has the say over all
+    /// of the above.
+    pub(super) workspace: Option<Arc<Workspace>>,
 }
 
 /// Where the packages below an import path are.
@@ -53,6 +58,12 @@ impl ModuleNames {
     /// `working`: whether `dir` is [`in_working_module`].
     pub(super) fn of(dir: &Path, working: bool) -> Option<Self> {
         let root = guff_build::find_module_root(dir)?;
+        let ctx = guff_build::default_context();
+        if let Some(workspace) = working_workspace(dir) {
+            let replaced = workspace.replaced.clone();
+            let workspace = Some(workspace);
+            return Some(Self { root, path: String::new(), deps: Vec::new(), ctx, modules: None, replaced, workspace });
+        }
         let go_mod = guff_build::parse_mod_file(&root.join("go.mod")).ok()?;
         let path = go_mod.module_path;
         let deps = if working { dependencies(&root) } else { Vec::new() };
@@ -62,7 +73,7 @@ impl ModuleNames {
             Some((r.old_path.clone(), dir.to_string_lossy().replace('\\', "/")))
         });
         let replaced = replaced.collect();
-        Some(Self { root, path, deps, ctx: guff_build::default_context(), modules, replaced })
+        Some(Self { root, path, deps, ctx, modules, replaced, workspace: None })
     }
 
     /// Whether no module of the build list can hold `import_path`, so that
@@ -75,12 +86,21 @@ impl ModuleNames {
     /// only as the main module or by a `replace` of go.mod: one that the go
     /// command would have to download is refused.
     pub(super) fn no_module_provides(&self, import_path: &str) -> bool {
+        if let Some(workspace) = &self.workspace {
+            return workspace.find(import_path) == Lookup::Nothing;
+        }
         let Some(modules) = &self.modules else { return false };
         let first = import_path.split('/').next().unwrap_or("");
         !first.contains('.') && !modules.iter().any(|m| import_path.starts_with(m.as_str()))
     }
 
     pub(super) fn name_of(&self, import_path: &str) -> Option<String> {
+        if let Some(workspace) = &self.workspace {
+            return match workspace.find(import_path) {
+                Lookup::Package(name) => Some(name),
+                Lookup::Nothing | Lookup::Unclear => None,
+            };
+        }
         self.name_in_tree(import_path)
             .or_else(|| self.deps.iter().find_map(|dep| self.name_in(dep, import_path)))
     }
@@ -403,7 +423,7 @@ require (
             let root = self.root().join("m");
             let deps = dependencies_in(&root, &self.root().join("mod")).unwrap_or_default();
             let modules = module_paths(&root, "example.com/m");
-            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context(), modules, replaced: Vec::new() }
+            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context(), modules, replaced: Vec::new(), workspace: None }
         }
 
         fn name(&self, go_mod: &str, import: &str) -> Option<String> {

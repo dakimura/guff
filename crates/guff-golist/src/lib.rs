@@ -5,6 +5,7 @@
 //! `DriverResponse` and fall back to `go list` on [`Bail`].
 
 mod bail;
+mod build_list;
 pub mod embed;
 mod escape;
 mod funcbody;
@@ -20,6 +21,7 @@ mod vendor;
 mod workspace;
 
 pub use bail::{Bail, BailReason};
+pub use build_list::{workspace_modules, BuildListModule, WorkspaceModules};
 pub use embed::{resolve_embed, EmbedError};
 pub use escape::escape_path;
 pub use funcbody::non_go_sources;

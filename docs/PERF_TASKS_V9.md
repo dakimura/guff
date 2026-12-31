@@ -5099,7 +5099,7 @@ repo 自身の設定（どれも gosec が有効）:
 
 **上流との一致**: 自前で答えるようになった 111 本を x/tools v0.53.0 の `imports.Process` と 1 本ずつ比べ、全部バイト一致。乱数の木（偽の module cache・`replace`・vendor・symlink・兄弟の import）で自前で答えた 2,387 本も全部一致。乱数の木は `replace` や前方一致の形をほとんど踏まなかったので、それらは 1 つずつ作って上流で測り、証明の部品を外すと誤答になることを確かめてから単体テストにしました。gopls の索引・go.mod の拒否・版違いの `replace`・`vendor_k` は、セルフレビューが両側を動かして見つけた形です。
 
-**残り**: kubernetes・datadog-agent・dagger（go.work、または作業ディレクトリと別のモジュール）。
+**残り**: ~~kubernetes・datadog-agent（go.work）~~ → V9-148。dagger（作業ディレクトリと別のモジュール）。
 
 ### V9-145 — `go work vendor` した repo でも、`go list` を起動しない（**完了 / 2026-12-30。kubernetes `./...` の warm が 0.47s → 0.16s、`--no-cache` が約 4.4s → 1.36s。kubevirt の warm が 1.57s → 0.67s**）
 
@@ -5204,6 +5204,43 @@ import される側の壊れ方 26 種 × 置き場所 5 の 130 通りを、1 p
 - BOM で始まるファイルの `//go:build` を、native は読みません（main から）。
 - 上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。
 - cgo が失敗する package が 1 つでもあると、`go list -compiled` の答えは丸ごと保存されません（datadog-agent・kubevirt・milvus・photoprism）。エラーを持つ根本の package だけを聞き直す案を測りましたが、縮むのは milvus の約 0.2s だけでした（ほかの 3 つは 0.06s 以下）。文言も clang の出力順で実行ごとに変わるので、見送りました。
+
+### V9-148 — go.work のある repo でも、goimports の名前と「無い名前」を自前で答える（**完了 / 2026-12-31。goimports だけの設定で datadog-agent の wall 33.5s → 3.2s、avalanchego 6.7s → 1.0s、kubernetes 3.9s → 1.9s**）
+
+go.work があると、native の goimports は依存の package 名を引かず（V9-133）、「どこにも無い名前」の証明（V9-144）もせずに、外部の `goimports` に任せていました。外部はファイル 1 本ごとに module cache 全体を走査します。
+
+**直し方**
+- `crates/guff-golist/src/build_list.rs`（`workspace_modules`）: 上流が聞く `go list -m -e ...` の答えを、native lister の workspace の build list（`graph::select`）から作ります。`go work vendor` した木では、main module と `vendor/` だけです。
+- `crates/guff-fmt/src/native/goimports/workspace.rs`: その一覧で `findPackage` をそのまま行います（文字列の前方一致、入れ子の go.mod、展開し終えていないモジュールの除外まで）。一覧が全部わかっているので「どのモジュールにも無い」も言えて、上流と同じくパスから推した名前になります。どちらが先か上流でも決まらない形（`e.com/m` と `e.com/mx`）は外部に任せます。
+- 決めるのは**作業ディレクトリの** go.work です。ファイルがその中の別モジュールにあっても答えます。
+- `absent.rs` は、workspace の全モジュールと全 go.mod・go.work の `replace` を見ます。
+- 整形キャッシュの鍵には、import ごとの答えそのものを入れました。版の選択はほかのモジュールの go.mod でも変わるためです。schema は v13。
+
+**実測**（開発機、`run --no-cache`、本物の `goimports`、main と交互。datadog-agent は 2 回の速いほう、ほかは 3 回の中央値）:
+
+| repo・設定 | 外部に渡す本数 | wall | user | sys |
+|---|---|---|---|---|
+| datadog-agent（goimports だけ） | 78 → 0 | 33.4s → 3.2s | 121.5s → 5.6s | 84.5s → 3.1s |
+| avalanchego（同上） | 3 → 0 | 6.7s → 1.0s | 9.6s → 1.5s | 26.8s → 1.3s |
+| kubernetes（同上） | 103 → 0 | 3.9s → 1.9s | 7.5s → 5.6s | 4.1s → 1.9s |
+| kubevirt（同上） | 6 → 0 | 1.6s → 1.0s | 2.5s → 2.3s | 1.8s → 1.3s |
+| kubevirt（repo の設定） | 6 → 0 | 2.6s → 2.4s | 12.3s → 12.2s | 2.3s → 1.7s |
+| grafana・prometheus（もともと 0 本） | 0 | 差は揺れの範囲 | | |
+
+goimports を自分の設定で有効にしているのは、この中では kubevirt・grafana・prometheus です。peak RSS の差は揺れの範囲でした。datadog-agent と avalanchego の main の時間は、開発機の大きい module cache で決まります。
+
+**上流との一致**: 自前で答えるようになった 190 本を x/tools v0.53.0 の `imports.Process` と 1 本ずつ比べ、全部バイト一致。run の出力は kubernetes の 1 件を除き main と同じです。その 1 件（`pkg/controller/bootstrap/util.go`）は、PATH の `goimports`（v0.48）が v0.53 と違う直し方をするためで、新しいほうが v0.53 と一致します。乱数の go.work の木は 3,750 本を走らせ（後半の 1,800 本が直した後の版）、自前で答えた約 2,200 本のうち差は 6 件。6 件とも main でも同じ差が出ます（下の「残り」の 1 つ目）。
+
+**踏んだ罠**
+- **整形のスレッドの中で lister を呼ぶと止まります。** lister は go.mod を rayon で読むので、待っている worker が別のファイルの整形を拾い、同じ一覧を待って自分を待ち続けます（avalanchego で 3 回に 1 回）。専用のスレッドと pool で呼びます（`off_the_pool`）。乱数も突き合わせも 1 ファイルずつなので、これは見つけられませんでした。
+- 乱数の木は、前方一致・同順位・展開途中のモジュールをほとんど踏みません（外した変異版が緑のまま）。1 つずつ作って上流で測り、単体テストにしました。
+- セルフレビューが両側を動かして見つけた形: 同じ path のモジュールが 2 つある go.work、go.work が workspace のモジュールを全版 `replace` する形（どちらも go が拒む。lister も見ていなかったので一緒に直しました）、途中に `vendor` を含むモジュールパス（`...` に合わない）、`/x/mod` に対する `/x/mod-y`、module の root より下にある go.work のキャッシュの鍵。
+- 独立レビューが見つけた形: `go` が別の toolchain に切り替わるとき、上流が探す GOROOT は module cache の中の切り替え先です。`vendor/` があると module cache を見ないので外部に任せる必要がありますが、workspace 側の条件が逆でした（vendor 無しのほうを任せていた）。`GOTOOLCHAIN=go1.27.5` のように環境変数だけで切り替わる形も、go.mod だけの木を含めて（main から）見ていませんでした。go.work／go.mod × vendor の有無 × `go`・`toolchain` 行 4 通り × `GOTOOLCHAIN` 7 通り × 名前 3 つの 336 本を `imports.Process` と比べ、差は 13 件から 0 件になりました（切り替え先だけにある package は、toolchain の一時コピーに足したもの）。
+
+**残り**
+- go が拒む go.work、lister が一覧を作らない workspace（同じモジュールが 2 つの path で要る形など）、作業ディレクトリが go.work の外にある形は、従来の答え方に落ちます。使っていない入れ子のモジュールの名前を引いてしまい、上流と違うことがあります（main から）。
+- 足りない名前の package がツリーか module cache に**ある**ときは、workspace では外部に任せます（`search.rs` の `Tree` が go.work を知らない）。corpus には 1 本もありません。
+- dagger（作業ディレクトリと別のモジュール）は変わっていません。
 
 ## 4. 次のセッションへの引き継ぎ
 

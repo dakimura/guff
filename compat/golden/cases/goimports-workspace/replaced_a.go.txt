@@ -1,0 +1,11 @@
+package replaced
+
+import (
+	"os"
+
+	"example.com/repl/k"
+)
+
+var _ = os.Args
+
+var _ = chosen.X

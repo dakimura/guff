@@ -1,0 +1,3 @@
+package chosen
+
+const X = 1

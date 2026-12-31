@@ -262,9 +262,28 @@ impl Workspace {
             .max_by_key(|m| m.dir.as_os_str().len())
     }
 
+    /// `makeMainModules`: no path may be that of two modules of the workspace,
+    /// nor may `go.work` replace all versions of one.
+    fn check_main_modules(&self) -> Result<(), Bail> {
+        if !self.has_go_work() {
+            return Ok(());
+        }
+        let mut paths = rustc_hash::FxHashSet::default();
+        if let Some(m) = self.modules.iter().find(|m| !paths.insert(m.mod_file.module_path.as_str())) {
+            let path = &m.mod_file.module_path;
+            return Err(Bail::new(BailReason::GoWork, format!("module {path} appears multiple times in workspace")));
+        }
+        if let Some(r) = self.replaces.iter().find(|r| r.old_version.is_empty() && paths.contains(r.old_path.as_str())) {
+            let path = &r.old_path;
+            return Err(Bail::new(BailReason::GoWork, format!("workspace module {path} is replaced at all versions")));
+        }
+        Ok(())
+    }
+
     /// Two modules that replace the same one by different things are an error
     /// (`go: conflicting replacements`), unless `go.work` settles it.
     pub fn check_replaces(&self) -> Result<(), Bail> {
+        self.check_main_modules()?;
         // `toReplaceMap`: nor may one file say two things of the same version.
         for replaces in self.modules.iter().map(|m| &m.mod_file.replaces).chain([&self.replaces]) {
             let mut seen: FxHashMap<(&str, &str), (&str, &str)> = FxHashMap::default();

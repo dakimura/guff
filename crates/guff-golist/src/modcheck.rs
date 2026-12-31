@@ -50,16 +50,14 @@ pub(crate) fn check(workspace: &Workspace, env: &GoEnv, local: &str, host: (&str
 
 /// Whether `go list -m` gets as far as the module graph for the go.mod in
 /// `root`, which no go.work has a say in; `None` when that is not certain.
-/// `goroot` is that of the `go` on the PATH. `Some(true)` when the module asks
-/// for a newer one, to which `go` then switches.
+/// `goroot` is that of the `go` on the PATH. `Some(true)` when the module or
+/// `GOTOOLCHAIN` asks for another one, to which `go` then switches.
 pub fn reads_go_mod(root: &Path, goroot: &Path) -> Option<bool> {
     let mod_file = guff_build::parse_mod_file(&root.join("go.mod")).ok()?;
     let local = crate::resolve::toolchain_version(goroot)?;
-    let newer = |version: &str| guff_gover::compare(version, &local) > 0;
+    let env = GoEnv::load(goroot);
     let text = read(&root.join("go.mod")).ok()?;
-    let file = parse(&text, Kind::Mod, &local).ok()?;
-    let toolchain = file.toolchain.and_then(|name| name.strip_prefix("go"));
-    let switches = file.go.into_iter().chain(toolchain).any(newer);
+    let switches = parse(&text, Kind::Mod, &local).ok()?.switches(&env.get("GOTOOLCHAIN"), &local);
     let workspace = Workspace {
         root: root.to_path_buf(),
         go_version: mod_file.go_version.clone(),
@@ -67,9 +65,16 @@ pub fn reads_go_mod(root: &Path, goroot: &Path) -> Option<bool> {
         modules: vec![WorkspaceModule { dir: root.to_path_buf(), mod_file }],
         replaces: Vec::new(),
     };
-    check(&workspace, &GoEnv::load(goroot), &local, guff_build::host_platform()).ok()?;
+    check(&workspace, &env, &local, guff_build::host_platform()).ok()?;
     workspace.check_replaces().ok()?;
     Some(switches)
+}
+
+/// Whether `go.work` or `GOTOOLCHAIN` asks for another Go than `local`, to
+/// which `go` then switches if it may.
+pub(crate) fn switches(workspace: &Workspace, env: &GoEnv, local: &str) -> Option<bool> {
+    let text = read(&workspace.root.join("go.work")).ok()?;
+    Some(parse(&text, Kind::Work, local).ok()?.switches(&env.get("GOTOOLCHAIN"), local))
 }
 
 fn read(file: &Path) -> Result<String, Bail> {
@@ -99,6 +104,14 @@ struct File<'a> {
 }
 
 impl File<'_> {
+    /// Whether another Go than `local` runs with a `GOTOOLCHAIN` of `setting`,
+    /// given that one does.
+    fn switches(&self, setting: &str, local: &str) -> bool {
+        let toolchain = self.toolchain.and_then(|name| name.strip_prefix("go"));
+        let newer = |version: &str| guff_gover::compare(version, local) > 0;
+        goenv::names_other_toolchain(setting, local) || self.go.into_iter().chain(toolchain).any(newer)
+    }
+
     /// `fixRetract`, which waits for the `module` line: it may come last.
     fn retracts_its_own(&self) -> bool {
         let of_module = |version: &str| self.module.is_some_and(|path| is_module(path, version));
@@ -309,6 +322,25 @@ mod tests {
     use super::*;
 
     const HEAD: &str = "module example.com/m\n\ngo 1.24\n";
+
+    #[test]
+    fn switches_to_another_go() {
+        for kind in [Kind::Mod, Kind::Work] {
+            let head = if matches!(kind, Kind::Mod) { "module example.com/m\n\n" } else { "" };
+            let switches = |setting: &str, lines: &str| {
+                parse(&format!("{head}{lines}\n"), kind, "1.26.5").ok().unwrap().switches(setting, "1.26.5")
+            };
+            for setting in ["", "auto", "local", "path", "local+auto", "go1.26.5", "go1.26.5+auto"] {
+                assert!(!switches(setting, "go 1.26.0"), "{setting}");
+                assert!(!switches(setting, "go 1.25.0\n\ntoolchain go1.26.5"), "{setting}");
+            }
+            assert!(switches("auto", "go 1.27.5"));
+            assert!(switches("auto", "go 1.26.0\n\ntoolchain go1.27.5"));
+            for setting in ["go1.27.5", "go1.27.5+auto", "go1.26.4", "go1.26.4+path"] {
+                assert!(switches(setting, "go 1.26.0"), "{setting}");
+            }
+        }
+    }
 
     /// Each was given to go1.27.5's `go list -- unsafe`.
     #[test]
