@@ -1,0 +1,21 @@
+# Golden case: a type error in a generated file is reported, though the file is
+# one `exclusions.generated` covers.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+  exclusions:
+    generated: lax
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

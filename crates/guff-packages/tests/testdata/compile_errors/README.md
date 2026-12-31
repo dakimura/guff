@@ -22,6 +22,10 @@ of the run is dropped. guff rebuilds that text from its own type checker
 | `redeclaredparam` | a receiver, parameter or result whose name is taken by a type parameter or by one before it | `typecheck-redeclared-param` |
 | `duplicatemember` | a field and a method of one name; a method an interface declares twice or embeds with two signatures | `typecheck-duplicate-member` |
 | `redeclared` | the `other declaration of x` line for package-level, local, field, type parameter and import names; `already declared at` for methods | `typecheck-redeclared` |
+| `nolint` | `//nolint` on the line the compiler's report is placed on, next to a package that compiles | `typecheck-nolint` |
+| `nolintimport` | `//nolint` on imports that cannot be resolved, one per form of the directive | `typecheck-nolint-import` |
+| `generated` | a type error in a generated file | `typecheck-generated` |
+| `excluded` | a type error covered by every kind of exclusion | `typecheck-exclusions` |
 | `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
 
 Not covered by a golden case, because guff does not phrase them: the

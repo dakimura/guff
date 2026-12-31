@@ -1,0 +1,36 @@
+# Golden case: no exclusion drops a typecheck issue: a rule on the linter, on
+# the text, on the source line or on the path, nor `paths`. A severity rule does
+# apply to it.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+  exclusions:
+    paths:
+      - excluded/
+    rules:
+      - linters: [typecheck]
+        text: cannot use
+      - path: excluded/main\.go
+        text: cannot use
+      - linters: [typecheck, errcheck]
+        source: "^package"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false
+
+severity:
+  default: info
+  rules:
+    - linters: [typecheck]
+      severity: warning

@@ -42537,9 +42537,21 @@ golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-d
 測定（2.16.0、go1.27.5。`go 1.22` と `go 1.16`、native と `GUFF_NATIVE_LIST=off`）: 141 組で、差は 86 → 24（`off` では 23）。残る差は下の「残り」の形と、構文エラーの文言（go/parser と cmd/compile の違い）。corpus 125 repo（`./cmd/...`、無ければ `./...`）の出力は main と同じ。main で合っていて悪くなった組は無い。golden は `funcbody-dep`・`-go116`・`-transitive`・`-testfile`・`-typeerror`（最後の 1 つは main でも緑で、上の退行を防ぐ）。壊れた root の先の形は、root が ill-typed なので golden ではなく `cli_test` の `cli_run_reports_a_failing_dependency_on_its_importer` に 3 つ（うち 2 つは main で赤）。`cache_load_errors_test` の本体の手順は、root と依存の両方で回す。
 
 残り:
-- **`could not import` やコンパイルのエラーの行に `//nolint`（`all`・名前なし・`typecheck`）があると、guff はそれを消して `0 issues.`・終了コード 0 になる。上流は消さない**（main から、依存の型エラーや見つからない import でも同じ）。`nolint_filter.go` を読む限りでは消えるはずなので、上流でなぜ残るかから調べる。
+- **`could not import` やコンパイルのエラーの行に `//nolint`（`all`・名前なし・`typecheck`）があると、guff はそれを消して `0 issues.`・終了コード 0 になる。上流は消さない**（main から、依存の型エラーや見つからない import でも同じ）。`nolint_filter.go` を読む限りでは消えるはずなので、上流でなぜ残るかから調べる。 → 続き 5 で修正。
 - `vendor/` と module cache の依存。`replace` 先を vendor した依存は、`go list` 経路では出て native では出ない。
 - `could not import` と並んで出る、同じ root の型エラー。
 - テストのために作り直された依存 `P [Q.test]` は、型エラーを調べていない。そこに型エラーがあると、代わりに本体の無い関数の方を出すことがある。ディレクトリ名に `@` がある `replace` 先も同じ。
 - 行末が `}` の宣言（`func F() struct{ X int }`）は、本体が無くても見つけない。`//go:build ignore` の `.s` があると native の経路だけ何も言わない（どちらも root と同じ）。
 - `misplaced compiler directive`、`//line` の下、`generic function is missing function body`、依存の構文エラーの文言（root と同じ制限）。
+
+### 2027-01-01（続き 5）— `//nolint`・除外設定・generated の判定が、コンパイルのエラーまで消していた
+
+コンパイルできない package でも、エラーの付いた行に `//nolint` があるか、`exclusions` が当たるか、ファイルが generated だと、guff は `0 issues.`・終了コード 0 になった。上流は消さない。`Cgo`・`ExclusionPaths`・`GeneratedFileFilter`・`ExclusionRules`・`NolintFilter` が共通で使う `filterIssues`／`filterIssuesErr`（`pkg/result/processors/issues.go`）が、`typecheck` の指摘を条件にかけずに残すため。`nolint_filter.go` だけを読んでも、この例外は見えない。
+
+`typecheck` が 1 件でもある実行では他の指摘は `InvalidIssue` で消えているので、`Diff` より前の処理を丸ごと飛ばす（`exclude.rs` の `apply_exclusions`）。`uniq-by-line`・件数の上限・severity は、上流と同じく typecheck にも効く。`//nolint` の未知の linter 名の警告も、上流と同じく出なくなる。
+
+測定（2.16.0、go1.27.5）: 木 27 形 × 設定 16 通りの 432 組で、差は 267 → 48。残る 48 組は 3 つの木（構文エラー 2 つ、cgo 1 つ）で、どれもフィルタではなくエラーの文言の差（下の「残り」）。corpus 127 repo では、argo-workflows・nomad・syncthing・datadog-agent で typecheck の行が 1 件ずつ増え、4 件とも 2.16.0 が同じ行を出す（argo-workflows と nomad は `0 issues.` だった）。 golden は `typecheck-nolint`・`-nolint-import`・`-generated`・`-exclusions`（4 つとも main で赤）。上限は、上流が残す指摘が実行ごとに揺れるので、golden ではなく単体テストで見る。
+
+残り（main から同じ）:
+- 構文エラーの root で、cmd/compile の `syntax error: …` の行を出さない。
+- cgo のファイルの型エラーで、`C.one`・`C.int` を `_Cfunc_one`・`_Ctype_int` と書く。

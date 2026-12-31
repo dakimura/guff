@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-exclusions
+# Produced by running golangci-lint on compat/golden/cases/typecheck-exclusions/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+excluded/main.go:1:0:typecheck:warning:: # github.com/dakimura/guff/compat/golden/cases/typecheck-exclusions/excluded\nexcluded/main.go:4:9: cannot use "x" (untyped string constant) as int value in return statement
