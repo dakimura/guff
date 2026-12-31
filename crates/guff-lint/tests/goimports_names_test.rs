@@ -30,6 +30,7 @@ fn formatted(root: &Path, cwd: &str, name: &str, env: &[(&str, &str)]) -> String
         .current_dir(root.join(cwd))
         .env("PATH", root.join("nothing"))
         .env("GOENV", "off")
+        .env("GOROOT", root.join("go"))
         .env("GOMODCACHE", root.join("mod"))
         .envs(env.iter().copied())
         .args(["fmt", "--enable", "goimports"])
@@ -49,6 +50,9 @@ fn tree() -> TempDir {
     write(root, "m/go.sum", "example.com/dep v1.0.0 h1:x=\n");
     write(root, "m/p/a.go", CGO);
     write(root, "mod/example.com/dep@v1.0.0/odd/a.go", "package strange\n\nconst X = 1\n");
+    // What the go command makes of a go.mod depends on its version.
+    write(root, "go/VERSION", "go1.27.5\n");
+    write(root, "go/src/fmt/print.go", "package fmt\n");
     write(root, "other/go.mod", "module example.com/other\n");
     tmp
 }
