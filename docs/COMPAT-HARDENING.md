@@ -42359,3 +42359,22 @@ go が拒否する値だけは上流と同じ綴り（`-tags`, `a b`）で `go l
 いまは `go list` に任せ、エラーは go のものをそのまま使う。2 つとも 2.16.0 と終了コード・文言が一致。テストは `crates/guff-golist/tests/gowork.rs`。
 
 goimports が go.work のある木で import の名前を自前で答えるようになった件は V9-148。golden と fix は `goimports-workspace`・`goimports-workspace-vendor`。
+
+### 2026-12-31（続き 8）— BOM の後ろ・字下げした build 制約を読む
+
+native lister と goimports が使う `match_file`（`go/build` の `shouldBuild` の移植）が、次の形を読み違えていた。除外されるはずのファイルが型検査に入り、`V redeclared` のような偽の `typecheck` が出て、その run のほかの指摘も消える。
+
+- BOM で始まるファイルの `//go:build` と `// +build` を読まない（Go は `newImportReader` で BOM を捨てる）。
+- 字下げした `// +build` を無視する（Go は行ごとに `TrimSpace`）。`\v`・`\f`・Unicode の空白も `TrimSpace` と同じに落とす。
+- 長すぎてパースできない `// +build` をエラーにする（Go はその行だけ飛ばす）。UTF-8 でないコメントもエラーにしていた。`// +build a,!!b` はエラーではなく、満たされない制約。
+
+一緒に直した差: build 制約で外れたファイルの package 句や import に誤りがあると、cmd/go の索引はそれを package のエラーにする（書いて 2 秒以上たった木）。同じ package にビルドできるファイルが残る形で、guff は黙って通していた。いまは `go list` に任せる。
+
+測定:
+- 乱数のヘッダ 60,000 通りで `go/build` の `MatchFile`（go1.27.5）と全部一致（main は 15,945 通りで差。制約エラーを含む）。
+- ヘッダ 31 種 × 置き場所 7（同じ package・テスト・import される側・単独・別モジュールなど）の 217 通りを golangci-lint 2.16.0 と比べ、差は 83 → 15。残る 15 は再宣言の `other declaration of V` の行が無い既知の差で、main も同じ。
+- corpus 127 repo（errorlint、上限なし）で指摘と、native／`go list` のどちらで一覧したかが main と同じ。
+
+golden と fix は `build-constraint-header`。一覧・module・整形のキャッシュの版を上げた（`native-list-v26`・`modmeta-v9`・fmt `v14`）。
+
+残り: ファイル名（`x_linux.go`）だけで外れるファイルは開かないので、そのヘッダの誤りは今も報告しない。

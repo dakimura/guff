@@ -74,3 +74,5 @@ compat/golden/cases/multiline-messages/expected.golden text eol=lf
 compat/golden/cases/multiline-messages-forbidigo-types/expected.golden text eol=lf
 # wsl shapes: the unit test maps edit ends by byte length.
 crates/guff-style/tests/testdata/wsl/*.go text eol=lf
+# Build constraints next to a byte order mark, CRLF and odd spaces.
+compat/golden/cases/build-constraint-header/*.go.txt -text

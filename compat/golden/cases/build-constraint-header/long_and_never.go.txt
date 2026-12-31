@@ -1,0 +1,6 @@
+// +build never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never 
+// +build never
+
+package a
+
+var V = 2

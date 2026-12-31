@@ -1,0 +1,7 @@
+// +build never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never 
+
+package a
+
+import "io"
+
+func KeptLongPlus(err error) bool { return err == io.EOF }

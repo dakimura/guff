@@ -1,0 +1,5 @@
+	// +build never
+
+package a
+
+var V = 2

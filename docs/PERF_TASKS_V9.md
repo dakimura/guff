@@ -5201,7 +5201,6 @@ import される側の壊れ方 26 種 × 置き場所 5 の 130 通りを、1 p
 
 **残り**:
 - 別モジュールなどの、ビルドできる `internal` の package を import しても、native は `use of internal package p not allowed` を出しません（`disallowInternal` が無い。main から）。
-- BOM で始まるファイルの `//go:build` を、native は読みません（main から）。
 - 上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。
 - cgo が失敗する package が 1 つでもあると、`go list -compiled` の答えは丸ごと保存されません（datadog-agent・kubevirt・milvus・photoprism）。エラーを持つ根本の package だけを聞き直す案を測りましたが、縮むのは milvus の約 0.2s だけでした（ほかの 3 つは 0.06s 以下）。文言も clang の出力順で実行ごとに変わるので、見送りました。
 
