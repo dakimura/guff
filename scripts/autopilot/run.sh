@@ -729,7 +729,7 @@ ask_human() {  # $1 label, $2 fallback reason when the worker wrote no question 
   if [[ ! -s "$qf" ]]; then
     [[ -n "$2" ]] || return 0
     qf="$(mktemp)"
-    printf '# %s\n\n%s\n\n（worker は質問ファイルを書かなかった。詳細はローカルの journal にある）\n' \
+    printf '# %s\n\n%s\n\n(The worker did not write a question file. Details are in the local journal.)\n' \
       "$(printf '%s' "$2" | cut -c1-90)" "$2" > "$qf"
   fi
   if out="$(python3 "$RUN_DIR/human_issues.py" ask --repo "$REPO" --file "$qf" 2>&1)"; then

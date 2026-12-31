@@ -37,7 +37,7 @@ run.sh (ドライバ, モデル無し) ─ loop ──────────�
   ツリーハッシュで引く。ワーカーがゲート後にコードを変えて push すると記録が合わず、マージされない。
 - ローカルの OSS nightly tier は回さない（メモリ不足で落ちる。main への push で CI が回す）。
 - 人が見るべきこと（journal の `NEEDS-HUMAN`、blocked、ドライバの停止）は macOS の通知で知らせる。
-- **人間への質問は GitHub issue**（`needs-human` ラベル、タイトル `[autopilot] …`）。ワーカーが
+- **人間への質問は GitHub issue**（`needs-human` ラベル、タイトル `[autopilot] …`、英語）。ワーカーが
   `~/.guff-autopilot/question.md` に書き、ドライバ（`human_issues.py`）が issue にする。同じタイトルは 1 つだけ。
   オーナーが issue にコメントすると、ドライバが 5 分以内（待機中）／次のイテレーション前に
   journal の `HUMAN-DECISION` に転記して issue を close する。**リポジトリ所有者のコメントだけ**を

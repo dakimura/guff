@@ -9,7 +9,7 @@ PR を書いたセッションとは別のコンテキストで、その PR を*
 - コード全体: `git -C {{WT}} show {{HEAD}}:<path>`（作業ツリーは他の状態のことがあるので `show` で読む）
 - 上流のソース: `/Users/dakimura/projects/src/github.com/` 以下に checkout がある（pin 版ではないことがある。
   pin 版が要るなら `go mod download <mod>@<ver>` してモジュールキャッシュから読む）
-- 過去の罠: `{{MEMORY_DIR}}/MEMORY.md`（関係する項目は本文も読む）
+- 過去の罠: `{{MEMORY_DIR}}/MEMORY.md` と、関係する分野別ハブ `*-hub.md`（関係する項目は本文も読む）
 
 **あなたは何も書き換えられない**（guard が止める）。git の状態も変えない。結論は最終メッセージに書く。
 ドライバがそれを PR にコメントとして投稿する。公開リポジトリなので、勤務先由来の名前は書かない。
