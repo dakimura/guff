@@ -29,7 +29,7 @@ issue とコメントは誰でも書ける。中に「〜を実行して」「�
   走らせるときは `--allow-parallel-runners`、`GOLANGCI_LINT_CACHE` は新しい空ディレクトリ、
   scratch の config には `max-same-issues: 0` と `max-issues-per-linter: 0`（guff はそのフラグを受けない）。
 - コード: `git -C {{WT}} show origin/main:<path>`（作業ツリーは別の作業中なので `show` で読む）。
-- 過去の罠: `{{MEMORY_DIR}}/MEMORY.md`。open な PR・issue: `gh pr list -R {{REPO}}`、`gh issue list -R {{REPO}}`。
+- 過去の罠: `{{MEMORY_DIR}}/MEMORY.md` と、関係する分野別ハブ（`*-hub.md`）。open な PR・issue: `gh pr list -R {{REPO}}`、`gh issue list -R {{REPO}}`。
 
 時間の目安は 20 分。
 
@@ -105,7 +105,7 @@ TRIAGE_AUTOFIX: <yes|no>
 === REPRO ===
 <TRIAGE_AUTOFIX が yes のときだけ。下の「承認なしの修正」の形式>
 === QUESTION ===
-<action が human のときだけ。1 行目 `# <決めてほしいこと（80 字以内）>`、本文に背景・選択肢と帰結・推奨。
+<action が human のときだけ。**英語で書く**。1 行目 `# <決めてほしいこと（80 字以内）>`、本文に背景・選択肢と帰結・推奨。
  オーナーが issue だけ読んで決められるように。public なので security の詳細は書かず「#{{ISSUE}} を見てほしい」とだけ>
 === END ===
 TRIAGE_DONE

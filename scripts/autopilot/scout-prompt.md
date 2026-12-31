@@ -18,7 +18,7 @@
   （それはワーカーが PR の結果を見てやる）。
 - コード: `{{WT}}`（`git -C {{WT}} show origin/main:<path>` で main の内容を読む）。
 - 上流: `/Users/dakimura/projects/src/github.com/` 以下、無ければ `go mod download <mod>@<ver>`。
-- 過去の罠: `{{MEMORY_DIR}}/MEMORY.md`。
+- 過去の罠: `{{MEMORY_DIR}}/MEMORY.md` と、関係する分野別ハブ（`*-hub.md`）。
 
 時間の目安は 20 分。
 

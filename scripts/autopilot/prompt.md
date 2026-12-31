@@ -21,7 +21,7 @@ detached HEAD に揃え、終了後に PR をマージするかを機械的に�
 
 ## 0. 最初に必ず読むもの（この順で）
 
-1. memory の索引 `{{MEMORY_DIR}}/MEMORY.md`。作業に関係しそうな項目は本文も読む。
+1. memory の索引 `{{MEMORY_DIR}}/MEMORY.md`。作業に関係する分野別ハブ（`*-hub.md`）も開き、関係しそうな項目は本文も読む。
    ここには過去セッションが実際に踏んだ罠が 50 件以上あり、どれも 1 回以上数時間を溶かしている。
    **この作業ツリーのパスは本体と違うので、memory はこの絶対パスで読み書きする。**
 2. `AGENTS.md` → `docs/DEVELOPMENT.md` §0・§4（規約とゲート）。
@@ -134,7 +134,7 @@ guff を使ってくれている人の報告は、互換の穴を一番確実に
 
 ## 3. 絶対に守ること
 
-- **出力は日本語**、コミット・PR 本文は英語。
+- **出力は日本語**、コミット・PR 本文・GitHub issue（`question.md` を含む）は英語。
 - `gh` には常に `-R {{REPO}}`。repo のファイルは絶対パスで書く（`cd` が残る）。
 - ゲートを弱める変更（テスト削除・allowlist 追加・baseline の緩和・tier を外す）で緑にしない。
   allowlist/baseline を触る必要が本当にあるなら、PR 本文に根拠を書き、journal に `NEEDS-HUMAN` と残す。
@@ -152,14 +152,17 @@ guff を使ってくれている人の報告は、互換の穴を一番確実に
 1. `{{STATE_DIR}}/journal.md` に 1 エントリ追記（日本語、5 行以内）:
    `### {{ITER_LABEL}} <P0..P4> <タスク名>` ＋ 何をしたか・PR 番号・ゲート結果・次の人への一言。
 2. 将来のセッションが知らないと時間を溶かす**非自明な事実**を学んだら memory に 1 ファイル追加し
-   `MEMORY.md` に 1 行足す（既存項目の更新を優先。コードや git 履歴で分かることは書かない）。
+   **該当する分野別ハブ（`{{MEMORY_DIR}}/*-hub.md`）に 1 行足す。`MEMORY.md` には足さない**
+   （200 行／25KB を超えると末尾が読まれない。直接置くのは、どの作業でも必ず効くものだけ）。
+   既存項目の更新を優先し、コードや git 履歴で分かることは書かない。
    `phase9-handoff` 相当の引き継ぎ項目が古くなっていたら更新する。
 3. 最終メッセージの**最後の行**を次のどれかにする（ドライバがこの行を読む）:
    - `AUTOPILOT_RESULT: pr-open #<番号> <一言>` — PR を出した／既存 PR に push した
    - `AUTOPILOT_RESULT: no-task <理由>`
-   - `AUTOPILOT_RESULT: blocked <理由>` — 人間の判断が要る（journal に NEEDS-HUMAN と書く）
+   - `AUTOPILOT_RESULT: blocked <理由>` — 人間の判断が要る（journal に NEEDS-HUMAN と書く）。
+     理由は英語で書く（`question.md` が無いと、そのまま issue のタイトルになる）
 4. 人間の判断が要るとき（blocked でも、PR を出しつつ NEEDS-HUMAN を残すときでも）は
-   `{{STATE_DIR}}/question.md` に質問を書く。ドライバがこれを `needs-human` ラベルの
+   `{{STATE_DIR}}/question.md` に質問を**英語で**書く（タイトルも本文も。外部の人も読む）。ドライバがこれを `needs-human` ラベルの
    GitHub issue にし、オーナーがスマホから答えると journal の `HUMAN-DECISION` になる。
    - 1 行目 `# <何を決めてほしいか>`（80 字以内。同じ質問は同じタイトルにする＝重複 issue を作らない）
    - 本文: 背景（何が起きて何を測ったか）、選択肢（各々の帰結）、自分の推奨とその理由。
