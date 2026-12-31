@@ -1,0 +1,6 @@
+package b
+
+import _ "embed"
+
+//go:embed nope
+var s string

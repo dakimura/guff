@@ -238,24 +238,21 @@ fn anchor_to_first_file(pos: &str, msg: &str, pkg: &Package, base: &Path) -> (St
 pub fn issues_from_package_errors(
     packages: &[Arc<Package>],
     base: &Path,
-    withdrawn: &HashSet<String>,
+    withdrawn: &WithdrawnErrors,
 ) -> Vec<Issue> {
     let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
     let mut out = Vec::new();
     for pkg in packages {
-        let withdrawn = withdrawn.contains(&pkg.id);
+        if withdrawn.cancelled.contains(&pkg.id) {
+            continue;
+        }
+        let withdrawn = withdrawn.builds.contains(&pkg.id);
         for err in &pkg.errors {
             if !matches!(err.kind, ErrorKind::List | ErrorKind::Parse) {
                 continue;
             }
-            // A build-action error (the compiler's report, an invalid
-            // `//go:debug`, a missing function body) of a root that never got
-            // built: see [`withdrawn_build_errors`].
-            if withdrawn
-                && err.kind == ErrorKind::List
-                && err.pos.is_empty()
-                && (pkg.cgo_failed || err.msg.starts_with("# "))
-            {
+            // Of a root that never got built: see [`withdrawn_build_errors`].
+            if withdrawn && is_build_error(pkg, err) {
                 continue;
             }
             let (pos, msg) = anchor_to_first_file(&err.pos, &err.msg, pkg, base);
@@ -286,6 +283,128 @@ pub fn issues_from_package_errors(
     out
 }
 
+/// Whether `err` is from the build action: the compiler's report, an invalid
+/// `//go:debug`, a missing function body, cgo's.
+fn is_build_error(pkg: &Package, err: &guff_packages::Error) -> bool {
+    err.kind == ErrorKind::List && err.pos.is_empty() && (pkg.cgo_failed || err.msg.starts_with("# "))
+}
+
+/// Errors guff knows of and golangci-lint does not print, by the id of the root.
+#[derive(Debug, Clone, Default)]
+pub struct WithdrawnErrors {
+    /// The errors of the build action only: [`withdrawn_build_errors`].
+    pub builds: HashSet<String>,
+    /// All of them: [`cancelled_roots`].
+    pub cancelled: HashSet<String>,
+}
+
+/// Roots with an error of their own that upstream never gets to, because they
+/// import another failing root: that one is analyzed first and cancels the run
+/// (see the module doc, "When the broken package is a root of the run"). It
+/// prints alone.
+///
+/// Measured with a refused import, a program imported and an embed pattern
+/// without a match, against five ways for the dependency to fail, imported
+/// directly and through a third package: 30 of 30 with 2.16.0, and six runs out
+/// of six where repeated. As in [`issues_from_import_failures`] the match is on
+/// the package path; for `P [P.test]` it is a race that `P` mostly wins. With
+/// linters that load syntax only nothing is ordered and either can show, so
+/// this is for a run that type-checks its roots.
+pub fn cancelled_roots(packages: &[Arc<Package>], all: &[Arc<Package>]) -> HashSet<String> {
+    let has_error = |p: &Package| p.errors.iter().any(|e| matches!(e.kind, ErrorKind::List | ErrorKind::Parse));
+    let mut own = packages.iter().filter(|p| has_error(p)).peekable();
+    if own.peek().is_none() {
+        return HashSet::new();
+    }
+    let by_id: HashMap<&str, &Arc<Package>> = all.iter().map(|p| (p.id.as_str(), p)).collect();
+    let mut failures = Failures { by_id: &by_id, memo: HashMap::new() };
+    // One without a Go file prints nothing itself (`logged_package_errors`).
+    let failing = FailingRoots::new(
+        packages.iter().filter(|p| !p.go_files.is_empty() && (has_error(p) || failures.of(p).is_some())),
+    );
+    own.filter(|pkg| failing.imports_one_outside_its_ring(pkg)).map(|pkg| pkg.id.clone()).collect()
+}
+
+/// The failing roots of a run by package path, and which of them import each
+/// other.
+///
+/// With tests on that is legal: `a [a.test]` imports `b` and `b [b.test]`
+/// imports `a`, or more of them in a ring. None of a ring comes first, so
+/// "silent because an import fails" must not be said of all of it: the run
+/// would print nothing and succeed.
+struct FailingRoots<'a> {
+    /// The ring a root is in, alone in most cases.
+    ring: HashMap<&'a str, usize>,
+}
+
+impl<'a> FailingRoots<'a> {
+    fn new(roots: impl Iterator<Item = &'a Arc<Package>>) -> Self {
+        let mut index: HashMap<&str, usize> = HashMap::new();
+        let mut members: Vec<Vec<&Arc<Package>>> = Vec::new();
+        for root in roots {
+            let node = *index.entry(id_path(&root.id)).or_insert(members.len());
+            if node == members.len() {
+                members.push(Vec::new());
+            }
+            members[node].push(root);
+        }
+        let mut imports: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        let mut importers: Vec<Vec<usize>> = vec![Vec::new(); members.len()];
+        for (node, roots) in members.iter().enumerate() {
+            for dep in roots.iter().flat_map(|r| r.deps.iter()).filter_map(|d| index.get(id_path(d))) {
+                if *dep != node {
+                    imports[node].push(*dep);
+                    importers[*dep].push(node);
+                }
+            }
+        }
+        // Strongly connected components (Kosaraju).
+        let mut finished = Vec::with_capacity(members.len());
+        let mut seen = vec![false; members.len()];
+        for start in 0..members.len() {
+            if std::mem::replace(&mut seen[start], true) {
+                continue;
+            }
+            let mut stack = vec![(start, 0)];
+            while let Some((node, next)) = stack.last_mut() {
+                if let Some(&dep) = imports[*node].get(*next) {
+                    *next += 1;
+                    if !std::mem::replace(&mut seen[dep], true) {
+                        stack.push((dep, 0));
+                    }
+                } else {
+                    finished.push(*node);
+                    stack.pop();
+                }
+            }
+        }
+        let mut ring_of = vec![usize::MAX; members.len()];
+        for &start in finished.iter().rev() {
+            let mut stack = vec![start];
+            while let Some(node) = stack.pop() {
+                if ring_of[node] == usize::MAX {
+                    ring_of[node] = start;
+                    stack.extend(&importers[node]);
+                }
+            }
+        }
+        Self { ring: index.into_iter().map(|(path, node)| (path, ring_of[node])).collect() }
+    }
+
+    fn imports_one_outside_its_ring(&self, pkg: &Package) -> bool {
+        let own = self.ring_of(pkg);
+        pkg.deps
+            .iter()
+            .map(|d| id_path(d))
+            .filter(|path| *path != id_path(&pkg.id))
+            .any(|path| self.ring.get(path).is_some_and(|ring| Some(*ring) != own))
+    }
+
+    fn ring_of(&self, pkg: &Package) -> Option<usize> {
+        self.ring.get(id_path(&pkg.id)).copied()
+    }
+}
+
 /// Roots whose build `cmd/go` never runs, so the compiler's report that
 /// guff rebuilt from its type errors (`TypecheckEnv::compile_errors`) is not
 /// upstream's to print. `(*Builder).Do` runs an action only when its
@@ -302,23 +421,20 @@ pub fn withdrawn_build_errors(packages: &[Arc<Package>], all: &[Arc<Package>]) -
         .filter(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List))
         .map(|p| p.id.as_str())
         .collect();
-    let failed_root_paths: HashSet<&str> = packages
+    let mut failed_roots = packages
         .iter()
         // The compiler's report is a `List` error; a type error alone (a run
         // that compiles nothing) fails no build.
         .filter(|p| p.errors.iter().any(|e| matches!(e.kind, ErrorKind::List | ErrorKind::Parse)))
-        .map(|p| id_path(&p.id))
-        .collect();
-    if failed_ids.is_empty() && failed_root_paths.is_empty() {
+        .peekable();
+    if failed_ids.is_empty() && failed_roots.peek().is_none() {
         return HashSet::new();
     }
+    let failed_roots = FailingRoots::new(failed_roots);
     packages
         .iter()
         .filter(|pkg| {
-            pkg.deps.iter().any(|d| {
-                let path = id_path(d);
-                failed_ids.contains(&**d) || (path != id_path(&pkg.id) && failed_root_paths.contains(path))
-            })
+            pkg.deps.iter().any(|d| failed_ids.contains(&**d)) || failed_roots.imports_one_outside_its_ring(pkg)
         })
         .map(|pkg| pkg.id.clone())
         .collect()
@@ -423,7 +539,14 @@ pub fn package_loader_error(roots: &[Arc<Package>]) -> Option<guff_packages::Loa
 /// package per path, so later specs are silent). A root none of whose
 /// dependencies failed — the common case — costs a hash lookup; files are
 /// read only once some package in the graph has a `go list` error.
-pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>]) -> Vec<Issue> {
+///
+/// A root whose only error is withdrawn with its build has none to show in
+/// place of its imports', unless it is cancelled: then it shows neither.
+pub fn issues_from_import_failures(
+    roots: &[Arc<Package>],
+    all: &[Arc<Package>],
+    withdrawn: &WithdrawnErrors,
+) -> Vec<Issue> {
     if !all
         .iter()
         .chain(roots)
@@ -436,10 +559,18 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         by_id: &by_id,
         memo: HashMap::new(),
     };
-    let failing_root_paths: HashSet<&str> = roots
+    let shows_own_error = |failures: &mut Failures, root: &Arc<Package>| {
+        failures.own_error(root).is_some()
+            && !(withdrawn.builds.contains(&root.id)
+                && root.errors.iter().filter(|e| e.kind == ErrorKind::List).all(|e| is_build_error(root, e)))
+    };
+    let failing: Vec<&Arc<Package>> = roots.iter().filter(|r| failures.of(r).is_some()).collect();
+    let failing_roots = FailingRoots::new(failing.iter().copied());
+    // Rings one of whose roots has an error of its own to print.
+    let own_error_rings: HashSet<usize> = failing
         .iter()
-        .filter(|r| failures.of(r).is_some())
-        .map(|r| id_path(&r.id))
+        .filter(|r| shows_own_error(&mut failures, r))
+        .filter_map(|r| failing_roots.ring_of(r))
         .collect();
 
     let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
@@ -451,7 +582,9 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         // import's. (A root whose invalid `//go:debug` was withdrawn because
         // a dependency failed has none, and does get `could not import`. The
         // same goes for cgo's error.)
-        if failures.own_error(root).is_some() {
+        if shows_own_error(&mut failures, root)
+            || (withdrawn.cancelled.contains(&root.id) && failures.own_error(root).is_some())
+        {
             continue;
         }
         // A dependency that is itself linted and fails cancels the run before
@@ -459,10 +592,10 @@ pub fn issues_from_import_failures(roots: &[Arc<Package>], all: &[Arc<Package>])
         // package path, not the id: with tests on, the linted variant is
         // `P [P.test]` while importers reach plain `P`, and upstream still
         // prints `P`'s line alone (alertmanager's `ui`, 3 runs of 3).
-        let cancelled = root.deps.iter().any(|d| {
-            let path = id_path(d);
-            path != id_path(&root.id) && failing_root_paths.contains(path)
-        });
+        // In a ring of roots that import each other, one with its own error
+        // stands for all.
+        let cancelled = failing_roots.imports_one_outside_its_ring(root)
+            || failing_roots.ring_of(root).is_some_and(|ring| own_error_rings.contains(&ring));
         if cancelled {
             continue;
         }
@@ -759,7 +892,7 @@ mod tests {
             base,
         );
         assert_eq!(logged, vec![missing.to_string()]);
-        assert!(issues_from_package_errors(&[pkg("./nodir", vec![], "", missing)], base, &HashSet::new()).is_empty());
+        assert!(issues_from_package_errors(&[pkg("./nodir", vec![], "", missing)], base, &WithdrawnErrors::default()).is_empty());
     }
 
     #[test]
@@ -779,7 +912,7 @@ mod tests {
         let base = Path::new("/m");
         // `go list` gives an import cycle an empty `Pos`: upstream prints
         // `a/a.go:1: : import cycle not allowed: …`.
-        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go", "/m/a/b.go"], "")], base, &HashSet::new());
+        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go", "/m/a/b.go"], "")], base, &WithdrawnErrors::default());
         assert_eq!(issues.len(), 1);
         assert_eq!(
             (issues[0].filename.as_str(), issues[0].line, issues[0].column),
@@ -790,9 +923,9 @@ mod tests {
             ": import cycle not allowed: import stack: [ex/a ex/b ex/a]"
         );
         // Without a Go file there is nowhere to anchor it: dropped.
-        assert!(issues_from_package_errors(&[pkg(vec![], "")], base, &HashSet::new()).is_empty());
+        assert!(issues_from_package_errors(&[pkg(vec![], "")], base, &WithdrawnErrors::default()).is_empty());
         // A position that parses is left alone.
-        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go"], "a/x.go:3:4")], base, &HashSet::new());
+        let issues = issues_from_package_errors(&[pkg(vec!["/m/a/a.go"], "a/x.go:3:4")], base, &WithdrawnErrors::default());
         let filename = issues[0].filename.replace('\\', "/");
         assert_eq!(
             (filename.as_str(), issues[0].line, issues[0].column),
@@ -833,7 +966,7 @@ mod tests {
         let r = pkg("x/r", vec![r_go.clone(), r2_go], vec![b.clone(), c.clone()], None);
         let all = vec![a.clone(), b.clone(), c, r.clone()];
 
-        let issues = issues_from_import_failures(&[r.clone()], &all);
+        let issues = issues_from_import_failures(&[r.clone()], &all, &WithdrawnErrors::default());
         // One issue per path, at its first spec; the middle position is absolute.
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!((issues[0].filename.as_str(), issues[0].line, issues[0].column),
@@ -843,25 +976,85 @@ mod tests {
             format!("could not import x/b ({}:3:8: could not import x/a (-: # x/a\nbad))", b_go.display())
         );
         // `b` a root too: it reports, and cancels `r`.
-        let issues = issues_from_import_failures(&[r.clone(), b.clone()], &all);
+        let issues = issues_from_import_failures(&[r.clone(), b.clone()], &all, &WithdrawnErrors::default());
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].filename, b_go.to_str().unwrap());
         // `a` a root: neither reports here (its own error is `issues_from_package_errors`'s).
-        assert!(issues_from_import_failures(&[r.clone(), b, a.clone()], &all).is_empty());
+        assert!(issues_from_import_failures(&[r.clone(), b, a.clone()], &all, &WithdrawnErrors::default()).is_empty());
         // With tests on, the linted variant is `x/a [x/a.test]` and `r`'s
         // chain reaches plain `x/a`: it is still cancelled (matched by path).
         let a_test = pkg("x/a [x/a.test]", vec![], vec![], Some("# x/a [x/a.test]\nbad"));
         let mut all_t = all.clone();
         all_t.push(a_test.clone());
-        assert!(issues_from_import_failures(&[r.clone(), a_test], &all_t).is_empty());
+        assert!(issues_from_import_failures(&[r.clone(), a_test], &all_t, &WithdrawnErrors::default()).is_empty());
         assert_eq!(id_path("x/a [x/a.test]"), "x/a");
         assert_eq!(id_path("x/a_test [x/a.test]"), "x/a_test");
+        // Its own error is the build's, which never ran: the import's shows.
+        let r_debug = Arc::new(Package {
+            errors: vec![guff_packages::Error { pos: String::new(), msg: "# x/r\nbad".into(), kind: ErrorKind::List }],
+            ..(*r).clone()
+        });
+        let roots = [r_debug];
+        let builds = withdrawn_build_errors(&roots, &all);
+        let mut withdrawn = WithdrawnErrors { builds, ..Default::default() };
+        assert_eq!(issues_from_import_failures(&roots, &all, &withdrawn).len(), 1);
+        assert!(issues_from_package_errors(&roots, Path::new("/m"), &withdrawn).is_empty());
+        // Not when another root failed first.
+        withdrawn.cancelled.insert("x/r".into());
+        assert!(issues_from_import_failures(&roots, &all, &withdrawn).is_empty());
         // A root with its own `go list` error is never type-checked.
         let r_own = Arc::new(Package {
             errors: vec![guff_packages::Error { pos: "r.go:1:1".into(), msg: "own".into(), kind: ErrorKind::List }],
             ..(*r).clone()
         });
-        assert!(issues_from_import_failures(&[r_own], &all).is_empty());
+        assert!(issues_from_import_failures(&[r_own], &all, &WithdrawnErrors::default()).is_empty());
+    }
+
+    #[test]
+    fn a_failing_import_silences_a_root_with_its_own_error() {
+        let pkg = |id: &str, deps: &[&str], failed: bool| {
+            Arc::new(Package {
+                id: id.into(),
+                go_files: vec!["/m/x.go".into()],
+                deps: deps.iter().map(|d| (*d).into()).collect(),
+                errors: failed
+                    .then(|| guff_packages::Error { pos: "x.go:1:1".into(), msg: "bad".into(), kind: ErrorKind::List })
+                    .into_iter()
+                    .collect(),
+                ..Package::default()
+            })
+        };
+        let cancelled = |packages: &[Arc<Package>]| {
+            let mut ids: Vec<String> = cancelled_roots(packages, packages).into_iter().collect();
+            ids.sort();
+            ids
+        };
+        let r = pkg("m/r", &["m/b", "m/mid"], true);
+        assert_eq!(cancelled(&[r.clone(), pkg("m/b", &[], true)]), ["m/r"]);
+        assert_eq!(cancelled(&[r.clone(), pkg("m/b [m/b.test]", &[], true)]), ["m/r"]);
+        assert!(cancelled(&[r.clone(), pkg("m/b", &[], false)]).is_empty());
+        assert!(cancelled(&[r.clone(), pkg("m/unrelated", &[], true)]).is_empty());
+        // Without a file it is a log line, not an issue that stands for both.
+        let no_files = Arc::new(Package { go_files: vec![], ..(*pkg("m/b", &[], true)).clone() });
+        assert!(cancelled(&[r.clone(), no_files]).is_empty());
+        // A ring keeps its errors, of two or more; what imports one of it, or
+        // what it imports, is as before.
+        assert!(cancelled(&[r.clone(), pkg("m/b", &["m/r"], true)]).is_empty());
+        let ring = [
+            pkg("m/a [m/a.test]", &["m/b"], true),
+            pkg("m/b [m/b.test]", &["m/c"], true),
+            pkg("m/c [m/c.test]", &["m/a"], true),
+        ];
+        assert!(cancelled(&ring).is_empty());
+        assert_eq!(cancelled(&[&ring[..], &[r]].concat()), ["m/r"]);
+        let with_leaf = [&ring[..2], &[pkg("m/c [m/c.test]", &["m/a", "m/d"], true), pkg("m/d", &[], true)]].concat();
+        assert_eq!(cancelled(&with_leaf), ["m/c [m/c.test]"]);
+        // The compiler's report (the id is not in the graph `go list` printed).
+        assert!(withdrawn_build_errors(&ring, &[]).is_empty());
+
+        let withdrawn = WithdrawnErrors { cancelled: ["m/r".to_string()].into(), ..Default::default() };
+        let issues = issues_from_package_errors(&[pkg("m/r", &[], true), pkg("m/b", &[], true)], Path::new("/m"), &withdrawn);
+        assert_eq!(issues.len(), 1, "{issues:?}");
     }
 
     /// A root cgo failed on: its own error, unless a dependency failed too.
@@ -885,9 +1078,9 @@ mod tests {
                 ..Package::default()
             });
             let (roots, all) = ([r.clone()], [a, r]);
-            let withdrawn = withdrawn_build_errors(&roots, &all);
+            let withdrawn = WithdrawnErrors { builds: withdrawn_build_errors(&roots, &all), ..Default::default() };
             let mut issues = issues_from_package_errors(&roots, dir.path(), &withdrawn);
-            issues.extend(issues_from_import_failures(&roots, &all));
+            issues.extend(issues_from_import_failures(&roots, &all, &withdrawn));
             issues.into_iter().map(|i| (i.line, i.text)).collect::<Vec<_>>()
         };
         // No `# x/r` line: cmd/go refuses the flag itself.
@@ -909,7 +1102,7 @@ mod tests {
             cgo_failed: true,
             ..Package::default()
         });
-        let issues = issues_from_import_failures(&[r.clone()], &[r]);
+        let issues = issues_from_import_failures(&[r.clone()], &[r], &WithdrawnErrors::default());
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!((issues[0].line, &issues[0].text), (3, &both[0].1));
     }

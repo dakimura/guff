@@ -1,0 +1,17 @@
+# Golden case: an import path with a `vendor` element, from inside its parent
+# (from outside it is `use of vendored package not allowed`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

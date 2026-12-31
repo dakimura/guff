@@ -1,0 +1,18 @@
+# Golden case: imports that look like the refused ones and are not: from the
+# parent of `internal` and below it, by import path across a module boundary,
+# inside a dependency, and names that only contain the word. A finding each.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

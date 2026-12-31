@@ -1,0 +1,4 @@
+# <dest>  <repo-relative source>
+a/a.go  compat/golden/cases/typecheck-vendor-path-import/a_a.go.txt
+a/vendor/x/x.go  compat/golden/cases/typecheck-vendor-path-import/a_vendor_x_x.go.txt
+other/other.go  compat/golden/cases/typecheck-vendor-path-import/other_other.go.txt

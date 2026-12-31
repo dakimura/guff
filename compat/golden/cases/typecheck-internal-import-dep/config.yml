@@ -1,0 +1,17 @@
+# Golden case: a dependency that imports an `internal` package of the standard
+# library: the error reaches the root through `could not import`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
