@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh funcbody-dep-typeerror
+# Produced by running golangci-lint on compat/golden/cases/funcbody-dep-typeerror/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+c/c.go:3:10:typecheck::could not import example.com/dep/b (dep/b/b.go:3:10: could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:5:13: cannot use "s" (untyped string constant) as int value in variable declaration))

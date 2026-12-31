@@ -136,7 +136,8 @@
 //! is the compiler's report (`# P⏎a/a.go:3:23: cannot use …`). guff checks
 //! dependencies without function bodies, so `with_dependency_compile_errors`
 //! in `lib.rs` compiles the local ones itself and adds that report as their
-//! `go list` error (issue #351). A package whose dependency failed is not
+//! `go list` error (issue #351); a function without a body is found by the
+//! lister, for a dependency as for a root. A package whose dependency failed is not
 //! built at all, so its own errors never show. A syntax error in such a
 //! dependency is worded as go/parser's, not as the compiler's. And when
 //! every enabled linter asks the runner for `LoadModeSyntax` (revive alone,

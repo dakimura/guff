@@ -1,0 +1,19 @@
+# Golden case: a dependency that is not linted has a function without a body.
+#
+# `go list -export` compiles it as well, so the root that imports it does not
+# type-check. Before: 0 issues of typecheck, and the one of `other`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

@@ -1196,10 +1196,7 @@ fn attach_build_errors(cfg: &Config, seen: &HashMap<String, JsonPackage>, respon
                 has_non_go: !json.cgo_files.is_empty() || other_files(json).len() != json.h_files.len(),
                 // Some standard packages leave it to the runtime to have the
                 // body, and are built without `-complete` (`work/gc.go`).
-                check_bodies: cfg.upstream_export_data
-                    && !json.standard
-                    && response.arch != "wasm"
-                    && roots.contains(p.id.as_str()),
+                check_bodies: cfg.upstream_export_data && !json.standard && response.arch != "wasm",
             }
         })
         .collect();

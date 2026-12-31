@@ -28,4 +28,10 @@ directive. Also left alone where the order is not known: two errors on one
 line (the compiler keeps one), and errors in two files (or ten of them) when a
 failing name is mentioned outside its declarations — the writer emits a
 referenced object early. A package that is also ill-typed gets the compiler's
-type errors upstream and this text from guff.
+type errors, from both tools.
+
+A dependency that is not linted is compiled as well, and the error is part of
+the importer's `could not import`: the `funcbody-dep*` cases, whose sources are
+in the case directories. guff looks at the dependencies in the user's own
+modules (the main ones, and those replaced by a directory), not at the module
+cache or `vendor/`.

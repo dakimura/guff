@@ -1106,7 +1106,7 @@ pub(crate) fn run_linters_on_graph(
     let checked_packages;
     let all_packages = if env.compile_errors && analyzers_type_check_roots(&opts.analyzers) {
         checked_packages =
-            with_dependency_compile_errors(roots, all_packages, &env, pack_cache.as_deref());
+            with_dependency_compile_errors(roots, &packages, all_packages, &env, pack_cache.as_deref());
         checked_packages.as_deref().unwrap_or(all_packages)
     } else {
         all_packages
@@ -1156,14 +1156,28 @@ pub(crate) fn run_linters_on_graph(
 /// their bodies would cost every run. A `./...` run has no
 /// such package at all; the others are answered from the issue cache once
 /// checked.
+///
+/// A function without a body is in the listing already. It gives way to what
+/// the type checker says, which stops the compiler first, and to a dependency
+/// that failed, for then the package is not built. The cached report leaves it
+/// out: an assembly file next to the package decides it, which is not in the
+/// key.
+///
+/// `checked` are the roots with what the type checker said of them. One that
+/// fails is a dependency that failed as well, by its path: `P [P.test]` is
+/// linted and `P` imported.
 fn with_dependency_compile_errors(
     roots: &[std::sync::Arc<guff_packages::Package>],
+    checked: &[std::sync::Arc<guff_packages::Package>],
     all: &[std::sync::Arc<guff_packages::Package>],
     env: &TypecheckEnv,
     cache: Option<&IssueCache>,
 ) -> Option<Vec<std::sync::Arc<guff_packages::Package>>> {
     let id_path = |id: &str| id.split_once(" [").map_or(id, |(path, _)| path).to_string();
     let root_paths: HashSet<String> = roots.iter().map(|r| id_path(&r.id)).collect();
+    let lacks_body = |p: &guff_packages::Package| {
+        p.errors.iter().any(|e| e.kind == ErrorKind::List && guff_packages::is_missing_body_report(&e.msg))
+    };
     let candidates: Vec<&std::sync::Arc<guff_packages::Package>> = all
         .iter()
         .filter(|p| {
@@ -1171,10 +1185,10 @@ fn with_dependency_compile_errors(
                 && !p.id.contains(" [")
                 && !p.compiled_go_files.is_empty()
                 && !root_paths.contains(&id_path(&p.id))
-                && !p.errors.iter().any(|e| e.kind == ErrorKind::List)
+                && (!p.errors.iter().any(|e| e.kind == ErrorKind::List) || lacks_body(p))
         })
         .collect();
-    if candidates.is_empty() {
+    if candidates.is_empty() && !all.iter().any(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List)) {
         return None;
     }
     let mut reports: HashMap<String, Option<String>> = HashMap::new();
@@ -1214,22 +1228,40 @@ fn with_dependency_compile_errors(
                 .map(|p| p.id.clone()),
         )
         .collect();
-    for pkg in &candidates {
-        if pkg.deps.iter().any(|d| failed.contains(&**d)) {
-            reports.insert(pkg.id.clone(), None);
-        }
-    }
-    if reports.values().all(Option::is_none) {
-        return None;
-    }
-    Some(
-        all.iter()
-            .map(|p| match reports.get(&p.id) {
-                Some(Some(report)) => crate::typecheck::with_list_error(p, report.clone()),
-                _ => std::sync::Arc::clone(p),
-            })
-            .collect(),
-    )
+    let failed_roots: HashSet<String> = checked
+        .iter()
+        .filter(|p| p.errors.iter().any(|e| matches!(e.kind, ErrorKind::List | ErrorKind::Parse)))
+        .map(|p| id_path(&p.id))
+        .collect();
+    let is_built = |p: &guff_packages::Package| {
+        !p.deps
+            .iter()
+            .any(|d| failed.contains(&**d) || (!failed_roots.is_empty() && failed_roots.contains(&id_path(d))))
+    };
+    // Cgo's error is left to `typecheck::Failures::own_error`.
+    let fails_in_build = |p: &guff_packages::Package| {
+        !p.cgo_failed
+            && p.errors.iter().any(|e| e.kind == ErrorKind::List && e.pos.is_empty() && e.msg.starts_with("# "))
+    };
+    let mut changed = false;
+    let out = all
+        .iter()
+        .map(|p| {
+            let report = reports.get(&p.id).and_then(Option::as_ref).filter(|_| is_built(p));
+            let is_root = || root_paths.contains(&id_path(&p.id));
+            if report.is_none() && (!fails_in_build(p) || is_root() || is_built(p)) {
+                return std::sync::Arc::clone(p);
+            }
+            changed = true;
+            let mut p = guff_packages::Package::clone(p);
+            p.errors.retain(|e| e.kind != ErrorKind::List);
+            match report {
+                Some(report) => crate::typecheck::with_list_error(&p, report.clone()),
+                None => std::sync::Arc::new(p),
+            }
+        })
+        .collect();
+    changed.then_some(out)
 }
 
 /// Whether any enabled analyzer needs same-module import packages typechecked

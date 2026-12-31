@@ -1,5 +1,5 @@
-//! `missing function body`: the compile error `go list -export` gives a root
-//! that declares a function without a body (`src/funcbody.rs`).
+//! `missing function body`: the compile error `go list -export` gives a
+//! package that declares a function without a body (`src/funcbody.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,13 +39,17 @@ fn module(files: &[(&str, &str)]) -> PathBuf {
 
 /// `(package id, error text)` for every package with an error.
 fn errors(dir: &Path, export: bool) -> Vec<(String, String)> {
+    errors_of(dir, export, "./...")
+}
+
+fn errors_of(dir: &Path, export: bool, pattern: &str) -> Vec<(String, String)> {
     let cfg = ListConfig {
         dir: dir.to_path_buf(),
         tests: true,
         upstream_export_data: export,
         ..ListConfig::default()
     };
-    let resp = list_packages(&cfg, &["./...".to_string()]).expect("list");
+    let resp = list_packages(&cfg, &[pattern.to_string()]).expect("list");
     let mut out: Vec<(String, String)> = resp
         .packages
         .iter()
@@ -197,4 +201,22 @@ fn a_package_recompiled_for_a_test_fails_under_its_own_name() {
         errors(&dir, true),
         vec![error("example.com/m/b"), error("example.com/m/b [example.com/m/a.test]")]
     );
+}
+
+/// A dependency of the user's own is compiled as well, without its test files,
+/// and what imports it is not.
+#[test]
+fn a_dependency_fails_where_it_is_not_a_root() {
+    let dir = module(&[
+        ("a/a.go", "package a\n\nfunc F()\n"),
+        ("b/b.go", "package b\n\nimport _ \"example.com/m/a\"\n\nfunc h()\n"),
+        ("c/c.go", "package c\n\nimport _ \"example.com/m/b\"\nimport _ \"example.com/m/ok\"\nimport _ \"example.com/m/asm\"\n"),
+        ("ok/ok.go", "package ok\n"),
+        ("ok/ok_test.go", "package ok\n\nfunc f()\n"),
+        ("asm/asm.go", "package asm\n\nfunc F()\n"),
+        ("asm/asm.s", ""),
+    ]);
+    let error = ("example.com/m/a".to_string(), "# example.com/m/a\na/a.go:3:6: missing function body".to_string());
+    assert_eq!(errors_of(&dir, true, "./c"), vec![error]);
+    assert_eq!(errors_of(&dir, false, "./c"), vec![]);
 }

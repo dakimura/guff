@@ -34,8 +34,7 @@ pub struct BuiltPackage<'a> {
     /// There is a `CgoFiles`, `CFiles`, `SFiles`, `SysoFiles`, … entry, which
     /// keeps `cmd/go` from passing `-complete` to the compiler.
     pub has_non_go: bool,
-    /// Whether to look for functions without a body. An error the compiler has
-    /// for a dependency is not told (see [`crate::list_packages`]).
+    /// Whether to look for functions without a body.
     pub check_bodies: bool,
 }
 

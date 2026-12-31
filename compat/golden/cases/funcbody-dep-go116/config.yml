@@ -1,0 +1,18 @@
+# Golden case: `funcbody-dep` where `go list` lists the module (before go 1.17).
+#
+# The error is added to its answer (`attach_build_errors`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

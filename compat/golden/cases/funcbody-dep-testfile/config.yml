@@ -1,0 +1,19 @@
+# Golden case: only the test file imports the package with the bodyless function.
+#
+# `dep/ok` has one in its own test file, which building it as a dependency
+# does not compile, and `dep/asm` has an assembly file: neither is an error.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
