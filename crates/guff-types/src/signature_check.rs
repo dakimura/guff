@@ -8,11 +8,10 @@
 //!
 //! ## Deferrals (chunk-24, see §8)
 //!
-//! - **Scopes**: the function scope (`openScope`/`closeScope`, `sig.scope`,
-//!   parameter declaration via `declare`/`declareParams`) is not created.
-//!   Parameters are built as `Var`s but not declared into any scope — the
-//!   `Signature` struct has no `scope` field, and body-checking (stmt.go,
-//!   chunk 30) is what needs declared parameters. → D20.
+//! - **Scopes**: the function scope is only open while the signature is built;
+//!   the `Signature` struct has no `scope` field. `func_body` declares the
+//!   parameters in the scope of the body. A name declared twice is reported
+//!   here (`report_redeclared_params`). → D20.
 //! - **Generics**: function/method type parameters (`collectTypeParams`) and
 //!   receiver type parameters (`rparams`, `collectRecv`'s unpacking of
 //!   `T[P]`) are deferred; a method with a type-parameter list still reports
@@ -104,10 +103,9 @@ impl Checker {
         let (params, variadic) = self.collect_params(VarKind::Param, ftyp.params.as_ref());
         let (results, _) = self.collect_params(VarKind::Result, ftyp.results.as_ref());
 
-        self.close_scope();
+        self.report_redeclared_params(recv, &params, &results);
 
-        // DEFERRED: declare named receiver/params/results into the func scope
-        // (done in func_body instead).
+        self.close_scope();
 
         let params_tuple = new_tuple(&mut self.types, &params);
         let results_tuple = new_tuple(&mut self.types, &results);
@@ -120,6 +118,35 @@ impl Checker {
             results_tuple,
             variadic,
         )
+    }
+
+    /// Report a named receiver, parameter or result whose name is already taken
+    /// by a type parameter of the function or by one before it.
+    ///
+    /// This is what `declare` / `declareParams` report at the end of
+    /// `Checker.funcType`. The names are not inserted into the scope: it is
+    /// transient here, and [`Checker::func_body`] declares them in the scope
+    /// that becomes their parent.
+    fn report_redeclared_params(&mut self, recv: Option<ObjectId>, params: &[ObjectId], results: &[ObjectId]) {
+        let named = || {
+            let all = recv.iter().chain(params).chain(results).copied();
+            all.filter(|v| !matches!(v.name(&self.objects), "" | "_"))
+        };
+        let scope = self.scopes.get(self.env.scope.expect("function scope is open in func_type"));
+        let clashes: Vec<(ObjectId, ObjectId)> = named()
+            .enumerate()
+            .filter_map(|(i, v)| {
+                let name = v.name(&self.objects);
+                let alt = scope
+                    .lookup_local(name)
+                    .or_else(|| named().take(i).find(|w| w.name(&self.objects) == name))?;
+                Some((v, alt))
+            })
+            .collect();
+        for (v, alt) in clashes {
+            let msg = format!("{} redeclared in this block", v.name(&self.objects));
+            self.error_with_alt_decl(v.pos(&self.objects), Code::DuplicateDecl, msg, alt);
+        }
     }
 
     /// Collect the parameters (or results) described by `list`, returning the

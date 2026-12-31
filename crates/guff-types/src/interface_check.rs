@@ -117,8 +117,94 @@ impl Checker {
         self.later(move |check| {
             check.verify_embedded(iface, &embedded);
             interface_compute_typeset(&mut check.types, &check.objects, &check.packages, iface);
+            check.report_duplicate_methods(iface, &embedded);
         });
         iface
+    }
+
+    /// Report the methods `iface` has twice: declared twice, or brought in by
+    /// an embedded interface with another signature (before go1.14, with the
+    /// same one too).
+    ///
+    /// Equivalent to the errors of `addMethod` in `computeInterfaceTypeSet`.
+    /// go/types reports them when the type set is first computed, guff in the
+    /// delayed action of the interface, so the order can differ. An instance
+    /// of a generic interface is not looked at: its methods clash where those
+    /// of the generic one do. The compiler repeats the errors for each
+    /// instance, which shows when there are two or more.
+    fn report_duplicate_methods(&mut self, iface: TypeId, embedded: &[(u32, TypeId)]) {
+        fn method_set(types: &crate::arena::TypeArena, t: TypeId) -> &[ObjectId] {
+            match types.get(t.underlying(types)) {
+                TypeData::Interface(i) => i.cached_typeset().map(|ts| ts.methods()).unwrap_or_default(),
+                _ => &[],
+            }
+        }
+        let TypeData::Interface(i) = self.types.get(iface) else {
+            return;
+        };
+        // Nearly always every method is there once.
+        let from_embedded: usize = embedded.iter().map(|&(_, t)| method_set(&self.types, t).len()).sum();
+        if i.num_explicit_methods() + from_embedded == method_set(&self.types, iface).len() {
+            return;
+        }
+        let explicit: Vec<ObjectId> = (0..i.num_explicit_methods()).map(|k| i.explicit_method(k)).collect();
+        let sets: Vec<Vec<ObjectId>> = embedded.iter().map(|&(_, t)| method_set(&self.types, t).to_vec()).collect();
+
+        let mut seen: crate::hash::HashMap<String, (ObjectId, u32)> = Default::default();
+        for m in explicit {
+            let pos = m.pos(&self.objects);
+            match seen.entry(m.id(&self.objects, &self.packages)) {
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert((m, pos));
+                }
+                std::collections::hash_map::Entry::Occupied(e) => {
+                    let other_pos = e.get().1;
+                    self.duplicate_method(m, pos, other_pos);
+                }
+            }
+        }
+        let overlap_ok = self.allow_version(&crate::version::go1_14());
+        let constraints_ok = self.allow_version(&go1_18());
+        for (&(pos, typ), methods) in embedded.iter().zip(sets) {
+            // Refused by `verify_embedded`.
+            if !constraints_ok && !methods.is_empty() && self.is_imported_constraint(typ) {
+                continue;
+            }
+            for m in methods {
+                match seen.entry(m.id(&self.objects, &self.packages)) {
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert((m, pos));
+                    }
+                    std::collections::hash_map::Entry::Occupied(e) => {
+                        let (other, other_pos) = *e.get();
+                        if overlap_ok && m == other {
+                            continue;
+                        }
+                        // Signatures are compared after all types are computed
+                        // (go.dev/issue/33656).
+                        self.later(move |c| {
+                            let same = overlap_ok
+                                && match (m.typ(&c.objects), other.typ(&c.objects)) {
+                                    (Some(x), Some(y)) => {
+                                        crate::predicates::identical(&mut c.types, &c.objects, &c.packages, x, y)
+                                    }
+                                    _ => true,
+                                };
+                            if !same {
+                                c.duplicate_method(m, pos, other_pos);
+                            }
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn duplicate_method(&mut self, m: ObjectId, pos: u32, other_pos: u32) {
+        let name = m.name(&self.objects);
+        let head = format!("duplicate method {name}");
+        let part = format!("other declaration of method {name}");
+        self.error_with_parts(pos, Code::DuplicateDecl, head, &[(other_pos, part)]);
     }
 
     /// Embedding anything but an ordinary interface needs go1.18. A refused

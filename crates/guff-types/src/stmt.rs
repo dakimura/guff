@@ -1286,10 +1286,23 @@ impl Checker {
                         }
                         if let Some(alt) = self.lookup(&name) {
                             if alt != obj {
-                                self.error(
+                                // go/types describes the result here, not
+                                // `alt`, at whose position the line is.
+                                let cur = self.pkg;
+                                let decl = crate::typestring::object_string(
+                                    &self.types,
+                                    &self.objects,
+                                    &self.packages,
+                                    obj,
+                                    Some(&move |p, parena: &crate::arena::PackageArena| {
+                                        crate::format::qualifier(cur, p, parena)
+                                    }),
+                                );
+                                self.error_with_parts(
                                     s.return_.0 as u32,
                                     Code::OutOfScopeResult,
                                     format!("result parameter {} not in scope at return", name),
+                                    &[(alt.pos(&self.objects), format!("inner declaration of {decl}"))],
                                 );
                             }
                         }

@@ -1059,7 +1059,7 @@ impl Checker {
     /// Attach the methods collected for `obj` (during object collection) to its
     /// named type, reporting duplicate method names.
     ///
-    /// Equivalent to `Checker.collectMethods` (minus `checkFieldUniqueness`).
+    /// Equivalent to `Checker.collectMethods`.
     fn collect_methods(&mut self, obj: ObjectId) {
         let methods = match self.methods.remove(&obj) {
             Some(m) => m,
@@ -1073,6 +1073,9 @@ impl Checker {
             _ => return,
         };
 
+        // Delayed: base may not be fully set up yet (go.dev/issue/52529).
+        self.later(move |check| check.check_field_uniqueness(base));
+
         // Use an objset to detect duplicate method names. Seed it with any
         // pre-existing methods (additional package files may add to an
         // already type-checked type).
@@ -1084,7 +1087,7 @@ impl Checker {
         }
 
         for m in methods {
-            if let Some(_alt) = mset.insert(&self.objects, &self.packages, m) {
+            if let Some(alt) = mset.insert(&self.objects, &self.packages, m) {
                 let on = obj.name(&self.objects).to_string();
                 let mn = m.name(&self.objects).to_string();
                 self.error(
@@ -1092,13 +1095,41 @@ impl Checker {
                     Code::DuplicateMethod,
                     format!("method {}.{} already declared", on, mn),
                 );
+                if let Some(e) = self.errors.last_mut() {
+                    e.at = alt.pos(&self.objects);
+                }
                 continue;
             }
             add_method(&mut self.types, &self.objects, base, m);
         }
+    }
 
-        // DEFERRED: checkFieldUniqueness(base) via check.later — struct
-        // field-vs-method name clash detection.
+    /// "If the base type is a struct type, the non-blank method and field
+    /// names must be distinct." The error is at the method, the other
+    /// declaration at the field.
+    ///
+    /// Equivalent to `Checker.checkFieldUniqueness`.
+    fn check_field_uniqueness(&mut self, base: TypeId) {
+        let fields = match self.types.get(base.underlying(&self.types)) {
+            TypeData::Struct(s) => s.fields(),
+            _ => return,
+        };
+        let methods: crate::hash::HashMap<&str, ObjectId> = (0..named_num_methods(&self.types, base))
+            .map(|i| named_method(&self.types, base, i))
+            .map(|m| (m.name(&self.objects), m))
+            .collect();
+        let clashes: Vec<(ObjectId, ObjectId)> = fields
+            .iter()
+            .filter_map(|&f| Some((*methods.get(f.name(&self.objects))?, f)))
+            // Two unexported names of different packages are not the same.
+            .filter(|(m, f)| m.id(&self.objects, &self.packages) == f.id(&self.objects, &self.packages))
+            .collect();
+        for (m, f) in clashes {
+            // The field of an instance (`type T P[int]`) has no position.
+            let f = crate::object::var::var_origin(&self.objects, f);
+            let msg = format!("field and method with the same name {}", f.name(&self.objects));
+            self.error_with_alt_decl(m.pos(&self.objects), Code::DuplicateFieldAndMethod, msg, f);
+        }
     }
 }
 

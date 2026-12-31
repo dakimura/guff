@@ -508,7 +508,7 @@ fn compile_error(
     for (pos, msg) in errors {
         match (msg.strip_prefix('\t'), joined.last_mut()) {
             (Some(part), Some((_, prev))) => {
-                prev.push_str(&format!("\n\t{}:{}:{}: {part}", pos.filename, pos.line, pos.column));
+                prev.push_str(&format!("\n\t{}: {part}", compiler_pos(pos)));
             }
             _ if is_version_error(msg) => {
                 joined.push((pos.clone(), format!("{msg} {}", hint(&pos.filename))));
@@ -534,14 +534,14 @@ fn compile_error(
     sorted.sort_by_key(|(pos, _)| (file_rank(&pos.filename), pos.line, pos.column));
     let mut lines: Vec<String> = Vec::with_capacity(sorted.len() + 1);
     for (pos, msg) in sorted {
-        let line = format!("{}:{}:{}: {msg}", pos.filename, pos.line, pos.column);
+        let line = format!("{}: {msg}", compiler_pos(pos));
         if lines.last() != Some(&line) {
             lines.push(line);
         }
     }
     if errors.len() >= MAX_COMPILE_ERRORS {
         let (pos, _) = &errors[MAX_COMPILE_ERRORS - 1];
-        lines.push(format!("{}:{}:{}: too many errors", pos.filename, pos.line, pos.column));
+        lines.push(format!("{}: too many errors", compiler_pos(pos)));
     }
     let mut out = lines.join("\n");
     // `reportCmd`: the directory is that of the package's files.
@@ -558,6 +558,26 @@ fn compile_error(
         }
     }
     Some(format!("# {id}\n{out}"))
+}
+
+/// A position as cmd/compile writes it: no column when it is unknown, which
+/// it is after a `//line file:line` directive (`cmd/internal/src.format`).
+/// Not ported: `syntax.Pos.String` appends the physical position in brackets
+/// to the later positions of an error when there is such a directive.
+fn compiler_pos(pos: &guff::position::Position) -> String {
+    match pos.column {
+        0 => format!("{}:{}", pos.filename, pos.line),
+        column => format!("{}:{}:{column}", pos.filename, pos.line),
+    }
+}
+
+/// Whether `msg` is the compiler report `guff_golist` builds for functions
+/// without a body, which has nothing else in it.
+fn is_missing_body_report(msg: &str) -> bool {
+    let mut lines = msg.lines();
+    lines.next().is_some_and(|l| l.starts_with("# "))
+        && lines.clone().next().is_some()
+        && lines.all(|l| l.ends_with(": missing function body") || l.ends_with(": too many errors"))
 }
 
 /// Whether `pkg` is the user's own code rather than something fetched: a
@@ -890,18 +910,23 @@ pub fn typecheck_package_with_seed(
         // ill-typed even when the rest type-checks cleanly.
         pkg.ill_typed = load_failed || !check.errors.is_empty();
     }
-    let type_errors: Vec<(guff::position::Position, &str)> = check
+    let position = |pos: u32| match pos {
+        0 => guff::position::Position::default(),
+        _ => fset.position(guff::position::Pos(i64::from(pos))),
+    };
+    let type_errors: Vec<(guff::position::Position, std::borrow::Cow<str>)> = check
         .errors
         .iter()
         .map(|err| {
-            let pos = if err.pos == 0 {
-                guff::position::Position::default()
-            } else {
-                fset.position(guff::position::Pos(i64::from(err.pos)))
+            let msg = match err.at {
+                0 => err.msg.as_str().into(),
+                at => format!("{} at {}", err.msg, compiler_pos(&position(at))).into(),
             };
-            (pos, err.msg.as_str())
+            (position(err.pos), msg)
         })
         .collect();
+    let type_errors: Vec<(guff::position::Position, &str)> =
+        type_errors.iter().map(|(pos, msg)| (pos.clone(), msg.as_ref())).collect();
     for (pos, msg) in &type_errors {
         pkg.errors.push(Error {
             pos: if pos.is_valid() { pos.to_string() } else { String::new() },
@@ -910,9 +935,12 @@ pub fn typecheck_package_with_seed(
         });
     }
     // Without cgo's output there is nothing `cmd/go` could compile.
-    if env.compile_errors && !load_failed && !pkg.cgo_failed && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List) {
+    // The compiler looks for missing bodies only once the types are right.
+    let blocked = |e: &Error| e.kind == ErrorKind::List && !is_missing_body_report(&e.msg);
+    if env.compile_errors && !load_failed && !pkg.cgo_failed && !pkg.errors.iter().any(blocked) {
         let hint = |filename: &str| version_error_hint(filename, &declared_versions, &lang);
         if let Some(msg) = compile_error(&pkg.id, &type_errors, &hint) {
+            pkg.errors.retain(|e| e.kind != ErrorKind::List);
             pkg.errors.push(Error {
                 pos: String::new(),
                 msg,

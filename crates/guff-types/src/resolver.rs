@@ -111,19 +111,26 @@ impl Checker {
     /// Equivalent to `Checker.declare` (`decl.go`). `recordDef` is a no-op.
     pub fn declare(&mut self, scope: ScopeId, obj: ObjectId, pos: u32) {
         if obj.name(&self.objects) != "_" {
-            if let Some(_alt) = scope_insert(&mut self.scopes, &mut self.objects, scope, obj) {
+            if let Some(alt) = scope_insert(&mut self.scopes, &mut self.objects, scope, obj) {
                 let name = obj.name(&self.objects).to_string();
                 let at = obj.pos(&self.objects);
-                self.error(
+                self.error_with_alt_decl(
                     at,
                     Code::DuplicateDecl,
                     format!("{} redeclared in this block", name),
+                    alt,
                 );
                 return;
             }
             obj.set_scope_pos(&mut self.objects, pos);
         }
         // DEFERRED: recordDef(id, obj) — Info recording (§18b).
+    }
+
+    /// `package name ("path")`. Equivalent to `Package.String`.
+    fn package_str(&self, pkg: crate::PackageId) -> String {
+        let p = self.packages.get(pkg);
+        format!("package {} ({:?})", p.name(), p.path())
     }
 
     /// Declares `obj` in the package scope, records its decl info in
@@ -228,7 +235,6 @@ impl Checker {
             // them (they belong to the imported package). A collision with an
             // existing file-scope name is a redeclaration error.
             let pkg_scope = self.packages.get(imported).scope();
-            let pos = spec.path.value_pos.0 as u32;
             for nm in self.scopes.get(pkg_scope).names() {
                 if !crate::object::is_exported(&nm) {
                     continue;
@@ -241,11 +247,12 @@ impl Checker {
                 // One `dotImportMap` entry per name, exactly as Go records
                 // it — this is what makes the unused-import check per file.
                 self.dot_imported.insert((file_scope, nm.clone()), obj);
-                if crate::scope::insert_no_reparent(&mut self.scopes, file_scope, &nm, o).is_some() {
-                    self.error(
-                        pos,
+                if let Some(alt) = crate::scope::insert_no_reparent(&mut self.scopes, file_scope, &nm, o) {
+                    self.error_with_alt_decl(
+                        dot_pos,
                         Code::DuplicateDecl,
                         format!("{} redeclared in this block", nm),
+                        alt,
                     );
                 }
             }
@@ -591,14 +598,15 @@ impl Checker {
                     .expect("name came from this scope");
                 let msg = match self.objects.get(obj) {
                     crate::arena::ObjectData::PkgName(p) => {
-                        let path = self.packages.get(p.imported()).path().to_string();
-                        format!("{} already declared through import of package {:?}", name, path)
+                        format!("{} already declared through import of {}", name, self.package_str(p.imported()))
                     }
-                    // A dot-imported object (deferred); report generically.
-                    _ => format!("{} already declared through dot-import", name),
+                    _ => match obj.pkg(&self.objects) {
+                        Some(p) => format!("{} already declared through dot-import of {}", name, self.package_str(p)),
+                        None => format!("{} already declared through dot-import", name),
+                    },
                 };
                 let at = alt.pos(&self.objects);
-                self.error(at, Code::DuplicateDecl, msg);
+                self.error_with_alt_decl(at, Code::DuplicateDecl, msg, obj);
             }
         }
 

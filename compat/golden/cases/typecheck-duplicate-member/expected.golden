@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-duplicate-member
+# Produced by running golangci-lint on compat/golden/cases/typecheck-duplicate-member/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+duplicatemember.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-duplicate-member\n./duplicatemember.go:10:15: field and method with the same name f\n	./duplicatemember.go:8:20: other declaration of f\n./duplicatemember.go:14:19: field and method with the same name v\n	./duplicatemember.go:12:29: other declaration of v\n./duplicatemember.go:18:15: field and method with the same name Reader\n	./duplicatemember.go:16:24: other declaration of Reader\n./duplicatemember.go:22:2: duplicate method m\n	./duplicatemember.go:21:2: other declaration of method m\n./duplicatemember.go:26:2: duplicate method Read\n	./duplicatemember.go:27:2: other declaration of method Read\n./duplicatemember.go:29:2: duplicate method Close\n	./duplicatemember.go:28:2: other declaration of method Close\n./other.go:3:14: field and method with the same name g\n	./duplicatemember.go:8:23: other declaration of g
