@@ -42329,3 +42329,11 @@ golangci-lint は設定のリストを、既定値の入ったリストの上に
 原因は `parseFileHeader` の移植で、コメントで終わる行とその後の空行のところで読むのをやめていた（Go は `for len(line) > 0` を抜けて次の行へ進む）。
 
 測定: コメント・空行・`//go:build`・`// +build` を無作為に並べた 4,000 通りのヘッダで、`go/build` の `MatchFile`（go1.27.5）と全部一致。golden と fix に `build-line-below-block-comment`（main は偽の `typecheck` 1 件だけを出し、本来の 6 件を落とす）。古い答えを使わないよう、一覧と module のキャッシュの版を上げた（`native-list-v25`・`modmeta-v8`）。
+
+### 2026-12-31（続き 5）— `guff compare` に `--build-tags`
+
+#332 の報告者の提案。#510 でオーナーが「`--build-tags` だけ足す」と決めた（`--tests` などは要望が来てから）。値は書かれたまま 2 つのツールに渡し、`run.build-tags` との合成は各ツールに任せる。CSV として読めない値は、どちらも走らせる前に exit 3 で断る。
+
+測定（golangci-lint 2.16.0、タグ付き 2 ファイル＋`!integration` 1 ファイル）: 指定なし・1 つ・`=`・CSV・繰り返し・引用符・空・未知・`-x`・パターンの後ろ・設定だけ・設定＋フラグの 12 通りで両ツールの指摘が一致。
+
+残り: 空白区切りの `--build-tags "integration e2e"` は、go と同じく上流では 2 つのタグになるが、`guff run` は 1 つのタグとして読む（main から。`compare` は差として表示する）。

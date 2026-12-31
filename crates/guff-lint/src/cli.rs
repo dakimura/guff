@@ -84,6 +84,11 @@ struct CompareArgs {
     #[arg(long)]
     no_config: bool,
 
+    /// Build tags (repeatable; passed to both tools, which merge them with
+    /// `run.build-tags`).
+    #[arg(long = "build-tags", value_name = "TAGS", allow_hyphen_values = true, value_parser = checked_string_slice)]
+    build_tags: Vec<String>,
+
     /// golangci-lint v2 binary to compare against.
     #[arg(long = "golangci-lint", value_name = "PATH", default_value = "golangci-lint")]
     golangci_lint: PathBuf,
@@ -307,6 +312,12 @@ impl std::str::FromStr for StringSlice {
             }
         }
     }
+}
+
+/// A [`StringSlice`] value as it was written, for passing on to another
+/// command: refused here, it is not reported as that command's failure.
+fn checked_string_slice(s: &str) -> Result<String, String> {
+    s.parse::<StringSlice>().map(|_| s.to_string())
 }
 
 fn concat(values: &[StringSlice]) -> Vec<String> {
@@ -802,6 +813,7 @@ fn compare_cmd(args: CompareArgs) -> ExitCode {
         guff,
         config: args.config,
         no_config: args.no_config,
+        build_tags: args.build_tags,
         patterns: if args.patterns.is_empty() { vec!["./...".into()] } else { args.patterns },
         limit: args.limit,
     };

@@ -44,7 +44,9 @@ guff compare ./...
 `guff compare` runs both tools with the same config, with the per-linter and
 same-text caps turned off so the two lists are complete, and prints the
 findings only one of them reports. Exit code 0 means they agree. Pass `-c` for
-a config elsewhere and `--limit 0` to list every difference.
+a config elsewhere, `--build-tags integration` to include code behind build
+tags (as with `run`, it is added to `run.build-tags`), and `--limit 0` to list
+every difference.
 
 guff should match golangci-lint 2.16.0 exactly, apart from the known gaps in
 [COMPATIBILITY.md](COMPATIBILITY.md). A few upstream linters are not
