@@ -152,12 +152,17 @@ impl Context {
                 }
             };
 
+            let plain = header_is_plain(&content);
             if !matched {
+                // `cmd/go`'s module index reads the header before it looks at
+                // the constraint: an error there is the package's all the same.
+                if !plain {
+                    pkg.invalid_go_files.push(name.clone());
+                }
                 pkg.ignored_go_files.push(name);
                 continue;
             }
 
-            let plain = header_is_plain(&content);
             let mut info = match parse_go_file_info(&content) {
                 Ok(i) => i,
                 Err(_) => {

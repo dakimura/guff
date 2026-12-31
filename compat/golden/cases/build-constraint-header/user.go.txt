@@ -1,0 +1,9 @@
+package b
+
+import (
+	"io"
+
+	"github.com/dakimura/guff/compat/golden/cases/build-constraint-header/a"
+)
+
+func Imports(err error) bool { return err == io.EOF && a.V == 1 }

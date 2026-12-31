@@ -1,0 +1,6 @@
+// +build never
+package a
+
+import "io"
+
+func KeptNoBlankLine(err error) bool { return err == io.EOF }

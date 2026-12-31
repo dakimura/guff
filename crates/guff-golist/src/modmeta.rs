@@ -39,7 +39,10 @@ use guff_build::{Context, EmbedPattern, Package as BuildPackage};
 //
 // v8: a v7 blob has the files whose `//go:build` line below a block comment
 // went unread, whatever it says.
-const MODMETA_VERSION: &str = "modmeta-v8";
+//
+// v9: the same for a constraint after a byte order mark, and for an indented
+// `+build` line.
+const MODMETA_VERSION: &str = "modmeta-v9";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedPkgMeta {

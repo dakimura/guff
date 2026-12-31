@@ -112,6 +112,13 @@ fn import_dir_names_the_files_it_could_not_read() {
     let pkg = ctx("linux").import_dir(&dir).unwrap();
     assert_eq!(pkg.invalid_go_files, ["a.go", "b.go", "c_test.go"]);
     assert_eq!(pkg.go_files, ["b.go", "c.go"]);
+    // A constraint does not hide what is wrong with the header.
+    write("d.go", "//go:build ignore\n\nfunc\n");
+    write("e.go", "\x0c//go:build ignore\n\npackage p\n");
+    write("f.go", "//go:build ignore\n\npackage p\n");
+    let pkg = ctx("linux").import_dir(&dir).unwrap();
+    assert_eq!(pkg.invalid_go_files, ["a.go", "b.go", "c_test.go", "d.go", "e.go"]);
+    assert_eq!(pkg.ignored_go_files, ["d.go", "e.go", "f.go"]);
 }
 
 /// The header is read 64 KiB at first, which a cgo preamble can exceed.

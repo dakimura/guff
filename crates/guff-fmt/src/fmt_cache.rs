@@ -35,7 +35,8 @@ use sha2::{Digest, Sha256};
 /// v11: goimports knows when no package has the name that is missing.
 /// v12: goimports asks the other files in the order of their names.
 /// v13: goimports knows the modules of a workspace.
-pub const FMT_CHECK_SCHEMA: &str = "v13";
+/// v14: goimports leaves out the files whose build constraint went unread.
+pub const FMT_CHECK_SCHEMA: &str = "v14";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";

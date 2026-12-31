@@ -167,7 +167,10 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v25: a listing with a package error that the checked files alone decide is
 // stored, with the error; a guff that reads v24 would drop it. And a v24 graph
 // has the files whose `//go:build` line below a block comment went unread.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v25";
+//
+// v26: a v25 graph has the files whose constraint comes after a byte order
+// mark, or is an indented `+build` line.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v26";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

@@ -1,0 +1,7 @@
+﻿//go:build !never
+
+package a
+
+import "io"
+
+func KeptBomMet(err error) bool { return err == io.EOF }

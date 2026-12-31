@@ -1,0 +1,5 @@
+﻿package a
+
+import "io"
+
+func KeptBom(err error) bool { return err == io.EOF }
