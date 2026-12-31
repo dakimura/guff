@@ -31,6 +31,10 @@ pub(crate) struct ModuleNames {
     /// The paths of all the modules that upstream may know of, when go.mod and
     /// go.sum tell them: see [`module_paths`].
     pub(super) modules: Option<Vec<String>>,
+    /// Which of the module cache may stand for each of those.
+    pub(super) summed: Vec<Summed>,
+    /// The module cache, if it is known where that is.
+    pub(super) cache: Option<PathBuf>,
     /// The modules that a `replace` puts another module of the module cache in
     /// place of, and the directory of that one, below the cache.
     pub(super) replaced: Vec<(String, String)>,
@@ -47,6 +51,40 @@ pub(crate) struct Dependency {
     /// A `replace` with a directory. A module nested in it is none of its
     /// packages; the module cache holds no nested modules.
     pub(super) local: bool,
+}
+
+/// A module of the module cache that go.sum has the sum of.
+pub(crate) struct Summed {
+    /// The module in the build list, which `path` may replace.
+    module: String,
+    path: String,
+    /// Empty for a directory that replaces it.
+    version: String,
+}
+
+impl Summed {
+    /// Where `findPackage` looks for `import_path` in it: by string prefix, so
+    /// `example.com/ab/c` may be `b/c` of `example.com/a`. `None` where that is
+    /// not known.
+    fn package_dir(&self, cache: Option<&Path>, import_path: &str) -> Option<PathBuf> {
+        let rest = import_path.strip_prefix(self.module.as_str())?.trim_start_matches('/');
+        if self.version.is_empty() || rest.contains("..") {
+            return None;
+        }
+        Some(guff_build::join_clean(&guff_golist::module_dir(cache?, &self.path, &self.version)?, Path::new(rest)))
+    }
+}
+
+/// Whether each directory is there where `import_path` might be in one of
+/// `summed`, for the key of what was found out with [`ModuleNames`].
+pub(crate) fn summed_dirs(summed: &[Summed], cache: Option<&Path>, import_path: &str) -> Vec<bool> {
+    let its = summed.iter().filter(|s| import_path.starts_with(&s.module));
+    its.map(|s| s.package_dir(cache, import_path).is_some_and(|dir| dir.is_dir())).collect()
+}
+
+/// What [`summed_dirs`] takes, for the module at `root`.
+pub(crate) fn summed_modules(root: &Path) -> (Vec<Summed>, Option<PathBuf>) {
+    (module_paths(root, "").map(|(_, summed)| summed).unwrap_or_default(), mod_cache())
 }
 
 impl Dependency {
@@ -129,18 +167,20 @@ impl ModuleNames {
         if let Some(workspace) = working_workspace(dir) {
             let replaced = workspace.replaced.clone();
             let workspace = Some(workspace);
-            return Some(Self { root, path: String::new(), deps: Vec::new(), ctx, modules: None, replaced, workspace });
+            return Some(Self { root, path: String::new(), deps: Vec::new(), ctx, modules: None, summed: Vec::new(), cache: None, replaced, workspace });
         }
         let go_mod = guff_build::parse_mod_file(&root.join("go.mod")).ok()?;
         let path = go_mod.module_path;
-        let deps = if working { dependencies(&root) } else { Vec::new() };
-        let modules = if working { module_paths(&root, &path) } else { None };
+        let cache = if working { mod_cache() } else { None };
+        let deps = if working { dependencies_with(&root, cache.as_deref()) } else { Vec::new() };
+        let (modules, summed) = if working { module_paths(&root, &path) } else { None }.unzip();
+        let summed = summed.unwrap_or_default();
         let replaced = go_mod.replaces.iter().filter(|r| !r.new_version.is_empty()).filter_map(|r| {
             let dir = guff_golist::module_dir(Path::new(""), &r.new_path, &r.new_version)?;
             Some((r.old_path.clone(), dir.to_string_lossy().replace('\\', "/")))
         });
         let replaced = replaced.collect();
-        Some(Self { root, path, deps, ctx, modules, replaced, workspace: None })
+        Some(Self { root, path, deps, ctx, modules, summed, cache, replaced, workspace: None })
     }
 
     /// Whether no module of the build list can hold `import_path`, so that
@@ -214,7 +254,10 @@ impl ModuleNames {
                 let (root, in_tree) = match dep {
                     _ if *module == self.path => (&self.root, true),
                     Some(dep) => (&dep.dir, dep.local),
-                    None => return None,
+                    // Only go.sum tells of it, so it is not known whether it is
+                    // in the build list, nor in which version.
+                    None if self.may_be_in_cache(module, import_path) => return None,
+                    None => continue,
                 };
                 let rest = import_path[module.len()..].trim_start_matches('/');
                 if rest.contains("..") {
@@ -239,6 +282,15 @@ impl ModuleNames {
             }
         }
         None
+    }
+
+    /// Whether any version of `module` that go.sum has a sum of has the package
+    /// `import_path`. `go list -m` tells no directory for another version.
+    fn may_be_in_cache(&self, module: &str, import_path: &str) -> bool {
+        self.summed.iter().filter(|s| s.module == module).any(|s| {
+            let Some(dir) = s.package_dir(self.cache.as_deref(), import_path) else { return true };
+            self.package_in(&dir).is_some() || has_c_like_files(&dir)
+        })
     }
 
     fn name_in_tree(&self, import_path: &str) -> Option<String> {
@@ -383,18 +435,23 @@ fn go_env(names: &[&str]) -> Vec<String> {
 /// Missing are those that only the module graph brings in and those whose
 /// directory or version is not certain, which may be all of them.
 pub(crate) fn dependencies(root: &Path) -> Vec<Dependency> {
-    if crate::context::go_work(root).is_some() {
-        return Vec::new();
+    dependencies_with(root, mod_cache().as_deref())
+}
+
+fn dependencies_with(root: &Path, cache: Option<&Path>) -> Vec<Dependency> {
+    match cache {
+        Some(cache) if crate::context::go_work(root).is_none() => dependencies_in(root, cache).unwrap_or_default(),
+        _ => Vec::new(),
     }
-    let cache = match &go_env(&["GOMODCACHE", "GOPATH"])[..] {
-        [cache, _] if !cache.is_empty() => PathBuf::from(cache),
-        // From GOPATH, unless only `go env -w` has that.
-        [_, path] if !path.is_empty() && std::env::var_os("GOPATH").is_none_or(|v| v.is_empty()) => {
-            return Vec::new();
-        }
-        _ => guff_golist::default_gomodcache(),
-    };
-    dependencies_in(root, &cache).unwrap_or_default()
+}
+
+/// The module cache, unless only `go env -w` has the GOPATH that it is in.
+fn mod_cache() -> Option<PathBuf> {
+    match &go_env(&["GOMODCACHE", "GOPATH"])[..] {
+        [cache, _] if !cache.is_empty() => Some(PathBuf::from(cache)),
+        [_, path] if !path.is_empty() && std::env::var_os("GOPATH").is_none_or(|v| v.is_empty()) => None,
+        _ => Some(guff_golist::default_gomodcache()),
+    }
 }
 
 fn dependencies_in(root: &Path, cache: &Path) -> Option<Vec<Dependency>> {
@@ -478,8 +535,9 @@ fn dependencies_in(root: &Path, cache: &Path) -> Option<Vec<Dependency>> {
 /// spelled in a way the parser does not read, where a workspace or the vendor
 /// directory decides instead, or where a directory replaces a module that go.mod
 /// does not require (it may be in the build list all the same, and its
-/// directory is then searched).
-fn module_paths(root: &Path, main: &str) -> Option<Vec<String>> {
+/// directory is then searched). With them, what may stand for each in the module
+/// cache.
+fn module_paths(root: &Path, main: &str) -> Option<(Vec<String>, Vec<Summed>)> {
     if crate::context::go_work(root).is_some() || root.join("vendor").is_dir() {
         return None;
     }
@@ -515,11 +573,20 @@ fn module_paths(root: &Path, main: &str) -> Option<Vec<String>> {
     let there = |r: &&guff_build::Replace| {
         r.new_version.is_empty() || summed.contains(&(r.new_path.as_str(), r.new_version.as_str()))
     };
-    paths.extend(go_mod.replaces.iter().filter(there).map(|r| r.old_path.clone()));
-    paths.extend(summed.iter().map(|(path, _)| path.to_string()));
+    let of = |module: &str, path: &str, version: &str| Summed {
+        module: module.to_string(),
+        path: path.to_string(),
+        version: version.to_string(),
+    };
+    let mut all: Vec<Summed> =
+        go_mod.replaces.iter().filter(there).map(|r| of(&r.old_path, &r.new_path, &r.new_version)).collect();
+    let used = |(path, version): &&(&str, &str)| replacement(&go_mod, path, version).is_none();
+    all.extend(summed.iter().filter(used).map(|(path, version)| of(path, path, version)));
+    all.sort_by(|a, b| (&a.module, &a.path, &a.version).cmp(&(&b.module, &b.path, &b.version)));
+    paths.extend(all.iter().map(|s| s.module.clone()));
     paths.sort();
     paths.dedup();
-    Some(paths)
+    Some((paths, all))
 }
 
 fn replacement<'a>(go_mod: &'a ModFile, path: &str, version: &str) -> Option<&'a guff_build::Replace> {
@@ -613,8 +680,9 @@ require (
             self.write("m/go.mod", &format!("module example.com/m\n{go_mod}"));
             let root = self.root().join("m");
             let deps = dependencies_in(&root, &self.root().join("mod")).unwrap_or_default();
-            let modules = module_paths(&root, "example.com/m");
-            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context(), modules, replaced: Vec::new(), workspace: None }
+            let (modules, summed) = module_paths(&root, "example.com/m").unzip();
+            let (summed, cache) = (summed.unwrap_or_default(), Some(self.root().join("mod")));
+            ModuleNames { root, path: "example.com/m".into(), deps, ctx: guff_build::default_context(), modules, summed, cache, replaced: Vec::new(), workspace: None }
         }
 
         fn name(&self, go_mod: &str, import: &str) -> Option<String> {
@@ -651,6 +719,48 @@ require (
         ] {
             assert_eq!(names.name_of(&format!("example.com/{path}")).as_deref(), name, "{path}");
         }
+    }
+
+    /// By string prefix, `ab/k` of `example.com` may be `b/k` of `example.com/a`,
+    /// which only go.sum tells of.
+    #[test]
+    fn modules_that_only_go_sum_has() {
+        const REPLACE: &str = "\nreplace example.com/a => example.com/fork v1.5.0\n";
+        for (sums, file, replace, name) in [
+            ("a v1.0.0", "a@v1.0.0/a.go", "", Some("real")),
+            // Not downloaded, and without a file to build.
+            ("a v1.0.0", "other@v1.0.0/a.go", "", Some("real")),
+            ("a v1.0.0", "a@v1.0.0/b/k/README", "", Some("real")),
+            // It has it, if it is in the build list.
+            ("a v1.0.0", "a@v1.0.0/b/k/a.go", "", None),
+            ("a v1.0.0", "a@v1.0.0/b/k/a.c", "", None),
+            ("a v1.0.0\nexample.com/a v1.1.0", "a@v1.1.0/b/k/a.go", "", None),
+            // Of a version without a sum.
+            ("a v1.0.0", "a@v1.1.0/b/k/a.go", "", Some("real")),
+            // The one in its place counts, and it does not.
+            ("fork v1.5.0", "fork@v1.5.0/b/k/a.go", REPLACE, None),
+            ("a v1.0.0\nexample.com/fork v1.5.0", "a@v1.0.0/b/k/a.go", REPLACE, Some("real")),
+            // With more path elements, so looked at first.
+            ("ab/k v1.0.0", "ab/k@v1.0.0/x/a.go", "", Some("real")),
+            ("ab/k v1.0.0", "ab/k@v1.0.0/a.go", "", None),
+        ] {
+            let tree = Tree::new();
+            tree.write("mod/example.com/ab@v1.0.0/k/a.go", "package real\n");
+            tree.write(&format!("mod/example.com/{file}"), "package other\n");
+            tree.write("m/go.sum", &format!("example.com/ab v1.0.0 h1:x=\nexample.com/{} h1:x=\n", sums.replace('\n', " h1:x=\n")));
+            let go_mod = format!("\ngo 1.16\n\nrequire example.com/ab v1.0.0\n{replace}");
+            assert_eq!(tree.name(&go_mod, "ab/k").as_deref(), name, "{sums} {file} {replace}");
+        }
+        // What is downloaded later is told apart.
+        let tree = Tree::new();
+        tree.write("m/go.sum", "example.com/a v1.0.0 h1:x=\n");
+        let there = || {
+            let names = tree.names("");
+            summed_dirs(&names.summed, names.cache.as_deref(), "example.com/ab/k")
+        };
+        assert_eq!(there(), [false]);
+        tree.write("mod/example.com/a@v1.0.0/b/k/a.go", "package other\n");
+        assert_eq!(there(), [true]);
     }
 
     #[test]

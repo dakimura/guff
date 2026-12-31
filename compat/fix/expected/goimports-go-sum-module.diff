@@ -1,0 +1,30 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh goimports-go-sum-module
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/goimports-go-sum-module/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/both/a.go
++++ b/both/a.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"fmt"
+ 
+-	"example.com/ab/go-k"
++	log "example.com/ab/go-k"
+ )
+ 
+ var _ = fmt.Sprint(log.New())
+--- a/uses/a.go
++++ b/uses/a.go
+@@ -1,5 +1,5 @@
+ package uses
+ 
+-import "example.com/ab/go-k"
++import log "example.com/ab/go-k"
+ 
+ var _ = log.New()

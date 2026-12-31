@@ -1,0 +1,27 @@
+# Golden case: goimports with a module that only go.sum tells of, and whose path
+# is a string prefix of an import.
+#
+# `example.com/a` is in go.sum but not in go.mod. By string prefix,
+# `example.com/ab/go-k` may be its package `b/go-k`, which it does not have.
+# Upstream goes on to `example.com/ab`, where the package is called `log`: the
+# import is used, and "uses" is reported to have that name written before it.
+# It must not be replaced by the "log" of the standard library.
+#
+# Quiet shape: the name is written down.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

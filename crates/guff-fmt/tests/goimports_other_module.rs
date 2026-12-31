@@ -186,6 +186,25 @@ fn the_module_with_the_longer_path_comes_first() {
     assert_eq!(world.imports(&["e.com/a/dx/go-k"], "one.New"), some(&["one e.com/a/dx/go-k"]));
 }
 
+/// `e.com/a`, which only go.sum has, comes before `e.com/ab` or after it, and has
+/// no `b/go-k`: the package is called `log`, and stays imported.
+#[test]
+fn a_module_of_go_sum_whose_path_the_import_starts_with() {
+    let cached = [
+        ("cache/e.com/ab@v1.0.0/go-k/a.go", "log"),
+        ("cache/e.com/a@v1.0.0/a.go", "a"),
+        ("m/go.sum", "e.com/a v1.0.0 h1:x=\ne.com/ab v1.0.0 h1:x=\n"),
+    ];
+    let world = World::new("e.com/m/nest", "require e.com/ab v1.0.0\n", &cached);
+    for file in ["file/p.go", "nest/file/p.go"] {
+        let ask = || world.imports_in(file, "m", &["e.com/ab/go-k"], "log.New", &[]);
+        assert_eq!(ask(), some(&["log e.com/ab/go-k"]), "{file}");
+    }
+    // Which one upstream takes hangs on the build list.
+    world.write("cache/e.com/a@v1.0.0/b/go-k/a.go", "package other\n");
+    assert_eq!(world.imports(&["e.com/ab/go-k"], "log.New"), None);
+}
+
 /// Upstream adds `inner/dag`: by its place below the replacement, which is
 /// what the module there is called.
 #[test]

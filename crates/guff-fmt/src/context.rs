@@ -21,7 +21,7 @@ use guff::parser::{Mode as ParserMode, IMPORTS_ONLY, SKIP_OBJECT_RESOLUTION, SKI
 use guff::FileSet;
 
 use crate::content_hash;
-use crate::native::goimports::names::{self, Dependency};
+use crate::native::goimports::names::{self, Dependency, Summed};
 use crate::native::goimports::workspace::working_workspace;
 
 /// What an answer was made from, besides the formatter's options.
@@ -45,6 +45,7 @@ pub(crate) struct Contexts<'a> {
     packages: Memo<PathBuf, Package>,
     modules: Memo<(PathBuf, bool), String>,
     dependencies: Memo<PathBuf, Vec<Dependency>>,
+    summed: Memo<PathBuf, (Vec<Summed>, Option<PathBuf>)>,
 }
 
 /// The `.go` files of a directory.
@@ -98,6 +99,7 @@ impl<'a> Contexts<'a> {
             packages: Memo::new(),
             modules: Memo::new(),
             dependencies: Memo::new(),
+            summed: Memo::new(),
         }
     }
 
@@ -211,6 +213,7 @@ impl<'a> Contexts<'a> {
             parts.push(work.as_deref().map_or_else(String::new, file_hash));
         }
         let dependencies = self.dependencies.get(root.clone(), || names::dependencies(&root));
+        let summed = self.summed.get(root.clone(), || names::summed_modules(&root));
         // Of the workspace of the working directory, or of go.mod alone.
         parts.push(workspace.is_some().to_string());
         let modules = local_modules(&root, work.as_deref());
@@ -234,6 +237,8 @@ impl<'a> Contexts<'a> {
             for dir in dependencies.iter().filter_map(|dep| dep.package_dir(&import)) {
                 parts.push(dir.is_dir().to_string());
             }
+            // Nor is it known then whether it is one that only go.sum has.
+            parts.extend(names::summed_dirs(&summed.0, summed.1.as_deref(), &import).iter().map(bool::to_string));
             let found = modules
                 .iter()
                 .filter_map(|(path, dir)| guff_build::module_import_dir(dir, path, &import))

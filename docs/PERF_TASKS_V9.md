@@ -5269,8 +5269,12 @@ goimports を自分の設定で有効にしているのは、この中では kub
 - 別のエージェントのレビューが、`replace` 先の中の入れ子のモジュール、作業ディレクトリと root の間の go.work、モジュールの順序、`vendor/modules.txt` の食い違いで誤答を見つけました。どれも乱数の木には無い形でした。
 - fixture の go.sum に zip の行が無いと、依存は上流にも見えません。`go mod download m@v` で書かせます。
 
+**レビューで見つかった退行**（マージ前に修正）: import パスが、go.sum にだけあるモジュール（`e.com/a`）のパスで文字列として始まると、本来のモジュール（`e.com/ab`）を見ずに「名前は不明」としていました。外部の `goimports` が v0.53 より古いと、使っている import が消えます。今は、go.sum が合計を持つ版（`replace` があればその先）のどれにもその package が無ければ、上流と同じく次のモジュールへ進みます。手で作った 54 形で上流と違うものは無く、go.sum にだけあるモジュールを増やした乱数の木では、自前で答えた 553 本が全部一致。golden と fix は `goimports-go-sum-module`。
+
+そのモジュールの、go.sum にあるどれかの版に同じ相対パスの package が**ある**ときは、build list を見ないと決まらないので、外部に任せます。main はここで本来のモジュールの名前を使っていて、上流と合うことも違うこともありました。`go mod tidy` した直後の go.sum で起きるのは、版が build list のものと同じときだけです。
+
 **残り**（上流は import を変えないか失敗するが、guff は直す）
-- 作業ディレクトリのモジュールの**中**のファイルで、go が go.mod を拒む形: 食い違う `vendor/`、依存がもっと新しい版を要る古い go.mod、無い toolchain、不正な `GOFLAGS`・`GO111MODULE`・`GOEXPERIMENT`・`godebug`。main から同じです。別モジュールのファイルでは、不正な環境変数と `godebug`、`exclude` のある古い go.mod だけが残ります。
+- 作業ディレクトリのモジュールの**中**のファイルで、go が go.mod を拒む形: 食い違う `vendor/`、依存がもっと新しい版を要る古い go.mod、無い toolchain、不正な `GOFLAGS`・`GO111MODULE`・`GOEXPERIMENT`・`godebug`。main から同じです。別モジュールのファイルでは、不正な環境変数と `godebug`、`exclude` のある古い go.mod、直接 require していないモジュールが新しい版を要る古い go.mod だけが残ります（最後のものは `go build` が「updates to go.mod needed」で止まる木で、版によって package 名も違うときだけ誤ります）。
 - 作業ディレクトリがどのモジュールにも無い形（main から同じ差）。
 - go.sum のハッシュが module cache の中身と違うモジュールを、上流は無視しますが guff は使います。
 

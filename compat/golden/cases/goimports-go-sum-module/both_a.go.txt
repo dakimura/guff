@@ -1,0 +1,9 @@
+package both
+
+import (
+	"fmt"
+
+	"example.com/ab/go-k"
+)
+
+var _ = fmt.Sprint(log.New())
