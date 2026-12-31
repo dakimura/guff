@@ -2475,11 +2475,16 @@ fn golist_args(cfg: &Config, patterns: &[String], go_version: u32) -> Vec<String
         || mode.contains(LoadMode::NEED_TYPES_INFO)
         || mode.contains(LoadMode::NEED_TYPES_SIZES);
 
+    // guff-lint spells `-tags` apart from its value only for a list cmd/go may
+    // refuse. The comma in `a,b c` is refused by the builder, which `go list`
+    // creates for `-compiled` and `-export` alone.
+    let checks_tags = cfg.build_flags.iter().any(|f| f == "-tags");
+
     let mut args = vec![
         "list".to_string(),
         "-e".to_string(),
         json_flag(cfg, go_version),
-        format!("-compiled={}", wants_compiled && !defers_compiled(cfg)),
+        format!("-compiled={}", wants_compiled && (checks_tags || !defers_compiled(cfg))),
         format!("-test={}", cfg.tests),
         format!("-export={}", uses_export_data(cfg)),
         format!("-deps={}", mode.contains(LoadMode::NEED_IMPORTS)),

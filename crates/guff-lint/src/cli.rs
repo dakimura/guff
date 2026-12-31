@@ -975,11 +975,7 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
     }
 
     let mut build_tags = loaded.build_tags;
-    for t in concat(&args.build_tags) {
-        if !build_tags.contains(&t) {
-            build_tags.push(t);
-        }
-    }
+    build_tags.extend(concat(&args.build_tags));
 
     let mut filter = loaded.filter;
     filter.nolintlint = nolintlint_enabled.then(|| settings.nolintlint.to_style());

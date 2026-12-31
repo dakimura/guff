@@ -3,6 +3,7 @@
 //! Bundles golangci-lint `standard` preset linters behind a single
 //! `guff_runner::run` invocation.
 
+mod build_tags;
 pub mod cli;
 mod compare;
 mod config;
@@ -182,7 +183,8 @@ pub struct LintOptions {
     pub sequential: bool,
     /// Exit code when at least one diagnostic is found (golangci `--issues-exit-code`).
     pub issues_exit_code: i32,
-    /// Passed to `go list` as `-tags=...`.
+    /// `run.build-tags` / `--build-tags` as written; split as cmd/go splits
+    /// `-tags` before use.
     pub build_tags: Vec<String>,
     /// `run.modules-download-mode` / `--modules-download-mode`, passed to
     /// `go list` as `-mod=<mode>`. `None` (or empty) leaves `go` its default.
@@ -361,7 +363,7 @@ fn check_format(
         generated: cfg.generated,
         format_cache,
         include_tests: cfg.include_tests,
-        build_tags: cfg.build_tags.clone(),
+        build_tags: build_tags::split(&cfg.build_tags).unwrap_or_default(),
         filter_build_constraints: !loaded,
         // The checks read every file of the linted directories, usually while
         // the package graph loads; the issue cache keys the root packages by
@@ -696,14 +698,20 @@ pub(crate) struct PreparedLint {
 /// the build tags, then `-mod=<run.modules-download-mode>`.
 ///
 /// Tags are spelled `-tags=a,b` where upstream passes `-tags`, `a b`: cmd/go
-/// splits either into the same list (`tagsFlag.Set`), and the native lister
-/// reads only this spelling. `-buildvcs=false` is left out because `go list`
+/// splits either into the same list, and the native lister reads only this
+/// spelling. A value cmd/go refuses keeps upstream's spelling, which the native
+/// lister leaves to `go list`, so the run fails the way upstream's does.
+/// `-buildvcs=false` is left out because `go list`
 /// stamps VCS information only for `-export` or the `Stale` fields, and the
 /// native lister refuses any flag it does not model.
 fn go_build_flags(build_tags: &[String], modules_download_mode: Option<&str>) -> Vec<String> {
     let mut flags = Vec::new();
     if !build_tags.is_empty() {
-        flags.push(format!("-tags={}", build_tags.join(",")));
+        match build_tags::split(build_tags) {
+            // No tag left is still `-tags=`: it overrides `GOFLAGS=-tags=…`.
+            Some(tags) => flags.push(format!("-tags={}", tags.join(","))),
+            None => flags.extend(["-tags".to_string(), build_tags::joined(build_tags)]),
+        }
     }
     if let Some(mode) = modules_download_mode.filter(|m| !m.is_empty()) {
         flags.push(format!("-mod={mode}"));
@@ -1305,7 +1313,8 @@ fn open_issue_cache(opts: &LintOptions, go_env: &str) -> Option<IssueCache> {
     let salt = build_salt(
         guff_version(),
         &names,
-        &opts.build_tags,
+        // Unsplittable values never get as far as an entry.
+        &build_tags::split(&opts.build_tags).unwrap_or_default(),
         &settings_fp,
         &detect_go_version(),
         go_env,

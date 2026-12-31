@@ -190,7 +190,7 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 | key | guff | notes |
 |-----|:----:|-------|
 | `version` | ✅ | `"2"` selects v2. |
-| `run.build-tags` | ✅ | |
+| `run.build-tags` | ✅ | Split as `go list -tags` splits it: `"a b"` is two tags. A comma-separated value (`"a,b"`) works only on its own; next to another value it is an error, as in golangci-lint. |
 | `run.tests` | ✅ | Same as `--tests`. |
 | `run.allow-parallel-runners` / `allow-serial-runners` | ✅ | Nothing to do: guff takes no lock. The flags are accepted too. |
 | `run.go` | ✅ | Type-checker language version and gofumpt `-lang`. As in golangci-lint, a value that is not a version, or is newer than the Go the matching golangci-lint release was built with, is an error; so is a newer `go`/`toolchain` line in go.mod when `run.go` is unset. |
