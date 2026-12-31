@@ -61,8 +61,10 @@ fn names_come_from_the_module_of_the_working_directory() {
     assert_eq!(run("m", &[]), named);
     assert_eq!(run("m/p", &[]), named);
     assert_eq!(run("m", &[("GOFLAGS", "-modcacherw")]), named);
-    // Another module's list, or one that go.mod alone does not give.
-    assert_eq!(run("other", &[]), CGO);
+    // The other module does not require it: it goes by the name that its path
+    // suggests, and is taken for unused.
+    assert_eq!(run("other", &[]), CGO.replace("import (\n\t\"example.com/dep/odd\"\n)\n\n", ""));
+    // One that go.mod alone does not give.
     for env in [("GOFLAGS", "-mod=mod"), ("GOWORK", "off"), ("GO111MODULE", "off")] {
         assert_eq!(run("m", &[env]), CGO, "{env:?}");
     }
