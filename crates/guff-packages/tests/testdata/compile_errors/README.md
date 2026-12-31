@@ -19,12 +19,16 @@ of the run is dropped. guff rebuilds that text from its own type checker
 | `callposition` | constraint errors for inferred type arguments, reported at the call's `(` | `typecheck-call-position` |
 | `argcount` | argument counts, `...`, `make` and sends, reported at the last argument or the start of the call or statement | `typecheck-arg-count` |
 | `startpos` | operands that start with a slice expression, `cannot index`, and one message twice on a line | `typecheck-start-position` |
+| `redeclaredparam` | a receiver, parameter or result whose name is taken by a type parameter or by one before it | `typecheck-redeclared-param` |
+| `duplicatemember` | a field and a method of one name; a method an interface declares twice or embeds with two signatures | `typecheck-duplicate-member` |
+| `redeclared` | the `other declaration of x` line for package-level, local, field, type parameter and import names; `already declared at` for methods | `typecheck-redeclared` |
 | `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
 
 Not covered by a golden case, because guff does not phrase them: the
 compiler's own syntax-error line (printed besides the `go/parser` one when the
 run compiles), branch errors (`label L defined and not used` — cmd/compile's
-syntax checker, not types2), the `other declaration of f` part of a
-redeclaration. A broken package that is only imported is reported on its
+syntax checker, not types2), the `other declaration of X` line when `X` comes
+from another package (a dot-import), the `X refers to Y` lines of a cycle. A
+broken package that is only imported is reported on its
 importers as `could not import …` (issue #351, `typecheck-dep-compile`); a
 syntax error there carries go/parser's wording.

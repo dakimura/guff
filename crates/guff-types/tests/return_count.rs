@@ -138,7 +138,7 @@ fn bare_return_with_shadowed_named_result_is_reported() {
     );
     assert_eq!(
         out_of_scope_errors(&check),
-        vec!["result parameter n not in scope at return"],
+        vec!["result parameter n not in scope at return", "\tinner declaration of var n int"],
         "all errors: {:?}",
         check.errors
     );

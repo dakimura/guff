@@ -17,16 +17,16 @@
 //!
 //! ## Deferrals (chunk-19, see §8)
 //!
-//! - `soft` errors, multi-line sub-errors (`desc []errorDesc`),
-//!   continuation errors, `runtime.Caller`
-//!   source locations, `ErrorURL`, and duplicate-report suppression are all
-//!   omitted. One error = one message, for now.
+//! - `soft` errors, `runtime.Caller` source locations, `ErrorURL`, and
+//!   duplicate-report suppression are all omitted. Sub-errors (`desc
+//!   []errorDesc`) go through [`Checker::error_with_lines`] and
+//!   [`Checker::error_with_parts`].
 //! - The rich `format.go` `sprintf` (operands, objects, positions, `this`)
 //!   is deferred to chunk-40; only type rendering is wired here.
 
 use guff_types_errors::Code;
 
-use crate::arena::TypeId;
+use crate::arena::{ObjectId, TypeId};
 use crate::check::Checker;
 
 impl Checker {
@@ -63,6 +63,34 @@ impl Checker {
         self.push_error(pos, code, msg);
     }
 
+    /// An error go/types builds from several sub-errors that have positions of
+    /// their own (`err.addf(at, head)` then `err.addf(pos, part)`). go/types
+    /// reports each part as an error whose message starts with a tab; only
+    /// `head` decides whether the whole is a follow-on
+    /// ([`is_follow_on_error`]). A part without a position is left out.
+    pub(crate) fn error_with_parts(&mut self, pos: u32, code: Code, head: String, parts: &[(u32, String)]) {
+        if self.first_err.is_some() && is_follow_on_error(&head) {
+            return;
+        }
+        self.push_error(pos, code, head);
+        for (at, part) in parts {
+            if *at != 0 {
+                self.push_error(*at, code, format!("\t{part}"));
+            }
+        }
+    }
+
+    /// `head` at `pos`, followed by where `alt` is declared.
+    ///
+    /// Equivalent to `error_.addf` + `error_.addAltDecl`. An object of another
+    /// package (a dot-import) gets no second part: its position, if it has
+    /// one, is not in this checker's `FileSet`. The compiler does print it.
+    pub(crate) fn error_with_alt_decl(&mut self, pos: u32, code: Code, head: String, alt: ObjectId) {
+        let at = if alt.pkg(&self.objects) == Some(self.pkg) { alt.pos(&self.objects) } else { 0 };
+        let part = format!("other declaration of {}", alt.name(&self.objects));
+        self.error_with_parts(pos, code, head, &[(at, part)]);
+    }
+
     pub(crate) fn push_error(&mut self, pos: u32, code: Code, msg: String) {
         let mut msg = msg;
 
@@ -76,7 +104,7 @@ impl Checker {
         }
 
         self.errors
-            .push(crate::api::TypeCheckError { pos, code, msg });
+            .push(crate::api::TypeCheckError { pos, code, msg, at: 0 });
     }
 
     /// Remember the error state before a speculative evaluation (a type

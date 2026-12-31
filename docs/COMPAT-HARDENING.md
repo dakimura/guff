@@ -42451,3 +42451,28 @@ V9-150 の書き換えで、手書きの walker が上流（`typeindex.Uses`）�
 - 過剰: `s, _ = …`・`_, s = …`・`s, n := …`（再利用）への代入、`for s = range m { s += … }`（読み出しの後の `+=`）、`(s) += x` しか無い変数（上流は候補にしない）。
 
 golden と fix は `modernize-stringsbuilder-uses` と `modernize-stringsbuilder-uses-range`。後者は上流の `--fix` 自体がビルドできないファイルを残す形で、guff も同じものを書く。
+
+### 2027-01-01（続き）— 同じ名前を 2 回宣言した package を黙って通していた
+
+コンパイルできない package に、guff は `0 issues.` と答えていた。上流は `typecheck` で落ちる。型チェッカに移植されていなかった検査は 3 つ:
+
+- レシーバ・引数・結果・型引数の間で名前が重なる（`func f(a int, a string)`）→ `a redeclared in this block`。関数型・リテラル・interface のメソッドも同じ。
+- struct のフィールドとメソッドが同名（`checkFieldUniqueness`）→ `field and method with the same name f`。エラーはメソッドの位置、`other declaration of` はフィールドの位置に出る。
+- interface が同じメソッドを 2 回持つ（`computeInterfaceTypeSet` の `addMethod`）→ `duplicate method M`。2 回の明示的な宣言か、埋め込みで来た型の違うメソッド。同じ型なら go1.14 から通る。どちらを「重複」と呼ぶかは Go の安定でない sort で決まるので、`gosort` を使う。
+
+文言も上流に揃えた。`other declaration of x` の行（`addAltDecl`。型チェッカは `\t` で始まる別のエラーとして積み、`compile_error` が 1 件に組む）、`method T.m already declared at <位置>`、`x already declared through import of package fmt ("fmt")`、`result parameter x not in scope at return` に続く `inner declaration of …`。dot-import の衝突の位置は `.`。`//line` で列が無くなった位置は列を書かない。型エラーと `missing function body` が両方ある package では、上流は型エラーだけを出す（guff は逆だった）。
+
+測定（go1.27.5 のコンパイラ、2.16.0）:
+- 手作りの 147 形で、差は 129 → 8。`go 1.13` のモジュールでは 138 → 8。
+- 上流の `internal/types/testdata` 373 本で、差は 117 → 102。新しくずれたファイルは無い。
+- corpus 127 repo（errorlint、上限なし）で、変わったのは dagger の 2 件に `other declaration of` の行が増えたことだけ。誤検出は無い。module cache の 624 モジュールでも、新しい文言が出たものは無い。
+
+golden と fix は `typecheck-redeclared-param`・`typecheck-duplicate-member`・`typecheck-redeclared`。型チェッカの単体テストは `crates/guff-types/tests/redeclared.rs`（期待値はコンパイラの出力）。
+
+残り:
+- 相手の宣言が別の package にあるときの `other declaration of` の行（dot-import、`type T ast.Ident` のフィールド）。輸入したオブジェクトに位置が無い。
+- `//line` の下の位置に上流が付ける `[元のファイル:行:列]`。
+- 循環の `X refers to Y` の行、`duplicate case` の `previous case` の行、`cannot infer T (declared at …)` の文言。
+- 重複のある generic な interface を実体化すると、上流は実体ごとに同じエラーを繰り返す（重複が 2 つ以上あると見える）。guff は 1 回だけ出す。cgo のファイルではエラーの並び順も違うことがある。
+- ラベルの重複。コンパイラは構文の段階で `label L already defined at …` と言う。
+- `go 1.16` 以前のモジュールで、`missing function body` だけの package を黙って通す（main から）。

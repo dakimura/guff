@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-redeclared
+# Produced by running golangci-lint on compat/golden/cases/typecheck-redeclared/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+other.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-redeclared\n./redeclared.go:7:2: "strings" imported as str and not used\n./redeclared.go:10:5: str already declared through import of package strings ("strings")\n	./redeclared.go:7:2: other declaration of str\n./redeclared.go:14:2: a redeclared\n	./redeclared.go:13:2: other declaration of a\n./redeclared.go:19:15: method thing.m already declared at ./redeclared.go:17:14\n./redeclared.go:21:7: thing redeclared in this block\n	./redeclared.go:12:6: other declaration of thing\n./redeclared.go:23:6: local redeclared in this block\n	./other.go:3:6: other declaration of local\n./redeclared.go:24:6: p redeclared in this block\n	./redeclared.go:23:12: other declaration of p\n./redeclared.go:26:8: l redeclared in this block\n	./redeclared.go:25:7: other declaration of l\n./redeclared.go:29:16: P redeclared in this block\n	./redeclared.go:29:13: other declaration of P

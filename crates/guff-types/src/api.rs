@@ -192,4 +192,8 @@ pub struct TypeCheckError {
     pub code: Code,
     /// Rendered message.
     pub msg: String,
+    /// A position the message ends with, `0` when it does not: go/types writes
+    /// `method T.m already declared at <pos>`. guff-types has no file names,
+    /// so the caller that owns the `FileSet` appends ` at <pos>`.
+    pub at: u32,
 }
