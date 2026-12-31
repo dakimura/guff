@@ -5176,7 +5176,7 @@ milvus の wall は揺れが大きく、4 回ずつの撮り直しでは中央�
 **直し方**
 - `crates/guff-golist/src/list.rs`: その package を、`go list -e` と同じく `build constraints exclude all Go files in <dir>` のエラー付きの依存として一覧に入れます。cmd/go はこのエラーに位置を付けない（`setLoadPackageDataError`）ので、読み込みの順番に依りません。テストファイルだけの package を import する形は、エラー無し・ファイル無しで入れます。
 - `crates/guff-packages/src/native_cache.rs`: このエラーと `… source files not allowed when not using cgo or SWIG` は、照合に入っているファイル（名前・ヘッダ・C などのソース）だけで決まるので、エラーごと保存します。`go list` の答えのキャッシュも同じ条件にしました。ほかのエラーのある一覧は、今までどおり保存しません。
-- `go list` に任せたままの形: `no Go files in`（`_x.go` しか無い）、`package main` の import、cgo が無効なために外れるファイルがある package（`#cgo` の行の誤りが先に出るため）。
+- `go list` に任せたままの形: `no Go files in`（`_x.go` しか無い）、`package main` の import、cgo が無効なために外れるファイルがある package（`#cgo` の行の誤りが先に出るため）、除外されたファイルの package 句や import に誤りがある package（cmd/go の索引は制約より先にそこを読み、`expected 'package', found 'EOF'` などを package のエラーにする）、パスに `internal` を含むテストファイルだけの package（`use of internal package p not allowed` になりうる）。
 
 **実測**（開発機、`--no-config -E govet ./...`、main と交互に 3 回ずつの中央値。cold は毎回空の `GUFF_CACHE`）:
 
@@ -5195,9 +5195,13 @@ CPU は子プロセス（`go list`）を含みます。cold の「—」は測�
 
 **`go list` との一致**: `GUFF_NATIVE_LIST=verify`（govet、テストあり）は、corpus のうち native で一覧できる repo で OK。例外は gorm だけで、main も同じ差です（`extra in native: gorm.io/driver/sqlite`）。指摘は上限なし（`--max-same-issues 0`）で main と同じです。既定の上限では、同じ文言のうちどの 3 件が残るかが inspektor-gadget・tetragon・datadog-agent で変わります。残るものは root の並び順で決まり、native の並びはほかの repo と同じです。
 
+import される側の壊れ方 26 種 × 置き場所 5 の 130 通りを、1 package ずつ 2.16.0 とも比べました（書いて 2 秒以上たった木で。それより新しいと cmd/go は索引を使わず、除外されたファイルの誤りを言いません）。114 通りが一致し、残る 16 は下の「残り」の最初の 3 つです。
+
 **一緒に直した誤り**: `/* … */` のコメントの下にある `//go:build` を読んでいませんでした（main から）。COMPAT-HARDENING の同日の項。
 
 **残り**:
+- 別モジュールなどの、ビルドできる `internal` の package を import しても、native は `use of internal package p not allowed` を出しません（`disallowInternal` が無い。main から）。
+- BOM で始まるファイルの `//go:build` を、native は読みません（main から）。
 - 上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。
 - cgo が失敗する package が 1 つでもあると、`go list -compiled` の答えは丸ごと保存されません（datadog-agent・kubevirt・milvus・photoprism）。エラーを持つ根本の package だけを聞き直す案を測りましたが、縮むのは milvus の約 0.2s だけでした（ほかの 3 つは 0.06s 以下）。文言も clang の出力順で実行ごとに変わるので、見送りました。
 

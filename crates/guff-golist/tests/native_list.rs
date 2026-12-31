@@ -1223,8 +1223,9 @@ fn imported_packages_the_build_excludes() {
         assert!(a.errors.is_empty() && a.deps.contains(&m("ex")) && a.deps.contains(&"example.com/dep/p".to_string()));
     }
 
-    // `no Go files in <dir>` and `import "p" is a program, not an importable
-    // package` are left to `go list`.
+    // `no Go files in <dir>`, `import "p" is a program, not an importable
+    // package`, `use of internal package p not allowed` and what is wrong with
+    // the header of an excluded file are left to `go list`.
     write(&tmp.join("und/_x.go"), "package und\n");
     write(&tmp.join("u/u.go"), "package u\n\nimport _ \"example.com/m/und\"\n");
     write(&tmp.join("cmd/x_test.go"), "package main\n");
@@ -1235,7 +1236,41 @@ fn imported_packages_the_build_excludes() {
         gomodcache: Some(tmp.join("empty-cache")),
         ..ListConfig::default()
     };
-    for pattern in ["./u", "./v"] {
+    let mut left_to_go = vec!["./u".to_string(), "./v".to_string()];
+    let mut imported_by = |name: &str, path: &str| {
+        write(&tmp.join(name).join("a.go"), &format!("package a\n\nimport _ \"{path}\"\n"));
+        left_to_go.push(format!("./{name}"));
+    };
+    write(&tmp.join("dep/internal/k/x_test.go"), "package k\n");
+    imported_by("i1", "example.com/dep/internal/k");
+    write(&tmp.join("dep/internal/x.go"), &never("internal"));
+    write(&tmp.join("dep/internal/x_test.go"), "package internal\n");
+    imported_by("i2", "example.com/dep/internal");
+    for (i, rest) in [
+        "",
+        "package {{.Name}}\n",
+        "<<<<<<< HEAD\npackage k\n",
+        "package k\n\nimport",
+        "package k\n\nimport (\n",
+        "package k\n\nimport (\n\t\"fmt\"\n",
+        "package k\n\nimport \"fmt\n",
+        "package k\n\nimport fmt\n",
+        "package k\n\nimport \"a b\"\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        write(&tmp.join(format!("h{i}/x.go")), &format!("//go:build never\n\n{rest}"));
+        imported_by(&format!("ih{i}"), &m(&format!("h{i}")));
+        write(&tmp.join(format!("t{i}/x.go")), &format!("//go:build never\n\n{rest}"));
+        write(&tmp.join(format!("t{i}/x_test.go")), "package k\n");
+        imported_by(&format!("it{i}"), &m(&format!("t{i}")));
+    }
+    write(&tmp.join("hos/x_plan9.go"), "package {{.Name}}\n");
+    imported_by("ihos", &m("hos"));
+    // The walk reaches the excluded package itself.
+    left_to_go.push("./...".to_string());
+    for pattern in &left_to_go {
         let bail = list_packages(&cfg, &[pattern.to_string()]).unwrap_err();
         assert_eq!(bail.reason, BailReason::PackageError, "{bail}");
     }

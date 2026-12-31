@@ -329,10 +329,19 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     // A dependency's test files were passed over. With one
                     // that is not excluded it is a package without an error,
                     // which only fails to build. (Unless it is a command:
-                    // `is a program, not an importable package`.)
+                    // `is a program, not an importable package`. Or `internal`:
+                    // whether it may be imported is not looked at here.)
                     match ctxt.scan_dir(&dir, true) {
-                        Ok(p) if p.name != "main" => without_tests(p),
-                        Err(guff_build::BuildError::NoGo(e)) if is_excluded(&e) => {
+                        Ok(p)
+                            if p.name != "main"
+                                && !pkg_path.split('/').any(|elem| elem == "internal")
+                                && headers_are_plain(&p.dir, &p.ignored_go_files) =>
+                        {
+                            without_tests(p)
+                        }
+                        Err(guff_build::BuildError::NoGo(e))
+                            if is_excluded(&e) && headers_are_plain(&e.dir, &e.ignored_go_files) =>
+                        {
                             direct_imports.insert(pkg_path.clone(), Vec::new());
                             packages.insert(pkg_path.clone(), excluded_package(pkg_path, &module, e));
                             continue;
@@ -402,7 +411,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         let imported: FxHashSet<String> =
             direct_imports.values().flatten().filter(|id| left_out.contains_key(*id)).cloned().collect();
         for id in imported {
-            let Some(pkg) = left_out.remove(&id).flatten() else {
+            let Some(pkg) = left_out.remove(&id).flatten().filter(|p| files_are_plain(&p.ignored_files)) else {
                 return Err(imported_without_files(&id));
             };
             direct_imports.insert(id.clone(), Vec::new());
@@ -473,6 +482,21 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
 /// `#cgo` line is its error, and nothing can import a `package main`.
 fn is_excluded(e: &guff_build::NoGoError) -> bool {
     !e.ignored_go_files.is_empty() && e.name.is_empty()
+}
+
+/// [`files_are_plain`] for the files called `names` in `dir`.
+fn headers_are_plain(dir: &Path, names: &[String]) -> bool {
+    files_are_plain(&abs_join(dir, names))
+}
+
+/// Whether nothing is wrong with the package clause and the imports of these
+/// excluded files. `cmd/go`'s module index reads them before it looks at any
+/// constraint, and an error there is the package's (`expected 'package', found
+/// 'EOF'`), in place of `build constraints exclude all Go files`.
+fn files_are_plain(files: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .all(|f| std::fs::read(f).is_ok_and(|content| guff_build::go_source::header_is_plain(&content)))
 }
 
 /// A package all of whose files are excluded, as `go list -e` lists it where
