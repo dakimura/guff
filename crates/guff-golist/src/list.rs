@@ -1374,6 +1374,12 @@ fn fortest_packages(
         pkg.pkg_path = q.to_string();
         pkg.for_test = p.to_string();
         pkg.dep_only = true;
+        // It is built once more, and fails under its own name.
+        for e in pkg.errors.iter_mut().filter(|e| e.from_build) {
+            if let Some(rest) = e.msg.strip_prefix(&format!("# {q}\n")) {
+                e.msg = format!("# {q_var}\n{rest}");
+            }
+        }
         out.push(rebuild(q, pkg));
     }
     out
@@ -1994,12 +2000,8 @@ impl GodebugCheck<'_> {
     }
 }
 
-/// `(*Builder).Do` runs an action only when none of its dependencies failed
-/// (`a.Failed == nil`), and a failure propagates to every action it triggers.
-/// So a package whose (transitive) import has an error never reaches
-/// `checkDirectives`: its own invalid `//go:debug` goes unreported. `deps`
-/// includes the test variants an xtest imports, so a failing `P` or
-/// `P [P.test]` also silences `P_test [P.test]`.
+/// Drop the build errors of the packages whose build is
+/// [not reached](crate::build_errors::unreached).
 fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>, export: bool) {
     if !packages
         .values()
@@ -2015,7 +2017,9 @@ fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>, export: 
         .map(|p| p.id.clone())
         .collect();
     for pkg in packages.values_mut() {
-        if pkg.errors.iter().any(|e| e.from_build) && pkg.deps.iter().any(|d| failed.contains(d)) {
+        if pkg.errors.iter().any(|e| e.from_build)
+            && crate::build_errors::unreached(pkg.deps.iter().map(String::as_str), &failed)
+        {
             pkg.errors.retain(|e| !e.from_build);
         }
     }

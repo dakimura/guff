@@ -31,6 +31,9 @@ const FINDING: &str = "(errcheck)";
 struct Module {
     tmp: TempDir,
     pattern: &'static str,
+    /// `GUFF_NATIVE_LIST`. `off` leaves the listing to `go list`, as a request
+    /// guff cannot list itself does.
+    lister: &'static str,
 }
 
 impl Module {
@@ -38,6 +41,7 @@ impl Module {
         let m = Self {
             tmp: TempDir::new().unwrap(),
             pattern: "./...",
+            lister: "on",
         };
         m.write("go.mod", "module example.com/m\n\ngo 1.22\n");
         m.write("b/b.go", B);
@@ -61,8 +65,8 @@ impl Module {
         let out = Command::new(env!("CARGO_BIN_EXE_guff"))
             .current_dir(self.tmp.path().join("m"))
             .env("GUFF_CACHE", cache)
-            .env("GUFF_NATIVE_LIST", "on")
-            .env("GUFF_DEBUG_CACHE", "1")
+            .env("GUFF_NATIVE_LIST", self.lister)
+            .env("GUFF_DEBUG_CACHE", "2")
             .args(["run", "--no-config", "--default", "none", "-E", linter])
             .args(["--issues-exit-code", "0", self.pattern])
             .output()
@@ -75,7 +79,9 @@ impl Module {
             .map(str::to_string)
             .collect();
         issues.sort();
-        (issues, stderr.contains("native list cache hit"))
+        let hit = stderr.contains("native list cache hit")
+            || stderr.lines().any(|l| l.contains("golist cache probe") && l.contains("(hit"));
+        (issues, hit)
     }
 
     /// Two runs with the cache every earlier step filled and one with an
@@ -154,7 +160,14 @@ fn embed_targets_of_tests_and_dependencies() {
 #[test]
 #[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
 fn functions_without_a_body() {
-    let m = Module::new(&[("a/a.go", BODYLESS)]);
+    for lister in ["on", "off"] {
+        functions_without_a_body_with(lister);
+    }
+}
+
+fn functions_without_a_body_with(lister: &'static str) {
+    let mut m = Module::new(&[("a/a.go", BODYLESS)]);
+    m.lister = lister;
     m.check("no body", NO_BODY);
     m.write("a/a.go", PLAIN);
     m.check("function removed", FINDING);
@@ -196,12 +209,47 @@ fn a_syntax_only_list_does_not_answer_for_a_typed_run() {
 #[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
 fn invalid_godebug() {
     let bad = format!("//go:debug nosuch=1\n{PLAIN}");
-    let m = Module::new(&[("a/a.go", &bad)]);
     let want = "invalid //go:debug: unknown //go:debug setting \"nosuch\" (typecheck)";
-    m.check("bad setting", want);
-    m.write("a/a.go", PLAIN);
-    m.check("setting removed", FINDING);
-    m.assert_hit("setting removed");
-    m.write("a/a.go", &bad);
-    m.check("setting back", want);
+    for lister in ["on", "off"] {
+        let mut m = Module::new(&[("a/a.go", &bad)]);
+        m.lister = lister;
+        m.check("bad setting", want);
+        m.write("a/a.go", PLAIN);
+        m.check("setting removed", FINDING);
+        m.assert_hit("setting removed");
+        m.write("a/a.go", &bad);
+        m.check("setting back", want);
+    }
+}
+
+/// What is on disk is not always what is built, and the runtime has the bodies
+/// some standard packages leave out. Both are for `go list` to list.
+#[test]
+#[ignore = "requires go on PATH; run with cargo test -p guff-lint -- --ignored"]
+fn errors_no_build_would_have() {
+    let run = |dir: &std::path::Path, go_flags: &str, pattern: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_guff"))
+            .current_dir(dir)
+            .env("GUFF_NATIVE_LIST", "off")
+            .env("GOFLAGS", go_flags)
+            .args(["run", "--no-config", "--no-cache", "--default", "none", "-E", "errcheck"])
+            .args(["--issues-exit-code", "0", pattern])
+            .output()
+            .expect("run guff");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    let m = Module::new(&[("a/a.go", &format!("//go:debug nosuch=1\n{BODYLESS}")), ("good.txt", PLAIN)]);
+    let root = m.tmp.path().join("m");
+    assert!(run(&root, "", "./...").contains("nosuch"), "without the overlay it is an error");
+    let replace = std::collections::HashMap::from([(root.join("a/a.go"), root.join("good.txt"))]);
+    m.write("overlay.json", &serde_json::json!({ "Replace": replace }).to_string());
+    let out = run(&root, &format!("-overlay={}", root.join("overlay.json").display()), "./...");
+    assert!(out.contains(FINDING) && !out.contains("(typecheck)"), "{out}");
+
+    let goroot = Command::new("go").args(["env", "GOROOT"]).output().expect("go env");
+    let src = std::path::PathBuf::from(String::from_utf8_lossy(&goroot.stdout).trim()).join("src");
+    let out = run(&src, "", "./time");
+    assert!(out.contains(FINDING) && !out.contains("(typecheck)"), "{out}");
 }

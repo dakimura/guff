@@ -344,6 +344,8 @@ pub fn go_list_driver(cfg: &Config, patterns: &[String]) -> Result<DriverRespons
         }
     }
 
+    attach_build_errors(cfg, &seen, &mut response);
+
     let _ = mode; // mode informs golist_args; refine clears fields later.
     Ok(response)
 }
@@ -1133,6 +1135,99 @@ fn attach_compiled_errors(packages: &mut [Arc<Package>], answer: &CompiledAnswer
         let pkg = Arc::make_mut(pkg);
         pkg.errors.extend(err.cloned());
         pkg.cgo_failed = !pkg.cgo_files.is_empty();
+    }
+}
+
+/// Give the packages the error their build fails with, which golangci-lint's
+/// `go list` reports and the ones above do not, for they build nothing
+/// (`-export=false`, `-compiled` for cgo packages alone): an invalid
+/// `//go:debug`, and `missing function body`.
+///
+/// After the cgo errors: `go list` has one error for a package, and builds none
+/// that imports a failed one. Done on every run, the cached answer being the
+/// one `go list` gave.
+fn attach_build_errors(cfg: &Config, seen: &HashMap<String, JsonPackage>, response: &mut DriverResponse) {
+    if uses_export_data(cfg) {
+        return;
+    }
+    let base = if cfg.dir.as_os_str().is_empty() { guff_build::getwd() } else { guff_build::abs_path(&cfg.dir) };
+    let Ok(base) = base else {
+        return;
+    };
+    // What the files of an `-overlay` say is not what is built.
+    let go_flags = guff_golist::goenv::GoEnv::load(Path::new(&guff_build::DEFAULT.goroot)).get("GOFLAGS");
+    if go_flags.contains("-overlay") || cfg.build_flags.iter().any(|f| f.contains("-overlay")) {
+        return;
+    }
+    // `GOTOOLCHAIN` may have run another one than the one on PATH. The answer
+    // has its GOROOT if a standard package is in it.
+    let goroot = || {
+        seen.values()
+            .filter(|p| p.standard && !p.dir.is_empty() && !p.import_path.contains(' '))
+            .find_map(|p| Path::new(&p.dir).ancestors().nth(Path::new(&p.import_path).components().count() + 1))
+            .map(Path::to_path_buf)
+            .or_else(|| {
+                let out = invoke_go(cfg, &["env".to_string(), "GOROOT".to_string()]).ok()?;
+                Some(PathBuf::from(out.trim())).filter(|p| p.is_absolute())
+            })
+    };
+
+    let roots: HashSet<&str> = response.roots.iter().map(String::as_str).collect();
+    let failed_already = |p: &Package| p.errors.iter().any(|e| e.kind == ErrorKind::List);
+    // golangci-lint throws away what says `# command-line-arguments`, see
+    // `attach_compiled_errors`.
+    let candidates: Vec<(usize, &JsonPackage)> = response
+        .packages
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.go_files.is_empty() && !failed_already(p) && !p.id.contains(FILE_ARGS_PACKAGE))
+        .filter_map(|(i, p)| Some((i, seen.get(&p.id)?)))
+        // As the native lister has it (`GodebugCheck::checks`).
+        .filter(|(_, p)| roots.contains(p.import_path.as_str()) || is_local(p))
+        .collect();
+    let built: Vec<guff_golist::BuiltPackage> = candidates
+        .iter()
+        .map(|&(i, json)| {
+            let p = &response.packages[i];
+            guff_golist::BuiltPackage {
+                id: &p.id,
+                dir: &p.dir,
+                go_files: &p.go_files,
+                has_non_go: !json.cgo_files.is_empty() || other_files(json).len() != json.h_files.len(),
+                // Some standard packages leave it to the runtime to have the
+                // body, and are built without `-complete` (`work/gc.go`).
+                check_bodies: cfg.upstream_export_data
+                    && !json.standard
+                    && response.arch != "wasm"
+                    && roots.contains(p.id.as_str()),
+            }
+        })
+        .collect();
+    let errors: Vec<(usize, String)> = guff_golist::build_errors(&built, &base, &goroot)
+        .into_iter()
+        .zip(&candidates)
+        .filter_map(|(e, (i, _))| Some((*i, e?)))
+        .collect();
+    if errors.is_empty() {
+        return;
+    }
+
+    let mut failed: rustc_hash::FxHashSet<String> = response
+        .packages
+        .iter()
+        // Of tests alone: `no non-test Go files in p`, if it is built.
+        .filter(|p| {
+            failed_already(p)
+                || (cfg.upstream_export_data && p.go_files.is_empty() && !p.uses_swig && p.id != "unsafe")
+        })
+        .map(|p| p.id.clone())
+        .collect();
+    failed.extend(errors.iter().map(|(i, _)| response.packages[*i].id.clone()));
+    for (i, msg) in errors {
+        let pkg = &mut response.packages[i];
+        if !guff_golist::unreached(pkg.deps.iter().map(|d| &**d), &failed) {
+            Arc::make_mut(pkg).errors.push(Error { pos: String::new(), msg, kind: ErrorKind::List });
+        }
     }
 }
 

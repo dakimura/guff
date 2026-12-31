@@ -70,19 +70,9 @@ pub(crate) struct PackageScan {
     ext_files: bool,
 }
 
-/// Bytes of `path`, from the listing's stash when it read the whole file.
-fn read(path: &Path) -> Option<Vec<u8>> {
-    guff_build::source_stash::peek(path, <[u8]>::to_vec).or_else(|| std::fs::read(path).ok())
-}
-
-fn may_have_bodyless(path: &Path) -> bool {
-    guff_build::source_stash::peek(path, func_bodies::may_have_bodyless_func)
-        .or_else(|| {
-            std::fs::read(path)
-                .ok()
-                .map(|b| func_bodies::may_have_bodyless_func(&b))
-        })
-        .unwrap_or(false)
+/// `f` of the bytes of `path`, from the stash when the whole file is there.
+pub(crate) fn with_source<R>(path: &Path, f: impl Fn(&[u8]) -> R) -> Option<R> {
+    guff_build::source_stash::peek(path, &f).or_else(|| std::fs::read(path).ok().map(|b| f(&b)))
 }
 
 /// Scan `pkg`'s Go files, or `None` when none of them can hold a body-less
@@ -96,25 +86,27 @@ pub(crate) fn scan_package(
     if ctxt.goarch == "wasm" {
         return None;
     }
-    let names = || {
-        pkg.go_files
-            .iter()
-            .chain(&pkg.test_go_files)
-            .chain(&pkg.xtest_go_files)
-    };
-    if !names().any(|n| may_have_bodyless(&pkg.dir.join(n))) {
+    let names: Vec<String> =
+        [&pkg.go_files, &pkg.test_go_files, &pkg.xtest_go_files].into_iter().flatten().cloned().collect();
+    scan_files(&pkg.dir, &names, || !pkg.cgo_files.is_empty() || has_ext_files(ctxt, &pkg.dir))
+}
+
+/// [`scan_package`] for the files called `names` in `dir`; `ext_files` tells
+/// [`PackageScan::ext_files`], and is asked only when it matters.
+pub(crate) fn scan_files(
+    dir: &Path,
+    names: &[String],
+    ext_files: impl FnOnce() -> bool,
+) -> Option<PackageScan> {
+    let suspect = |n: &String| with_source(&dir.join(n), func_bodies::may_have_bodyless_func);
+    if !names.iter().any(|n| suspect(n).unwrap_or(false)) {
         return None;
     }
-    let files = names()
-        .map(|n| {
-            let scan = read(&pkg.dir.join(n)).and_then(|b| func_bodies::scan(&b));
-            (n.clone(), scan)
-        })
+    let files = names
+        .iter()
+        .map(|n| (n.clone(), with_source(&dir.join(n), func_bodies::scan).flatten()))
         .collect();
-    Some(PackageScan {
-        files,
-        ext_files: !pkg.cgo_files.is_empty() || has_ext_files(ctxt, &pkg.dir),
-    })
+    Some(PackageScan { files, ext_files: ext_files() })
 }
 
 /// Whether `dir` holds a non-Go source file for this GOOS/GOARCH. Build

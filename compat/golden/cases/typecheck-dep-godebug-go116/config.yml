@@ -1,0 +1,22 @@
+# Golden case: a dependency whose build fails, in a module before go 1.17.
+#
+# guff leaves the listing of such a module to `go list` (`GoVersionTooOld`), and
+# asks it for no build, so what only a build shows has to be added to the
+# answer. The same packages as `typecheck-dep-godebug`, which guff lists itself.
+#
+# Before: errorlint's finding in `other/`, and nothing about the import.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

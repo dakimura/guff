@@ -66,6 +66,8 @@ read_case_env() {
     [[ "$line" == GOOS=* ]] && case_goos="${line#GOOS=}"
     [[ "$line" == GOARCH=* ]] && case_goarch="${line#GOARCH=}"
   done <"$case_dir/env"
+  # The last test of the loop is false unless the file ends in GOARCH.
+  return 0
 }
 
 # case_config <name> <case_dir>

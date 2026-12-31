@@ -181,3 +181,20 @@ fn a_dependent_root_is_not_compiled() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].0, "example.com/m/a");
 }
+
+/// `go list -test` builds `b` twice here, and each build fails under its own
+/// name.
+#[test]
+fn a_package_recompiled_for_a_test_fails_under_its_own_name() {
+    let dir = module(&[
+        ("a/a.go", "package a\n"),
+        ("a/a_test.go", "package a\n"),
+        ("a/a_x_test.go", "package a_test\n\nimport _ \"example.com/m/b\"\n"),
+        ("b/b.go", "package b\n\nimport _ \"example.com/m/a\"\n\nfunc f()\n"),
+    ]);
+    let error = |id: &str| (id.to_string(), format!("# {id}\nb/b.go:5:6: missing function body"));
+    assert_eq!(
+        errors(&dir, true),
+        vec![error("example.com/m/b"), error("example.com/m/b [example.com/m/a.test]")]
+    );
+}

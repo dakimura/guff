@@ -42475,4 +42475,34 @@ golden と fix は `typecheck-redeclared-param`・`typecheck-duplicate-member`�
 - 循環の `X refers to Y` の行、`duplicate case` の `previous case` の行、`cannot infer T (declared at …)` の文言。
 - 重複のある generic な interface を実体化すると、上流は実体ごとに同じエラーを繰り返す（重複が 2 つ以上あると見える）。guff は 1 回だけ出す。cgo のファイルではエラーの並び順も違うことがある。
 - ラベルの重複。コンパイラは構文の段階で `label L already defined at …` と言う。
-- `go 1.16` 以前のモジュールで、`missing function body` だけの package を黙って通す（main から）。
+- `go 1.16` 以前のモジュールで、`missing function body` だけの package を黙って通す（main から）。→ 次の節で修正。
+
+### 2027-01-01（続き 2）— `go list` に任せた一覧で、ビルドのエラーが消えていた
+
+`missing function body` と不正な `//go:debug` は、package を**ビルドして**初めて出るエラーで、上流は `go list -export`／`-compiled` から受け取る。guff はビルドしないので、native の一覧が自分で作っている。ところが、native が扱えずに `go list` へ任せた一覧（`go 1.16` 以前や `go` 行の無い go.mod、`-mod=mod`、`.go` ファイルの引数、`GUFF_NATIVE_LIST=off` など）には、誰も足していなかった。コンパイルできない木に `0 issues.` と答えていた。
+
+`go list` の応答を読んだ後に足すようにした（`guff-golist/src/build_errors.rs`、`golist.rs` の `attach_build_errors`）。
+
+- package のファイルは応答に書いてあるものだけを読む。build 制約を 2 度評価しないので、`GOFLAGS=-tags=…` でもずれない。`-complete` が外れる条件（`.s`・`.syso`・cgo など）も応答から決まる。
+- 対象は native と同じ: `//go:debug` は root とローカルの依存、`missing function body` は root だけ。エラーのある package を（推移的に）import する package はビルドされないので出さない。
+- キャッシュした応答にも毎回足す。`go list` キャッシュの中身は `go list` の答えのまま。
+- GOROOT は応答の標準ライブラリの場所から取る（`GOTOOLCHAIN` が別の版を動かしていることがある）。応答に標準ライブラリが無く、`//go:debug` があるときだけ `go env GOROOT` に聞く。
+- 標準ライブラリの package には `missing function body` を言わない（`time` などの前方宣言は runtime が実体を持つ。`work/gc.go`）。`-overlay` があるときは、手元のファイルがビルドされるものと違うので何も足さない。
+
+もう 1 つ、2 経路を突き合わせて見つかった差を直した。テストのために作り直される依存 `Q [P.test]` のエラーは、native では見出しが `# Q` だった。上流は `# Q [P.test]`。
+
+測定（2.16.0、go1.27.5）:
+- 28 形 × 6 通り（`go` 行なし・1.16・1.22・`GUFF_NATIVE_LIST=off`・構文だけの linter・go.work）の 168 組で、差は 78 → 0（cold と warm とも）。`Q [P.test]` を含む 1 形は上流の答えが実行ごとに変わるので、出た答えのどれかとの一致。
+- 引数・環境・cgo を変えた別の 34 組で、残る差は下の「残り」の形だけ。
+- corpus 125 repo を `GUFF_NATIVE_LIST=off` で回して、この 2 つの文言が出たものは無い。
+- 壊れた package が 2 つ以上ある木では、上流は実行ごとに一部を落とす（12 回中 2〜3 回）。guff は全部出す。
+
+golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-dep-godebug-go116`。`cache_load_errors_test` は 2 経路で回す。`compat/golden/materialize.sh` は、`env` の最終行が `GOARCH=` でないと何も言わずに終わっていたので直した。
+
+残り（どれも native の一覧でも同じ、main から）:
+- 本体の無い関数がある**依存**だけが壊れているとき（`guff run ./b`）、上流は `could not import p (-: # p … missing function body)`。guff は 0 件。
+- `GOARCH=wasm` の `missing function body`。`//go:wasmimport` を見分けていないので、何も出さない。
+- テストに不正な `//go:debug` があり、本体の無い関数を持つ依存も import するとき、上流は依存の `could not import`、guff は `//go:debug` の方を出す。
+- `go.mod` の `toolchain` 行で PATH と違う版の Go が動くとき、native の一覧は PATH の版の `//go:debug` の表を引く（`go list` 経路では直した）。
+- `vendor/` の中の依存の不正な `//go:debug`。
+- `misplaced compiler directive`、依存や root の構文エラーに並ぶ cmd/compile の `syntax error: …`。
