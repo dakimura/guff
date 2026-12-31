@@ -42395,7 +42395,7 @@ package は存在していても、cmd/go が import を拒むことがある（
 
 測定（2.16.0、go1.27.5）:
 - 47 通りの木で、差は 32 → 1（残る 1 つはテストだけの package の import。V9-147 の「残り」）。構文だけの構成（misspell）では 29 → 0。2 回目の実行も同じ結果。
-- corpus 127 repo（errorlint、上限なし）で、指摘と `go list` に任せる理由が main と同じ（photoprism だけは、cgo のエラーの引用元が clang の出力順で実行ごとに変わる）。kubernetes と datadog-agent の一覧の instructions も main と同じ。
+- corpus 127 repo（errorlint、上限なし）で、指摘と `go list` に任せる理由が main と同じ（photoprism は、cgo のエラーの引用元が clang の出力順で実行ごとに変わる）。kubernetes と datadog-agent の一覧の instructions も main と同じ。
 
 golden と fix は `typecheck-internal-import{,-dep,-xtest}`・`typecheck-program-import`・`typecheck-vendor-path-import`・`typecheck-cancelled-importer`・`internal-import-allowed`（通る形）。
 
