@@ -9,33 +9,57 @@
 //! It takes a directory for a candidate only if the end of its import path
 //! suggests a missing name (`matchesPath`) and its package clause is that
 //! name. So where no directory that may have such an import path has that
-//! package clause, there is none. Neither distances nor exports matter, and
-//! import paths need only be known well enough to miss no candidate: where in
-//! doubt, a directory counts under each of the paths it might have.
+//! package clause, or those that do lack one of the symbols, there is none.
+//! Distances do not matter, and import paths need only be known well enough to
+//! miss no candidate: where in doubt, a directory counts under each of the
+//! paths it might have.
 //!
 //! The directories of the module cache are many (180,000 on a developer's
 //! machine), but those of a module never change. They are listed once and
 //! kept in the cache of guff ([`Index`]).
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::names::ModuleNames;
-use super::search::{matches_path, module_cache, package_dir_to_name, skipped};
+use super::search::{has_all, load_exports, matches_path, module_cache, package_dir_to_name, skipped};
 
-/// Whether no package that upstream's search reaches is called `name`.
+/// Whether no package that upstream's search reaches is called `name` and has
+/// all of `symbols`.
 ///
 /// `all` are all the names that are missing; a directory whose path suggests
 /// any of them is a candidate for each. `false` when that is not certain.
-pub(super) fn is_absent(names: &ModuleNames, all: &[&str], name: &str) -> bool {
-    has_package(names, module_cache().as_deref(), all, name) == Some(false)
+pub(super) fn is_absent(names: &ModuleNames, all: &[&str], name: &str, symbols: &BTreeSet<String>) -> bool {
+    has_package(names, module_cache().as_deref(), all, name, symbols) == Some(false)
 }
 
-fn has_package(names: &ModuleNames, cache: Option<&Path>, all: &[&str], name: &str) -> Option<bool> {
+/// A directory whose package has a name that is missing.
+struct Named {
+    dir: PathBuf,
+    /// The import paths it may have. None for one of GOROOT.
+    paths: Vec<String>,
+}
+
+fn has_package(
+    names: &ModuleNames,
+    cache: Option<&Path>,
+    all: &[&str],
+    name: &str,
+    symbols: &BTreeSet<String>,
+) -> Option<bool> {
+    let has_symbols = |dir: &Path| load_exports(names, dir, true).is_some_and(|e| has_all(&e, symbols));
+    // `canonicalize` puts the directory that the build list has for the import
+    // path in the place of one, whatever that package is called.
+    let gives_symbols = |named: &Named| {
+        has_symbols(&named.dir)
+            || named.paths.iter().any(|path| {
+                dirs_of(names, cache, path).is_none_or(|dirs| dirs.iter().any(|dir| has_symbols(dir)))
+            })
+    };
     let vendor = is_vendored(names)?;
     if modindex_has(cache?, name)? {
         return Some(true);
@@ -64,18 +88,21 @@ fn has_package(names: &ModuleNames, cache: Option<&Path>, all: &[&str], name: &s
         candidates.extend(
             below
                 .lines()
-                .filter(|below| {
+                .filter_map(|below| {
                     let of_vendor = if vendor { of_vendor(below) } else { None };
-                    all.iter().any(|r| {
+                    let suggested = all.iter().any(|r| {
                         suggests(r, path, below)
                             || suggests(r, &shown, below)
                             || of_vendor.as_deref().is_some_and(|path| matches_path(r, path))
-                    })
-                })
-                .map(|below| join(dir, below)),
+                    });
+                    // Its place alone, for a module nested in a replacement.
+                    let place = below.trim_matches('/').to_string();
+                    let paths = || [Some(import_path(path, below)), Some(place), of_vendor].into_iter().flatten().collect();
+                    suggested.then(|| Named { dir: join(dir, below), paths: paths() })
+                }),
         );
     }
-    if any_is_named(&candidates, name) {
+    if with_name(candidates, name).iter().any(gives_symbols) {
         return Some(true);
     }
 
@@ -87,7 +114,7 @@ fn has_package(names: &ModuleNames, cache: Option<&Path>, all: &[&str], name: &s
     // With a vendor directory, goimports does not walk the module cache.
     let cache = if vendor { None } else { Some(once(&INDEXES, cache?, Index::module_cache)?) };
     for index in std::iter::once(&std).chain(&cache) {
-        if all.iter().any(|r| index.has_package(r, name)) {
+        if all.iter().any(|r| index.named(r, name).iter().any(gives_symbols)) {
             return Some(true);
         }
     }
@@ -100,10 +127,13 @@ fn has_package(names: &ModuleNames, cache: Option<&Path>, all: &[&str], name: &s
             let rest = module.dir.get(dir.len() + 1..).unwrap_or_default();
             let path = if rest.is_empty() { path.clone() } else { format!("{path}/{rest}") };
             let below = cache.below(module).lines().filter(|b| all.iter().any(|r| suggests(r, &path, b)));
-            replacing.extend(below.map(|b| join(&cache.root.join(&module.dir), b)));
+            replacing.extend(below.map(|b| Named {
+                dir: join(&cache.root.join(&module.dir), b),
+                paths: vec![import_path(&path, b)],
+            }));
         }
     }
-    Some(any_is_named(&replacing, name))
+    Some(with_name(replacing, name).iter().any(gives_symbols))
 }
 
 /// Whether the module has a vendor directory in use. `None` where the
@@ -190,6 +220,8 @@ static INDEXES: Memo<Index> = OnceLock::new();
 pub(crate) fn forget() {
     clear(&LISTS);
     clear(&INDEXES);
+    super::names::forget();
+    super::search::forget();
     super::workspace::forget();
 }
 
@@ -244,7 +276,11 @@ fn suggests(ident: &str, path: &str, below: &str) -> bool {
     if is_deep(below) {
         return matches_path(ident, below);
     }
-    matches_path(ident, &format!("{path}{}", below.trim_end_matches('/')))
+    matches_path(ident, &import_path(path, below))
+}
+
+fn import_path(path: &str, below: &str) -> String {
+    format!("{path}{}", below.trim_end_matches('/'))
 }
 
 /// Whether `below` alone has the two elements.
@@ -259,14 +295,10 @@ fn join(dir: &Path, below: &str) -> PathBuf {
     }
 }
 
-fn any_is_named(dirs: &[PathBuf], name: &str) -> bool {
-    let found = AtomicBool::new(false);
-    on_threads(dirs, |dir| {
-        if !found.load(Ordering::Relaxed) && package_dir_to_name(dir).as_deref() == Some(name) {
-            found.store(true, Ordering::Relaxed);
-        }
-    });
-    found.into_inner()
+/// Those of `dirs` whose package is called `name`.
+fn with_name(dirs: Vec<Named>, name: &str) -> Vec<Named> {
+    let named = on_threads(&dirs, |d| package_dir_to_name(&d.dir).as_deref() == Some(name));
+    dirs.into_iter().zip(named).filter_map(|(dir, named)| named.then_some(dir)).collect()
 }
 
 /// `f` of each of `items`, in their order.
@@ -372,9 +404,9 @@ struct Index {
     text: String,
     /// Sorted.
     modules: Vec<Module>,
-    /// Whether there is a package of a name in a directory whose path suggests
-    /// a missing name, by the latter and the former.
-    known: Mutex<HashMap<(String, String), Arc<OnceLock<bool>>>>,
+    /// The packages of a name in directories whose path suggests a missing
+    /// name, by the latter and the former.
+    known: Mutex<HashMap<(String, String), Arc<OnceLock<Arc<Vec<Named>>>>>>,
 }
 
 struct Module {
@@ -480,14 +512,13 @@ impl Index {
         self.modules[first..].iter().take_while(move |m| m.dir.starts_with(dir))
     }
 
-    /// Whether a directory whose import path suggests `ident` holds a package
-    /// `name`.
-    fn has_package(&self, ident: &str, name: &str) -> bool {
+    /// The packages `name` in directories whose import path suggests `ident`.
+    fn named(&self, ident: &str, name: &str) -> Arc<Vec<Named>> {
         let known = {
             let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
             known.entry((ident.to_string(), name.to_string())).or_default().clone()
         };
-        *known.get_or_init(|| {
+        let find = || {
             let mut candidates = Vec::new();
             for module in &self.modules {
                 for below in self.below(module).lines() {
@@ -497,12 +528,16 @@ impl Index {
                         module.paths.iter().any(|path| suggests(ident, path, below))
                     };
                     if suggested {
-                        candidates.push(join(&self.root.join(&module.dir), below));
+                        let is_std = module.dir.is_empty();
+                        let paths = module.paths.iter().filter(|_| !is_std).map(|p| import_path(p, below));
+                        let dir = join(&self.root.join(&module.dir), below);
+                        candidates.push(Named { dir, paths: paths.collect() });
                     }
                 }
             }
-            any_is_named(&candidates, name)
-        })
+            Arc::new(with_name(candidates, name))
+        };
+        known.get_or_init(find).clone()
     }
 }
 
@@ -676,8 +711,13 @@ mod tests {
 
         fn has(&self, cache: &str, all: &[&str], name: &str) -> Option<bool> {
             forget();
-            has_package(&self.names(), Some(&self.0.join(cache)), all, name)
+            has_package(&self.names(), Some(&self.0.join(cache)), all, name, &new())
         }
+    }
+
+    /// What the packages have.
+    fn new() -> BTreeSet<String> {
+        BTreeSet::from(["New".to_string()])
     }
 
     const NOTHING: &[(&str, &str)] = &[];
@@ -720,7 +760,7 @@ mod tests {
                 world.write("m/vendor/modules.txt", modules);
             }
             forget();
-            has_package(&world.workspace_names(switches), Some(&world.0.join("cache")), &["K"], "K")
+            has_package(&world.workspace_names(switches), Some(&world.0.join("cache")), &["K"], "K", &new())
         };
         let has = |files: &[(&str, &str)], vendor: bool| has_with(files, vendor, false);
         assert_eq!(has(NOTHING, false), Some(false));
@@ -759,6 +799,41 @@ mod tests {
         assert_eq!(world.has("cache", &["K"], "K"), Some(false));
     }
 
+    /// Upstream goes on to the next package of the name, and adds none if no
+    /// other has the symbols.
+    #[test]
+    fn a_name_whose_packages_lack_the_symbols() {
+        let has = |requires: &str, files: &[(&str, &str)], symbol: &str| {
+            let world = World::new(requires, files);
+            let sums: String = files.iter().filter_map(|(f, _)| {
+                let (path, version) = f.strip_prefix("cache/")?.split_once('@')?;
+                Some(format!("{path} {} h1:x=\n", version.split('/').next()?))
+            }).collect();
+            world.write("m/go.sum", &sums);
+            forget();
+            let symbols = BTreeSet::from([symbol.to_string()]);
+            has_package(&world.names(), Some(&world.0.join("cache")), &["K"], "K", &symbols)
+        };
+        for file in ["m/k/z.go", "cache/e.com/d@v1.0.0/k/z.go"] {
+            assert_eq!(has("", &[(file, "K")], "Zip"), Some(false), "{file}");
+            assert_eq!(has("", &[(file, "K")], "New"), Some(true), "{file}");
+        }
+        // The version in the build list takes the place of the one that has the
+        // name, whatever it is called itself: `import "e.com/d/k"`.
+        let old = "package K\n";
+        for (new, requires) in [
+            ("cache/e.com/d@v1.1.0/k/z.go", "require e.com/d v1.1.0\n"),
+            // `k` of `e.com/dx`, and `x/k` of `e.com/d`: `import "e.com/dx/k"`.
+            ("cache/e.com/d@v1.1.0/x/k/z.go", "require e.com/d v1.1.0\n"),
+        ] {
+            let world = World::new(requires, &[(new, "other")]);
+            let dir = if new.contains("/x/") { "dx" } else { "d" };
+            world.write(&format!("cache/e.com/{dir}@v1.0.0/k/z.go"), old);
+            world.write("m/go.sum", "e.com/d v1.1.0 h1:x=\n");
+            assert_eq!(world.has("cache", &["K"], "K"), Some(true), "{new}");
+        }
+    }
+
     #[test]
     fn import_paths_other_than_those_the_directories_suggest() {
         // `import "e.com/K"`.
@@ -790,7 +865,7 @@ mod tests {
         let world = World::new("require e.com/a v1.0.0\n", &files);
         world.write("m/vendor/modules.txt", "# e.com/a v1.0.0\n## explicit\ne.com/a\n");
         assert_eq!(world.has("cache", &["K"], "K"), Some(false));
-        world.write("m/vendor/e.com/a/k/z.go", "package K\n");
+        world.write("m/vendor/e.com/a/k/z.go", "package K\n\nfunc New() {}\n");
         assert_eq!(world.has("cache", &["K"], "K"), Some(true));
         // `import "k"`.
         let odd = World::new("require e.com/a v1.0.0\n", &[("m/vendor/e.com/a/a.go", "a"), ("m/vendor_k/z.go", "K")]);
@@ -803,7 +878,7 @@ mod tests {
     #[test]
     fn uncertain_where_the_directories_are_not_known() {
         let world = World::new("", NOTHING);
-        assert_eq!(has_package(&world.names(), None, &["K"], "K"), None);
+        assert_eq!(has_package(&world.names(), None, &["K"], "K", &new()), None);
         // `go list -m` tells what a workspace is made of.
         world.write("go.work", "go 1.22\n\nuse ./m\n");
         assert_eq!(world.has("cache", &["K"], "K"), None);

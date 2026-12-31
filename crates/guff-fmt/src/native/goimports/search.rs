@@ -12,13 +12,14 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use guff::ast::{ast_is_exported, Decl, Spec};
 use guff::parser::{Mode as ParserMode, PACKAGE_CLAUSE_ONLY, SKIP_OBJECT_RESOLUTION};
 use guff::parser_interface;
 use guff::FileSet;
 
+use super::absent::{once, Memo};
 use super::names::ModuleNames;
 
 /// The import that upstream adds for a missing name.
@@ -64,10 +65,9 @@ pub(super) fn find_in_tree(
         beyond = beyond.min(distance(&src_dir, root) + 1);
     }
 
-    let tree = Tree::walk(names)?;
-    if tree.locals.iter().any(|path| cache_extends(&cache, path)) {
-        return None;
-    }
+    let tree = once(&TREES, &names.root, |_| {
+        Tree::walk(names).filter(|tree| !tree.locals.iter().any(|path| cache_extends(&cache, path)))
+    })?;
     let xtest = file_pkg.ends_with("_test");
     let mut found = Vec::new();
     let candidates: Vec<&TreeDir> = tree
@@ -170,7 +170,7 @@ fn taken_by_prefix(import_path: &str, locals: &[Local<'_>]) -> bool {
     })
 }
 
-fn has_all(exports: &HashSet<String>, symbols: &BTreeSet<String>) -> bool {
+pub(super) fn has_all(exports: &HashSet<String>, symbols: &BTreeSet<String>) -> bool {
     symbols.iter().all(|s| exports.contains(s))
 }
 
@@ -205,6 +205,13 @@ struct TreeDir {
     /// In a module that the build list certainly has and whose path no other
     /// module of it could take over.
     certain: bool,
+}
+
+static TREES: Memo<Tree> = OnceLock::new();
+
+/// To be called with [`super::forget`].
+pub(super) fn forget() {
+    super::absent::clear(&TREES);
 }
 
 struct Tree {
@@ -252,7 +259,7 @@ impl Tree {
         for root in &locals {
             walk_dir(root.dir, &mut |dir| {
                 if seen.insert(dir.to_path_buf()) {
-                    dirs.push(classify(dir, root.dir, &locals, modules, &names.path));
+                    dirs.extend(classify(dir, root.dir, &locals, modules, names));
                 }
             })?;
         }
@@ -263,20 +270,19 @@ impl Tree {
     }
 }
 
-/// `canonicalize` of upstream's scan for `dir`, found below `root`.
-fn classify(dir: &Path, root: &Path, locals: &[Local<'_>], modules: &[String], main: &str) -> TreeDir {
+/// `canonicalize` of upstream's scan for `dir`, found below `root`. `None` where
+/// that is an error, and the directory no candidate.
+fn classify(dir: &Path, root: &Path, locals: &[Local<'_>], modules: &[String], names: &ModuleNames) -> Option<TreeDir> {
     let below_root = dir.strip_prefix(root).unwrap_or(Path::new(""));
     let unsure = |import_path: String| TreeDir { dir: dir.to_path_buf(), import_path, certain: false };
     // `scanDirForPackage` drops a directory below `vendor` of the root.
     if below_root.components().next().is_some_and(|c| c.as_os_str() == "vendor") {
-        return unsure(slash_join(main, below_root));
+        return Some(unsure(slash_join(&names.path, below_root)));
     }
     let nearest = guff_build::find_module_root(dir);
     let module = locals.iter().find(|l| dir.starts_with(l.dir) && nearest.as_deref() == Some(l.dir));
     let Some(module) = module else {
-        // A module nested in one of them, not in the build list: upstream may
-        // still take it, under the main module's path.
-        return unsure(slash_join(main, below_root));
+        return nested(dir, nearest.as_deref(), locals, modules, names);
     };
     let import_path = slash_join(module.path, dir.strip_prefix(module.dir).unwrap_or(Path::new("")));
     // `findPackage` tries the modules with more path elements first, by
@@ -285,7 +291,46 @@ fn classify(dir: &Path, root: &Path, locals: &[Local<'_>], modules: &[String], m
     let other = modules
         .iter()
         .any(|m| m != module.path && import_path.starts_with(m.as_str()) && m.matches('/').count() >= depth);
-    TreeDir { dir: dir.to_path_buf(), import_path, certain: !other }
+    Some(TreeDir { dir: dir.to_path_buf(), import_path, certain: !other })
+}
+
+/// [`classify`] for a directory of the module at `nearest`, which is nested in
+/// one of those walked and not in the build list. Upstream takes it under the
+/// path that its place in the main module suggests, if that starts with the
+/// path of its own module.
+fn nested(
+    dir: &Path,
+    nearest: Option<&Path>,
+    locals: &[Local<'_>],
+    modules: &[String],
+    names: &ModuleNames,
+) -> Option<TreeDir> {
+    // The main module is walked first, but for what `gopathwalk` leaves out.
+    let below = dir.strip_prefix(&names.root).ok();
+    let below = below.filter(|b| !b.components().any(|c| skipped(&c.as_os_str().to_string_lossy())));
+    // From elsewhere it is the place alone.
+    let places = || locals.iter().filter_map(|l| dir.strip_prefix(l.dir).ok());
+    let paths: Vec<String> = match below {
+        Some(below) => vec![slash_join(&names.path, below)],
+        None => places().map(|below| slash_join("", below).trim_start_matches('/').to_string()).collect(),
+    };
+    let first = paths.first()?.clone();
+    let of = |import_path: &str, certain| {
+        Some(TreeDir { dir: dir.to_path_buf(), import_path: import_path.to_string(), certain })
+    };
+    if below.is_some_and(|b| b.starts_with("vendor")) {
+        return of(&first, false);
+    }
+    let Some(own) = nearest.and_then(|n| guff_build::parse_mod_file(&n.join("go.mod")).ok()) else {
+        return of(&first, false);
+    };
+    if own.module_path.is_empty() || own.module_path.contains(['"', '`']) {
+        return of(&first, false);
+    }
+    let import_path = paths.iter().find(|p| p.starts_with(&own.module_path))?;
+    // `findPackage` passes over the main module, which does not have it.
+    let other = modules.iter().any(|m| *m != names.path && import_path.starts_with(m.as_str()));
+    of(import_path, below.is_some() && !other)
 }
 
 fn slash_join(base: &str, rel: &Path) -> String {
@@ -366,7 +411,7 @@ pub(super) fn package_dir_to_name(dir: &Path) -> Option<String> {
 
 /// `loadExportsFromFiles`: the exported names of the file scopes of the
 /// buildable files. `None` when there are none.
-fn load_exports(names: &ModuleNames, dir: &Path, include_test: bool) -> Option<HashSet<String>> {
+pub(super) fn load_exports(names: &ModuleNames, dir: &Path, include_test: bool) -> Option<HashSet<String>> {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -530,6 +575,7 @@ mod tests {
                 ("p2/a.go", "package p2\n\nfunc f() { util.Two() }\n"),
                 ("p3/a.go", "package p3\n\nfunc f() { ext.New() }\n"),
                 ("p4/a.go", "package p4\n\nfunc f() { inner.F() }\n"),
+                ("nested/x/a.go", "package x\n\nfunc f() { inner.F() }\n"),
                 ("p5/a.go", "package p5\n\nimport \"tool/gen\"\n\nvar _ = gen.X\nvar _ = dag.New()\n"),
                 ("p6/a.go", "package p6\n\nfunc f() { secret.F() }\n"),
                 ("p7/a_test.go", "package p7_test\n\nvar _ = p7.F\n"),
@@ -551,7 +597,9 @@ mod tests {
         /// What is added for `name.symbol` in `file` (of package `pkg`).
         fn find(&self, file: &str, pkg: &str, name: &str, symbol: &str) -> Option<String> {
             let path = self.0.join(file);
-            let names = ModuleNames::of(path.parent().unwrap(), true).unwrap();
+            // The tests write to a tree they have searched.
+            forget();
+            let names = ModuleNames::of(&self.0, true).unwrap();
             let wanted = vec![(name.to_string(), BTreeSet::from([symbol.to_string()]))];
             let found = find_in_tree(&names, path.to_str().unwrap(), pkg, &[name], &wanted)?;
             assert_eq!(found.len(), 1);
@@ -574,6 +622,10 @@ mod tests {
             ("p6/a.go", "secret", "F", "example.com/m/zz/deep/secret"),
             // As far either way: the shorter path.
             ("p9/a.go", "k", "F", "example.com/m/aa/k"),
+            // A module nested in the tree that the build list does not have,
+            // under the path that its place suggests.
+            ("p4/a.go", "inner", "F", "example.com/m/nested/inner"),
+            ("nested/x/a.go", "inner", "F", "example.com/m/nested/inner"),
         ] {
             assert_eq!(tree.find(file, file.split('/').next().unwrap(), name, symbol).as_deref(), Some(want), "{file} {name}.{symbol}");
         }
@@ -587,9 +639,6 @@ mod tests {
     fn what_the_module_cache_may_decide_is_left_alone() {
         let tree = Tree::new();
         for (file, name, symbol) in [
-            // Upstream adds example.com/m/nested/inner: a module nested in the
-            // tree that the build list does not have.
-            ("p4/a.go", "inner", "F"),
             // Nothing in the tree: the module cache may have it.
             ("p8/a.go", "nowhere", "F"),
             ("p8/a.go", "util", "Three"),
@@ -669,24 +718,69 @@ mod tests {
         assert!(names.no_module_provides("dagger/my-module/internal/dagger"));
         // No module path is a prefix of it, as a string.
         assert!(names.no_module_provides("example/x"));
-        // With a dot, it may be any module that the go command downloads.
-        for held in ["example.com/lib/dag", "example.com/elsewhere"] {
-            assert!(!names.no_module_provides(held), "{held}");
-        }
+        assert!(names.no_module_provides("example.com/elsewhere"));
+        // A module nested in the main one that the build list does not have.
+        assert!(names.no_module_provides("example.com/m/nested/inner"));
+        assert!(names.no_module_provides("example.com/m/none"));
+        assert!(!names.no_module_provides("example.com/m/util"));
+        assert!(!names.no_module_provides("example.com/lib/dag"));
+        // One in the module cache: go.mod does not tell what is in it.
+        tree.write("go.sum", "example.org/dep v1.0.0 h1:x=\n");
+        let names = ModuleNames::of(&tree.0.join("p5"), true).unwrap();
+        assert!(!names.no_module_provides("example.org/dep/k"));
         // A module without a dot that go.mod brings in by `replace`.
         tree.write("go.mod", "module example.com/m\n\ngo 1.22\n\nrequire tool v0.0.0\n\nreplace tool => ./lib\n");
         let names = ModuleNames::of(&tree.0.join("p5"), true).unwrap();
-        assert!(!names.no_module_provides("tool/gen"));
-        assert!(!names.no_module_provides("toolbox/gen"), "a string prefix, as findPackage has it");
+        assert!(!names.no_module_provides("tool/dag"));
+        assert!(!names.no_module_provides("tooldag"), "a string prefix, as findPackage has it");
+        assert!(names.no_module_provides("tool/gen"));
         // A main module without a dot.
         tree.write("go.mod", "module tool\n\ngo 1.22\n");
         let names = ModuleNames::of(&tree.0.join("p5"), true).unwrap();
-        assert!(!names.no_module_provides("tool/gen"));
+        assert!(!names.no_module_provides("tool/util"));
+        assert!(names.no_module_provides("tool/gen"));
         // The vendor directory: its packages are found by any path.
         tree.write("go.mod", "module example.com/m\n\ngo 1.22\n");
         tree.write("vendor/modules.txt", "");
+        tree.write("vendor/tool/gen/g.go", "package gen\n");
         let names = ModuleNames::of(&tree.0.join("p5"), true).unwrap();
         assert!(!names.no_module_provides("tool/gen"));
+        assert!(names.no_module_provides("tool/other"));
+        assert!(names.no_module_provides("example.com/m/nested/inner"));
+        assert!(!names.no_module_provides("example.com/m/util"));
+    }
+
+    /// The file is in a module nested in the main one, which has no say.
+    #[test]
+    fn packages_of_nested_modules() {
+        let sum = std::cell::Cell::new("example.com/m/nest v1.0.0 h1:x=\n");
+        let find = |own: &str, extra: &str, symbol: &str| {
+            let tree = Tree::new();
+            tree.write("go.mod", &format!("module example.com/m\n\ngo 1.22\n{extra}"));
+            tree.write("nest/go.mod", own);
+            if !extra.is_empty() {
+                tree.write("go.sum", sum.get());
+            }
+            tree.write("nest/dag/a.go", "package dag\n\nfunc New() int { return 0 }\n");
+            tree.write("nest/file/p.go", "package file\n");
+            tree.find("nest/file/p.go", "file", "dag", symbol)
+        };
+        let added = Some("example.com/m/nest/dag");
+        assert_eq!(find("module example.com/m/nest\n", "", "New").as_deref(), added);
+        assert_eq!(find("module example.com/m/ne\n", "", "New").as_deref(), added);
+        // "is not valid without a replace statement"
+        assert_eq!(find("module example.com/z\n", "", "New"), None);
+        // Upstream has the package of the module cache in its place, with what
+        // that one exports.
+        let required = "\nrequire example.com/m/nest v1.0.0\n";
+        assert_eq!(find("module example.com/m/nest\n", required, "New"), None);
+        // But not without a sum of its contents.
+        sum.set("");
+        assert_eq!(find("module example.com/m/nest\n", required, "New").as_deref(), added);
+        // Upstream reads these otherwise than guff does.
+        for own in ["", "frob\n", "module \"example.com/m/nest\"\n"] {
+            assert_eq!(find(own, "", "New"), None, "{own}");
+        }
     }
 
     #[test]

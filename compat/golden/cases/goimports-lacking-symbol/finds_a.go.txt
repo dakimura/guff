@@ -1,0 +1,5 @@
+package finds
+
+import . "example.com/lacking/dot"
+
+var _ = Taken.X()

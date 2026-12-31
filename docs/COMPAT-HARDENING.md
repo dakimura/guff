@@ -42400,3 +42400,13 @@ package は存在していても、cmd/go が import を拒むことがある（
 golden と fix は `typecheck-internal-import{,-dep,-xtest}`・`typecheck-program-import`・`typecheck-vendor-path-import`・`typecheck-cancelled-importer`・`internal-import-allowed`（通る形）。
 
 残り: 失敗する root どうしが import でつながっていないとき、上流は実行ごとに出す組が変わる。guff は全部出す。
+
+### 2026-12-31（続き 10）— goimports: 作業ディレクトリと別のモジュールのファイル、記号の無い同名の package
+
+速度の作業（PERF_TASKS_V9 の V9-149）だが、`goimports` が PATH に無い環境と、次の形では結果も変わる。
+
+- 入れ子のモジュールのファイルを `fmt` するとき、上流は作業ディレクトリの go.mod で名前を解決する。guff はファイル側の go.mod を見ていて、cosmos-sdk の 7 本で上流と違う出力だった。
+- 足りない名前と同じ名前の package があっても、要る記号を export していなければ、上流は何も足さない。これを自前で証明し、外部に任せなくなった。golden と fix は `goimports-lacking-symbol`。
+- go.sum に zip の行が無いモジュールを、上流（`go list -m` の `Dir` が空）と同じく無いものとして扱う。
+
+`run` は作業ディレクトリのモジュールの package しか見ないので、別モジュールの形は golden では書けない。`crates/guff-fmt/tests/goimports_other_module.rs` が見る。残りは V9-149。

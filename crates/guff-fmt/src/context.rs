@@ -179,7 +179,14 @@ impl<'a> Contexts<'a> {
     fn module(&self, dir: &Path, tests: bool) -> String {
         let start = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
         let start = std::fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
-        let Some(root) = guff_build::find_module_root(&start) else {
+        // For a file outside the module of the working directory, goimports
+        // goes by that one all the same.
+        let elsewhere = names::other_working_module(&start);
+        let root = match &elsewhere {
+            Some(root) if names::of_other_module(root).is_some() => Some(root.clone()),
+            _ => guff_build::find_module_root(&start),
+        };
+        let Some(root) = root else {
             return "none".into();
         };
         // One may be below the root of the module.
@@ -194,6 +201,15 @@ impl<'a> Contexts<'a> {
             file_hash(&root.join("go.sum")),
             file_hash(&root.join("vendor/modules.txt")),
         ];
+        // Where a file is decides which package is the nearest, and whose
+        // `internal` ones it may import.
+        if let Some(working) = &elsewhere {
+            let place = start.strip_prefix(working).unwrap_or(&start);
+            parts.push(format!("elsewhere {}", place.display()));
+            parts.extend(["go.mod", "go.sum", "vendor/modules.txt"].map(|f| file_hash(&working.join(f))));
+            let work = guff_build::getwd().ok().and_then(|cwd| go_work(&cwd));
+            parts.push(work.as_deref().map_or_else(String::new, file_hash));
+        }
         let dependencies = self.dependencies.get(root.clone(), || names::dependencies(&root));
         // Of the workspace of the working directory, or of go.mod alone.
         parts.push(workspace.is_some().to_string());

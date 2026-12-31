@@ -1,0 +1,12 @@
+package edited
+
+import (
+	"strings"
+	"os"
+
+	. "example.com/lacking/dot"
+)
+
+var _ = Absent.X()
+
+var _ = strings.ToUpper(os.Args[0])

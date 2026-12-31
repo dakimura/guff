@@ -1,0 +1,5 @@
+package lacks
+
+import . "example.com/lacking/dot"
+
+var _ = Absent.X()
