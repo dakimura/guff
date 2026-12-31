@@ -1,0 +1,17 @@
+# Golden case: the tree of typecheck-import-test-only with a linter that loads syntax only.
+# Nothing is built then, so nothing is said of the imports.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - misspell
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

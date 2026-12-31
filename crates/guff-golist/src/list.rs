@@ -462,7 +462,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         }
     }
     let deps_nanos = deps_start.map(|s| s.elapsed().as_nanos()).unwrap_or(0);
-    withdraw_build_errors(&mut packages);
+    withdraw_build_errors(&mut packages, cfg.upstream_export_data);
 
     let finish_start = bfs_debug.then(std::time::Instant::now);
     let mut pkgs: Vec<ListPackage> = packages.into_values().collect();
@@ -1990,7 +1990,7 @@ impl GodebugCheck<'_> {
 /// `checkDirectives`: its own invalid `//go:debug` goes unreported. `deps`
 /// includes the test variants an xtest imports, so a failing `P` or
 /// `P [P.test]` also silences `P_test [P.test]`.
-fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
+fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>, export: bool) {
     if !packages
         .values()
         .any(|p| p.errors.iter().any(|e| e.from_build))
@@ -2000,8 +2000,8 @@ fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
     let failed: FxHashSet<String> = packages
         .values()
         // What is imported and has only test files fails to build: `no non-test
-        // Go files in p`.
-        .filter(|p| !p.errors.is_empty() || (p.go_files.is_empty() && p.id != "unsafe"))
+        // Go files in p`. Only `-export` builds it.
+        .filter(|p| !p.errors.is_empty() || (export && p.go_files.is_empty() && p.id != "unsafe"))
         .map(|p| p.id.clone())
         .collect();
     for pkg in packages.values_mut() {

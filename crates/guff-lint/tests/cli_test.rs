@@ -2158,6 +2158,96 @@ declaration) (typecheck)\nimport \"example.com/m/b\"\n       ^\n".to_string()),
     assert!(stdout.contains("(revive)"), "{stdout}");
 }
 
+/// What imports a package made of test files only does not build, and says so
+/// where golangci-lint 2.16.0 does. The `./...` shapes are golden cases
+/// (`typecheck-import-test-only*`); these depend on which packages are named.
+/// Each answer is the same five times out of five upstream, but for `ring`,
+/// where it leaves out one of the two lines at times.
+#[cfg(unix)]
+#[test]
+fn cli_run_reports_an_import_of_a_package_with_tests_only() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let write = |name: &str, files: &[(&str, &str)]| {
+        let module = root.join(name);
+        for (path, src) in files {
+            let path = module.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, src).unwrap();
+        }
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.22\n").unwrap();
+        module
+    };
+    let main = write("main", &[
+        ("u/u_test.go", "package u\n"),
+        ("t/t_test.go", "package t\n\nimport _ \"example.com/m/u\"\n"),
+        ("r/r.go", "package r\n\nimport _ \"example.com/m/t\"\n"),
+        // No variant of `x` is built, so the package itself is the root.
+        ("x/x_test.go", "package x_test\n"),
+        ("v/v.go", "package v\n\nimport _ \"example.com/m/x\"\n"),
+        ("syn/s.go", "package syn\n\nimport _ \"example.com/m/u\"\n\nfunc F( {\n"),
+        ("onsyn/o.go", "package onsyn\n\nimport _ \"example.com/m/syn\"\n"),
+        ("synx/s.go", "package synx\n\nimport _ \"example.com/m/x\"\n\nfunc F( {\n"),
+    ]);
+    let ring = write("ring", &[
+        ("t/t_test.go", "package t\n\nimport _ \"example.com/m/a\"\n"),
+        ("a/a.go", "package a\n\nimport _ \"example.com/m/b\"\n"),
+        ("b/b.go", "package b\n\nimport _ \"example.com/m/t\"\n"),
+    ]);
+    let t = "could not import example.com/m/t (-: no non-test Go files in t) (typecheck)";
+    let r_on_t = format!("r/r.go:3:10: {t}");
+    let t_on_u = "t/t_test.go:3:10: could not import example.com/m/u (-: no non-test Go files in u) (typecheck)";
+    let v_on_x = "v/v.go:3:10: could not import example.com/m/x (-: no non-test Go files in x) (typecheck)";
+    let x_log = format!(
+        "level=error msg=\"[linters_context] typechecking error: no non-test Go files in {}/x\"\n",
+        main.display()
+    );
+    let b_on_t = format!("b/b.go:3:10: {t}");
+    let t_cycle = "t/t_test.go:1: : import cycle not allowed in test: import stack: [example.com/m/t \
+example.com/m/a example.com/m/b example.com/m/t] (typecheck)";
+    // (module, args, exit code, issue lines, stderr)
+    type Case<'a> = (&'a std::path::Path, &'a [&'a str], i32, Vec<&'a str>, &'a str);
+    let cases: Vec<Case> = vec![
+        (&main, &["./r"], 1, vec![&r_on_t], ""),
+        // `t [t.test]` fails too, and is not what `r` imports.
+        (&main, &["./r", "./t"], 1, vec![&r_on_t, t_on_u], ""),
+        (&main, &["./v"], 1, vec![v_on_x], ""),
+        (&main, &["--tests=false", "./v"], 1, vec![v_on_x], ""),
+        // As a root it has the error itself, and cancels what imports it.
+        (&main, &["./v", "./x"], 7, vec![], &x_log),
+        // Imported by nothing, it is not built.
+        (&main, &["./x"], 0, vec![], ""),
+        // Not type-checked: it does not parse.
+        (&main, &["./syn"], 1, vec!["syn/s.go:5:9: expected ')', found '{' (typecheck)"], ""),
+        (&main, &["./onsyn"], 1, vec!["onsyn/o.go:3:10: could not import example.com/m/syn (syn/s.go:5:9: \
+expected ')', found '{') (typecheck)"], ""),
+        // `x` cancels a root with an error of its own too.
+        (&main, &["./synx", "./x"], 7, vec![], &x_log),
+        (&ring, &["./..."], 1, vec![&b_on_t, t_cycle], ""),
+    ];
+    for (module, args, code, want, stderr_want) in &cases {
+        // The second run is answered from the cache.
+        for run in ["cold", "warm"] {
+            let out = Command::new(bin())
+                .args(["run", "--no-config", "--default=none", "-E", "govet"])
+                .args(*args)
+                .current_dir(module)
+                .env("PWD", module)
+                .env("GUFF_CACHE", root.join("guff-cache"))
+                .env_remove("GOWORK")
+                .env_remove("GOFLAGS")
+                .output()
+                .expect("spawn guff run");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let got: Vec<&str> = stdout.lines().filter(|l| l.ends_with("(typecheck)")).collect();
+            assert_eq!(&got, want, "{run} {args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+            assert_eq!(out.status.code(), Some(*code), "{run} {args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+            assert_eq!(&stderr, stderr_want, "{run} {args:?}");
+        }
+    }
+}
+
 /// A checkout reached through a symlink prints the paths golangci-lint does.
 ///
 /// `go list` reports directories under `$PWD` (the logical path), and the
