@@ -329,12 +329,10 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     // A dependency's test files were passed over. With one
                     // that is not excluded it is a package without an error,
                     // which only fails to build. (Unless it is a command:
-                    // `is a program, not an importable package`. Or `internal`:
-                    // whether it may be imported is not looked at here.)
+                    // `is a program, not an importable package`.)
                     match ctxt.scan_dir(&dir, true) {
                         Ok(p)
                             if p.name != "main"
-                                && !pkg_path.split('/').any(|elem| elem == "internal")
                                 && headers_are_plain(&p.dir, &p.ignored_go_files) =>
                         {
                             without_tests(p)
@@ -417,6 +415,13 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
             direct_imports.insert(id.clone(), Vec::new());
             packages.insert(id, pkg);
         }
+    }
+
+    if let Some((importer, path)) = refused_import(&packages) {
+        return Err(Bail::new(
+            BailReason::PackageError,
+            format!("{importer} may not import {path}"),
+        ));
     }
 
     // Packages that import the package-under-test (or another for-test variant)
@@ -527,6 +532,72 @@ fn excluded_package(pkg_path: String, module: &ResolvedModule, e: guff_build::No
         }],
         dir: e.dir,
     }
+}
+
+/// An import `cmd/go` refuses although the package is there, and who has it:
+/// what `loadImport` (load/pkg.go) checks after loading a package
+/// (`disallowInternal`, `disallowVendor`, `is a program, not an importable
+/// package`). Which error a package ends up with depends on the order of its
+/// imports and on the other errors in it, so it is left to `go list` to word.
+///
+/// To be called before [`emit_fortest_dep_variants`]: up to there `for_test` is
+/// the directory's own package, which is what imports for the external test.
+fn refused_import(packages: &FxHashMap<String, ListPackage>) -> Option<(String, String)> {
+    packages
+        .par_iter()
+        // GOROOT's own imports are in order. Without a file, but with imports:
+        // the testmain, which may import `testing/internal/testdeps`.
+        .filter(|(_, pkg)| !pkg.standard && !pkg.go_files.is_empty())
+        .find_map_any(|(id, pkg)| {
+            let importer = if pkg.for_test.is_empty() { &pkg.pkg_path } else { &pkg.for_test };
+            let (path, _) = pkg.imports.iter().find(|(path, dep)| {
+                // Only GOROOT writes such an import another way.
+                path.starts_with("vendor/")
+                    || path.contains("/vendor/")
+                    || packages.get(dep).is_some_and(|dep| {
+                        (dep.name == "main" && dep.dir != pkg.dir)
+                            || !may_import_internal(importer, &pkg.dir, dep)
+                    })
+            })?;
+            Some((id.clone(), path.clone()))
+        })
+}
+
+/// `disallowInternal`, for an importer outside the standard library.
+fn may_import_internal(importer: &str, importer_dir: &Path, dep: &ListPackage) -> bool {
+    let Some(at) = find_internal(&dep.pkg_path) else {
+        return true;
+    };
+    // A package that did not load has its own error, and that one counts.
+    if dep.errors.iter().any(|e| !e.from_build) {
+        return true;
+    }
+    if !dep.standard {
+        let parent = dep.pkg_path[..at].trim_end_matches('/');
+        return parent.is_empty() || path_prefix_match(importer, parent);
+    }
+    // The standard library has no module: the directories decide. The rules for
+    // `crypto/internal/fips140` are about importers in GOROOT.
+    let depth = dep.pkg_path[at..].split('/').count();
+    let Some(parent) = dep.dir.ancestors().nth(depth) else {
+        return true;
+    };
+    importer_dir.starts_with(parent)
+        || match (importer_dir.canonicalize(), parent.canonicalize()) {
+            (Ok(dir), Ok(parent)) => dir.starts_with(parent),
+            _ => false,
+        }
+}
+
+/// Where the last `internal` element of an import path starts (`findInternal`).
+fn find_internal(path: &str) -> Option<usize> {
+    if path.ends_with("/internal") {
+        return Some(path.len() - "internal".len());
+    }
+    if let Some(i) = path.rfind("/internal/") {
+        return Some(i + 1);
+    }
+    (path == "internal" || path.starts_with("internal/")).then_some(0)
 }
 
 /// For `go list` to word: `no required module provides package p`, `no Go

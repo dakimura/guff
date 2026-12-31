@@ -1,0 +1,9 @@
+package a_test
+
+import (
+	"io"
+
+	_ "example.com/m/a/internal/x"
+)
+
+func F(err error) bool { return err == io.EOF }

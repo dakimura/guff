@@ -69,7 +69,7 @@ fn exclude_rules_drop_errcheck_on_bad_go() {
         filter,
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
-        withdrawn_build_errors: Default::default(),
+        withdrawn_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };
@@ -159,7 +159,7 @@ fn default_filter_is_noop_for_library_use() {
         filter,
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
-        withdrawn_build_errors: Default::default(),
+        withdrawn_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     };

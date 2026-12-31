@@ -1,0 +1,12 @@
+package names
+
+import (
+	"io"
+
+	_ "example.com/m/internalx"
+	_ "example.com/m/xinternal/y"
+	_ "example.com/m/vendored"
+	_ "example.com/dep/p"
+)
+
+func F(err error) bool { return err == io.EOF }

@@ -1,0 +1,18 @@
+# Golden case: an `internal` package imported from outside its parent, which cmd/go
+# refuses though the package is there. The first such import of the first file is
+# reported, and nothing else in the run. `c` imports the refused package's importer.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

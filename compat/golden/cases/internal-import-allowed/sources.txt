@@ -1,0 +1,16 @@
+# <dest>  <repo-relative source>
+a/a.go  compat/golden/cases/internal-import-allowed/a_a.go.txt
+a/b/b.go  compat/golden/cases/internal-import-allowed/a_b_b.go.txt
+a/internal/x/x.go  compat/golden/cases/internal-import-allowed/a_internal_x_x.go.txt
+a/internal/x/internal/i.go  compat/golden/cases/internal-import-allowed/a_internal_x_internal_i.go.txt
+a/a_test.go  compat/golden/cases/internal-import-allowed/a_a_test.go.txt
+internalx/x.go  compat/golden/cases/internal-import-allowed/internalx_x.go.txt
+xinternal/y/y.go  compat/golden/cases/internal-import-allowed/xinternal_y_y.go.txt
+vendored/v.go  compat/golden/cases/internal-import-allowed/vendored_v.go.txt
+names/n.go  compat/golden/cases/internal-import-allowed/names_n.go.txt
+dep/go.mod  compat/golden/cases/internal-import-allowed/dep_go.mod.txt
+dep/p/p.go  compat/golden/cases/internal-import-allowed/dep_p_p.go.txt
+dep/internal/x/x.go  compat/golden/cases/internal-import-allowed/dep_internal_x_x.go.txt
+up/go.mod  compat/golden/cases/internal-import-allowed/up_go.mod.txt
+up/internal/x/x.go  compat/golden/cases/internal-import-allowed/up_internal_x_x.go.txt
+up2/u.go  compat/golden/cases/internal-import-allowed/up2_u.go.txt

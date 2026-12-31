@@ -1,0 +1,4 @@
+package r
+
+import _ "example.com/m/a/internal/x"
+import _ "example.com/m/mid"

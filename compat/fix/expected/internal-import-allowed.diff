@@ -1,0 +1,66 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh internal-import-allowed
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/internal-import-allowed/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a/a.go
++++ b/a/a.go
+@@ -6,4 +6,4 @@
+ 	_ "example.com/m/a/internal/x"
+ )
+ 
+-func F(err error) bool { return err == io.EOF }
++func F(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/a_test.go
++++ b/a/a_test.go
+@@ -6,4 +6,4 @@
+ 	_ "example.com/m/a/internal/x"
+ )
+ 
+-func F(err error) bool { return err == io.EOF }
++func F(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/b/b.go
++++ b/a/b/b.go
+@@ -6,4 +6,4 @@
+ 	_ "example.com/m/a/internal/x"
+ )
+ 
+-func F(err error) bool { return err == io.EOF }
++func F(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/internal/x/x.go
++++ b/a/internal/x/x.go
+@@ -6,4 +6,4 @@
+ 	_ "example.com/m/a/internal/x/internal"
+ )
+ 
+-func F(err error) bool { return err == io.EOF }
++func F(err error) bool { return errors.Is(err, io.EOF) }
+--- a/names/n.go
++++ b/names/n.go
+@@ -3,10 +3,10 @@
+ import (
+ 	"io"
+ 
++	_ "example.com/dep/p"
+ 	_ "example.com/m/internalx"
++	_ "example.com/m/vendored"
+ 	_ "example.com/m/xinternal/y"
+-	_ "example.com/m/vendored"
+-	_ "example.com/dep/p"
+ )
+ 
+-func F(err error) bool { return err == io.EOF }
++func F(err error) bool { return errors.Is(err, io.EOF) }
+--- a/up2/u.go
++++ b/up2/u.go
+@@ -6,4 +6,4 @@
+ 	_ "example.com/internal/x"
+ )
+ 
+-func F(err error) bool { return err == io.EOF }
++func F(err error) bool { return errors.Is(err, io.EOF) }

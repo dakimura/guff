@@ -42378,3 +42378,23 @@ native lister と goimports が使う `match_file`（`go/build` の `shouldBuild
 golden と fix は `build-constraint-header`。一覧・module・整形のキャッシュの版を上げた（`native-list-v26`・`modmeta-v9`・fmt `v14`）。
 
 残り: ファイル名（`x_linux.go`）だけで外れるファイルは開かないので、そのヘッダの誤りは今も報告しない。
+
+### 2026-12-31（続き 9）— cmd/go が拒む import を黙って通していた（`internal`・`package main`・`vendor`）
+
+package は存在していても、cmd/go が import を拒むことがある（`load/pkg.go` の `loadImport`）。native lister はこの検査をしていなかったので、上流なら `typecheck` で落ちる木で、guff は何も言わずにほかの指摘だけを出していた。
+
+- `use of internal package p not allowed`（`disallowInternal`）。別モジュール・標準ライブラリ・同じモジュールの別の枝、テストからの import、依存の中の違反（`could not import` になる）。
+- `import "p" is a program, not an importable package`。
+- `use of vendored package not allowed` と `x/vendor/y must be imported as y`（`disallowVendor`）。
+
+直し方: `list.rs` の `refused_import` が一覧の import を全部見て、拒まれる辺が 1 つでもあれば `go list` に任せる。どのエラーがどの package に付くかは import の順番とほかのエラーで決まるので、文言は組み立てない。テストファイルだけの `internal` の package は、許される場所からの import なら native のまま一覧するようになった。一覧のキャッシュの版は `native-list-v27`。
+
+一緒に直した差: root 自身に `go list` のエラーがあり、import している別の root も失敗しているとき、上流は import される側だけを出す（先に解析されて run 全体を cancel する）。guff は両方出していた。自分のエラー 3 種 × 依存の失敗 5 種 × 直接／間接の 30 通りで、上流は全部この形だった。構文だけの構成では順番が決まらず、どちらも出うるので、今までどおり両方出す。
+
+測定（2.16.0、go1.27.5）:
+- 47 通りの木で、差は 32 → 1（残る 1 つはテストだけの package の import。V9-147 の「残り」）。構文だけの構成（misspell）では 29 → 0。2 回目の実行も同じ結果。
+- corpus 127 repo（errorlint、上限なし）で、指摘と `go list` に任せる理由が main と同じ（photoprism だけは、cgo のエラーの引用元が clang の出力順で実行ごとに変わる）。kubernetes と datadog-agent の一覧の instructions も main と同じ。
+
+golden と fix は `typecheck-internal-import{,-dep,-xtest}`・`typecheck-program-import`・`typecheck-vendor-path-import`・`typecheck-cancelled-importer`・`internal-import-allowed`（通る形）。
+
+残り: 失敗する root どうしが import でつながっていないとき、上流は実行ごとに出す組が変わる。guff は全部出す。

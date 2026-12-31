@@ -1,0 +1,4 @@
+package b
+
+import _ "example.com/m/a/internal/x"
+import _ "example.com/m/a/internal/y"

@@ -5176,7 +5176,7 @@ milvus の wall は揺れが大きく、4 回ずつの撮り直しでは中央�
 **直し方**
 - `crates/guff-golist/src/list.rs`: その package を、`go list -e` と同じく `build constraints exclude all Go files in <dir>` のエラー付きの依存として一覧に入れます。cmd/go はこのエラーに位置を付けない（`setLoadPackageDataError`）ので、読み込みの順番に依りません。テストファイルだけの package を import する形は、エラー無し・ファイル無しで入れます。
 - `crates/guff-packages/src/native_cache.rs`: このエラーと `… source files not allowed when not using cgo or SWIG` は、照合に入っているファイル（名前・ヘッダ・C などのソース）だけで決まるので、エラーごと保存します。`go list` の答えのキャッシュも同じ条件にしました。ほかのエラーのある一覧は、今までどおり保存しません。
-- `go list` に任せたままの形: `no Go files in`（`_x.go` しか無い）、`package main` の import、cgo が無効なために外れるファイルがある package（`#cgo` の行の誤りが先に出るため）、除外されたファイルの package 句や import に誤りがある package（cmd/go の索引は制約より先にそこを読み、`expected 'package', found 'EOF'` などを package のエラーにする）、パスに `internal` を含むテストファイルだけの package（`use of internal package p not allowed` になりうる）。
+- `go list` に任せたままの形: `no Go files in`（`_x.go` しか無い）、`package main` の import、cgo が無効なために外れるファイルがある package（`#cgo` の行の誤りが先に出るため）、除外されたファイルの package 句や import に誤りがある package（cmd/go の索引は制約より先にそこを読み、`expected 'package', found 'EOF'` などを package のエラーにする）、cmd/go が拒む import（`use of internal package p not allowed` など。COMPAT-HARDENING の「続き 9」）。
 
 **実測**（開発機、`--no-config -E govet ./...`、main と交互に 3 回ずつの中央値。cold は毎回空の `GUFF_CACHE`）:
 
@@ -5200,7 +5200,6 @@ import される側の壊れ方 26 種 × 置き場所 5 の 130 通りを、1 p
 **一緒に直した誤り**: `/* … */` のコメントの下にある `//go:build` を読んでいませんでした（main から）。COMPAT-HARDENING の同日の項。
 
 **残り**:
-- 別モジュールなどの、ビルドできる `internal` の package を import しても、native は `use of internal package p not allowed` を出しません（`disallowInternal` が無い。main から）。
 - 上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。
 - cgo が失敗する package が 1 つでもあると、`go list -compiled` の答えは丸ごと保存されません（datadog-agent・kubevirt・milvus・photoprism）。エラーを持つ根本の package だけを聞き直す案を測りましたが、縮むのは milvus の約 0.2s だけでした（ほかの 3 つは 0.06s 以下）。文言も clang の出力順で実行ごとに変わるので、見送りました。
 

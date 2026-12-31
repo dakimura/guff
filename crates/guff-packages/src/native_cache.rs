@@ -170,7 +170,10 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 //
 // v26: a v25 graph has the files whose constraint comes after a byte order
 // mark, or is an indented `+build` line.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v26";
+//
+// v27: a v26 graph can have an import `cmd/go` refuses (`use of internal
+// package p not allowed`, a `package main`, a path with `vendor` in it).
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v27";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {

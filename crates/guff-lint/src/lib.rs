@@ -1090,7 +1090,12 @@ pub(crate) fn run_linters_on_graph(
     } else {
         all_packages
     };
+    let mut withdrawn_errors = crate::typecheck::WithdrawnErrors {
+        builds: crate::typecheck::withdrawn_build_errors(&packages, all_packages),
+        ..Default::default()
+    };
     let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
+        withdrawn_errors.cancelled = crate::typecheck::cancelled_roots(&packages, all_packages);
         crate::typecheck::issues_from_import_failures(roots, all_packages)
     } else {
         Vec::new()
@@ -1100,14 +1105,13 @@ pub(crate) fn run_linters_on_graph(
     filter.set_packages_not_known_to_parse(hits_not_known_to_parse);
     filter.set_packages_cached_ill_typed(hits_ill_typed);
     filter.set_files_without_nolint(files_without_nolint);
-    let withdrawn_build_errors = crate::typecheck::withdrawn_build_errors(&packages, all_packages);
     Ok(LintResult {
         packages,
         run: result,
         filter,
         cached_issues,
         import_failures,
-        withdrawn_build_errors,
+        withdrawn_errors,
         path_mode: opts.path_mode,
         path_prefix: opts.path_prefix.clone(),
     })
@@ -1343,9 +1347,8 @@ pub struct LintResult {
     /// `typecheck` issues for roots whose dependencies failed to list
     /// (`could not import P (…)`); positions resolved, paths absolute.
     pub import_failures: Vec<Issue>,
-    /// Roots whose build-action errors upstream never sees, because a
-    /// dependency failed (`typecheck::withdrawn_build_errors`).
-    pub withdrawn_build_errors: HashSet<String>,
+    /// Errors of roots that upstream never sees, because a dependency failed.
+    pub withdrawn_errors: crate::typecheck::WithdrawnErrors,
     pub path_mode: PathMode,
     pub path_prefix: Option<String>,
 }
@@ -1383,7 +1386,7 @@ impl LintResult {
         issues.extend(crate::typecheck::issues_from_package_errors(
             &self.packages,
             &base,
-            &self.withdrawn_build_errors,
+            &self.withdrawn_errors,
         ));
         issues
     }

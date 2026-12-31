@@ -1290,3 +1290,98 @@ fn imported_packages_the_build_excludes() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+/// Imports `cmd/go` refuses although the package is there are left to it, and
+/// those that only look like one are not. Each was checked with golangci-lint
+/// 2.16.0 (go1.27.5).
+#[test]
+fn imports_cmd_go_refuses() {
+    let tmp = std::env::temp_dir().join(format!("guff-golist-refused-{}-{}", std::process::id(), unique_suffix()));
+    write(
+        &tmp.join("go.mod"),
+        "module example.com/m\n\ngo 1.22\n\nrequire (\n\texample.com v0.0.0\n\texample.com/dep v0.0.0\n)\n\n\
+         replace (\n\texample.com => ./up\n\texample.com/dep => ./dep\n)\n",
+    );
+    write(&tmp.join("up/go.mod"), "module example.com\n\ngo 1.22\n");
+    write(&tmp.join("dep/go.mod"), "module example.com/dep\n\ngo 1.22\n");
+    for (dir, name) in [
+        ("up/internal/x", "x"),
+        ("dep/internal", "internal"),
+        ("dep/internal/x", "x"),
+        ("a/internal/x", "x"),
+        ("a/internal/x/internal", "internal"),
+        ("internal/k/internal/y", "y"),
+        ("a/internalx", "internalx"),
+        ("a/xinternal/y", "y"),
+        ("a/vendor", "vendor"),
+        ("a/vendor/x", "x"),
+        ("cmd", "main"),
+        ("dep/cmd", "main"),
+    ] {
+        write(&tmp.join(dir).join("x.go"), &format!("package {name}\n"));
+    }
+    write(&tmp.join("a/internal/t/t_test.go"), "package t\n");
+    write(&tmp.join("a/internal/ex/x.go"), "//go:build never\n\npackage ex\n");
+    write(&tmp.join("dep/ok/p.go"), "package ok\n\nimport _ \"example.com/dep/internal/x\"\n");
+    write(&tmp.join("dep/bad/p.go"), "package bad\n\nimport _ \"internal/abi\"\n");
+
+    // (importing file, its package, import path, refused)
+    let cases = [
+        ("p1/p.go", "p", "example.com/dep/internal/x", true),
+        ("p2/p.go", "p", "example.com/dep/internal", true),
+        ("p3/p.go", "p", "internal/abi", true),
+        ("p4/p.go", "p", "net/http/internal", true),
+        ("p5/p.go", "p", "crypto/internal/fips140/sha256", true),
+        ("p6/p.go", "p", "example.com/m/a/internal/x", true),
+        // `a` is not a parent of `ab`.
+        ("ab/p.go", "p", "example.com/m/a/internal/x", true),
+        // The last `internal` counts.
+        ("a/p1/p.go", "p", "example.com/m/internal/k/internal/y", true),
+        ("p7/p_test.go", "p", "example.com/m/a/internal/x", true),
+        ("p8/p_test.go", "p_test", "example.com/m/a/internal/x", true),
+        ("p9/p_test.go", "p", "testing/internal/testdeps", true),
+        ("p10/p.go", "p", "example.com/m/a/internal/t", true),
+        ("p11/p.go", "p", "example.com/dep/bad", true),
+        ("p12/p.go", "p", "example.com/m/cmd", true),
+        ("p13/p_test.go", "p_test", "example.com/m/cmd", true),
+        ("p14/p.go", "p", "example.com/dep/cmd", true),
+        ("p15/p.go", "p", "example.com/m/a/vendor/x", true),
+        ("a/p2/p.go", "p", "example.com/m/a/vendor/x", true),
+        ("p16/p.go", "p", "vendor/golang.org/x/net/idna", true),
+        ("a/ok1/p.go", "p", "example.com/m/a/internal/x", false),
+        ("a/p.go", "a", "example.com/m/a/internal/x", false),
+        ("a/ok2/p_test.go", "p_test", "example.com/m/a/internal/x", false),
+        ("a/internal/x/ok/p.go", "p", "example.com/m/a/internal/x/internal", false),
+        ("a/ok3/p.go", "p", "example.com/m/a/internal/t", false),
+        // The import path decides, not the directory or the module.
+        ("ok1/p.go", "p", "example.com/internal/x", false),
+        ("ok2/p.go", "p", "example.com/m/a/internalx", false),
+        ("ok3/p.go", "p", "example.com/m/a/xinternal/y", false),
+        ("ok4/p.go", "p", "example.com/dep/ok", false),
+        // It does not load, and that error is the one reported.
+        ("ok5/p.go", "p", "example.com/m/a/internal/ex", false),
+        ("ok6/p.go", "p", "example.com/m/a/vendor", false),
+        ("cmd/x_test.go", "main_test", "example.com/m/cmd", false),
+    ];
+    for (file, name, path, refused) in cases {
+        write(&tmp.join(file), &format!("package {name}\n\nimport _ \"{path}\"\n"));
+        let cfg = ListConfig {
+            dir: tmp.clone(),
+            tests: true,
+            need_deps: true,
+            gomodcache: Some(tmp.join("empty-cache")),
+            ..ListConfig::default()
+        };
+        let dir = file.rsplit_once('/').unwrap().0;
+        match list_packages(&cfg, &[format!("./{dir}")]) {
+            Err(bail) => {
+                assert!(refused, "{file}: {bail}");
+                assert_eq!(bail.reason, BailReason::PackageError, "{file}: {bail}");
+                assert!(bail.detail.contains("may not import"), "{file}: {bail}");
+            }
+            Ok(_) => assert!(!refused, "{file} imports {path}"),
+        }
+    }
+
+    let _ = fs::remove_dir_all(&tmp);
+}
