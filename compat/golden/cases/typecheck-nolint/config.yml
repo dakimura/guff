@@ -1,0 +1,22 @@
+# Golden case: `//nolint` does not silence a typecheck issue. Every filter
+# golangci runs before `Diff` keeps those (`filterIssues`), so the package that
+# does not compile is reported, exit code 1, whatever its directives say.
+# `good/` has an errcheck finding and an unused directive: neither is reported.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - nolintlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

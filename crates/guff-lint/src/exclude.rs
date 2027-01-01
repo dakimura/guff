@@ -5,6 +5,9 @@
 //! exclude-rules (+ default excludes) →
 //! nolint → generated → diff (new-from-*) → uniq-by-line → max-per-linter → max-same →
 //! severity (+ unused nolintlint).
+//!
+//! A run with a typecheck issue skips everything from there up to `diff`: those
+//! filters never drop one.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -550,167 +553,21 @@ impl IssueFilter {
             (group(&a.from_linter), &a.from_linter).cmp(&(group(&b.from_linter), &b.from_linter))
         });
 
-        // golangci Cgo processor: drop issues under GOCACHE / _cgo_gotypes.go.
-        let go_cache = self.go_cache_dir.as_deref();
-        issues.retain(|issue| {
-            !is_under_go_cache(Path::new(&issue.filename), go_cache)
-        });
-
         // golangci `InvalidIssue`, fourth in its processor list: a run with any
-        // typecheck issue reports *only* those. It is here, ahead of every
-        // exclusion, because that is where upstream puts it — an exclude rule
-        // cannot bring the silenced findings back.
+        // typecheck issue reports *only* those, nolintlint's own findings
+        // included (they are born in `filter_issues`, so that is not reached).
         //
-        // Remember that it fired: nolintlint's own findings are not born until
-        // `filter_issues` below, long after this point, so they have to be
-        // silenced there by hand — see the `had_typecheck` guard.
-        let had_typecheck = issues.iter().any(|i| i.from_linter == "typecheck");
-        crate::typecheck::keep_only_typecheck(&mut issues);
-
-        issues.retain(|issue| !self.is_excluded_by_path(issue));
-        issues.retain(|issue| {
-            !self
-                .exclude_text_res
-                .iter()
-                .any(|re| re.is_match(&issue.text))
-        });
-
-        // Every exclusion runs *before* the nolint processor upstream —
-        // `exclude` (the presets and `exclude` patterns) and `exclude_rules`
-        // both sit ahead of it in `Runner.Run`'s processor list — so a finding
-        // an exclusion removes never reaches a `//nolint` directive, and the
-        // directive is left unused.
-        //
-        // This used to mark matches *first*, with a comment claiming that a
-        // directive covering a preset-excluded finding still counts as used.
-        // It does not, measured both ways: with `exclusions.rules` matching
-        // `source: Rollback` (syncthing, five directives) and with the
-        // `std-error-handling` preset's EXC0001 covering `defer f.Close()`,
-        // upstream reports `directive … is unused` and guff said nothing.
-        if self.nolintlint.is_some() && !packages.is_empty() {
-            self.drop_excluded_by_rules(&mut issues);
-            let mut idx =
-                NolintIndex::from_packages_for_issues(
-                packages,
-                &self.packages_not_known_to_parse,
-                &self.packages_cached_ill_typed,
-                &self.files_without_nolint,
-                &issues,
-                self.nolintlint.as_ref(),
-            );
-            idx.set_enabled_linters(self.enabled_linters.iter().cloned());
-            idx.mark_matches(&issues);
-            let report_unused = self
-                .nolintlint
-                .as_ref()
-                .is_some_and(|s| s.report_unused);
-            issues = idx.filter_issues(issues, report_unused);
-
-            // Upstream's `InvalidIssue` returns *only* the typecheck issues
-            // when the run has one, and it runs before `NolintFilter` — so a
-            // run with a typecheck error reports no nolintlint finding at all.
-            // guff's `keep_only_typecheck` above sits in the same place, but
-            // nolintlint's findings did not exist yet when it ran: they are
-            // born one line up, so they walked straight past it.
-            //
-            // Measured on woodpecker v3.18.0, whose `web` package fails to
-            // build from a clean checkout (`//go:embed all:dist/*` wants a
-            // frontend bundle that is not checked in). Upstream reported one
-            // issue for the whole repo — that typecheck error. guff reported
-            // 61: the same typecheck error plus 60 `directive is unused`,
-            // naming 13 different linters, because every finding those linters
-            // produced had already been deleted here.
-            if had_typecheck {
-                issues.retain(|issue| issue.from_linter == "typecheck");
-            }
-
-            // `filter_issues` is where nolintlint's own findings are born, and
-            // that is *after* the three exclusion filters above already ran —
-            // so until now nothing could exclude them. Upstream has no such
-            // hole: nolintlint is an ordinary linter there, its issues exist
-            // before any processor runs, and `ExclusionPaths` / exclude-text /
-            // `ExclusionRules` all see them. Re-run the three; they are
-            // idempotent for the issues that already passed.
-            //
-            // Measured on k9s, whose config excludes the path `internal/x`
-            // (an unanchored regex, so it covers `internal/xray/`): upstream
-            // drops the nolintlint finding on `internal/xray/section.go:64`
-            // along with every other finding in that tree, and guff kept it.
-            issues.retain(|issue| !self.is_excluded_by_path(issue));
-            issues.retain(|issue| {
-                !self
-                    .exclude_text_res
-                    .iter()
-                    .any(|re| re.is_match(&issue.text))
-            });
-            self.drop_excluded_by_rules(&mut issues);
+        // And no filter up to `Diff` drops a typecheck issue: `filterIssues` and
+        // `filterIssuesErr`, which `Cgo`, `ExclusionPaths`, the generated-file
+        // filter, `ExclusionRules` and `NolintFilter` all go through, keep it
+        // without asking ("users expect to see why the project isn't
+        // compiling"). `Diff` has the same exemption of its own. So once there
+        // is one, there is nothing left for those filters to do; the caps,
+        // `uniq-by-line` and severity below do apply.
+        if issues.iter().any(|i| i.from_linter == "typecheck") {
+            crate::typecheck::keep_only_typecheck(&mut issues);
         } else {
-            self.drop_excluded_by_rules(&mut issues);
-            if !packages.is_empty() {
-                let mut idx = NolintIndex::from_packages_for_issues(
-                    packages,
-                    &self.packages_not_known_to_parse,
-                    &self.packages_cached_ill_typed,
-                    &self.files_without_nolint,
-                    &issues,
-                    None,
-                );
-                idx.set_enabled_linters(self.enabled_linters.iter().cloned());
-                issues = idx.filter_issues(issues, false);
-            }
-        }
-
-        // Drop issues in generated files (linters.exclusions.generated).
-        //
-        // Upstream's `GeneratedFileFilter` fails on the first issue whose file
-        // it cannot read — a `//line` name that is not a file — and the runner
-        // then keeps that processor's *input*: no issue is filtered as
-        // generated at all.
-        if let Some(mode) = self.generated {
-            if mode != guff_fmt::GeneratedMode::Disable {
-                let checked = |issue: &&Issue| {
-                    !(issue.filename.is_empty()
-                        || Path::new(&issue.filename).file_name().is_some_and(|n| n == "go.mod"))
-                };
-                // Read the leading bytes of every file in parallel; they were
-                // read one by one (cluster-api: 1.2ms serial, PERF V9-81).
-                // Which file is reported unreadable is still decided in issue
-                // order. This does not go through `source_cache`: `--fix`
-                // rewrites files below, and the source lines printed after it
-                // must be read from what the fixer left.
-                let cache: HashMap<&str, Option<bool>> = {
-                    use rayon::prelude::*;
-                    let mut seen = HashSet::new();
-                    let files: Vec<&str> = issues
-                        .iter()
-                        .filter(checked)
-                        .map(|i| i.filename.as_str())
-                        .filter(|f| seen.insert(*f))
-                        .collect();
-                    files
-                        .into_par_iter()
-                        .map(|f| (f, file_is_generated(f, mode)))
-                        .collect()
-                };
-                let unreadable: Option<String> = issues
-                    .iter()
-                    .filter(checked)
-                    .find(|i| cache.get(i.filename.as_str()).copied().flatten().is_none())
-                    .map(|i| i.filename.clone());
-                match unreadable {
-                    Some(file) => eprintln!(
-                        "level=warning msg=\"[runner] Can't process results by generated_file_filter processor: failed to get doc of file {file}\""
-                    ),
-                    None => {
-                        let generated: HashSet<String> = cache
-                            .into_iter()
-                            .filter(|&(_, g)| g == Some(true))
-                            .map(|(f, _)| f.to_string())
-                            .collect();
-                        issues.retain(|issue| !generated.contains(&issue.filename))
-                    }
-                }
-            }
+            self.apply_exclusions(&mut issues, packages);
         }
 
         // Diff processor: keep only issues in the new/changed region.
@@ -838,6 +695,145 @@ impl IssueFilter {
         }
 
         (issues, fixes_applied)
+    }
+
+    /// The processors that drop findings before `Diff`: cgo, exclusions,
+    /// `//nolint` and generated files. Not for a run with a typecheck issue
+    /// (see [`Self::apply_with_fixer`]).
+    fn apply_exclusions(&self, issues: &mut Vec<Issue>, packages: &[Arc<Package>]) {
+        // golangci Cgo processor: drop issues under GOCACHE / _cgo_gotypes.go.
+        let go_cache = self.go_cache_dir.as_deref();
+        issues.retain(|issue| {
+            !is_under_go_cache(Path::new(&issue.filename), go_cache)
+        });
+
+        issues.retain(|issue| !self.is_excluded_by_path(issue));
+        issues.retain(|issue| {
+            !self
+                .exclude_text_res
+                .iter()
+                .any(|re| re.is_match(&issue.text))
+        });
+
+        // Every exclusion runs *before* the nolint processor upstream —
+        // `exclude` (the presets and `exclude` patterns) and `exclude_rules`
+        // both sit ahead of it in `Runner.Run`'s processor list — so a finding
+        // an exclusion removes never reaches a `//nolint` directive, and the
+        // directive is left unused.
+        //
+        // This used to mark matches *first*, with a comment claiming that a
+        // directive covering a preset-excluded finding still counts as used.
+        // It does not, measured both ways: with `exclusions.rules` matching
+        // `source: Rollback` (syncthing, five directives) and with the
+        // `std-error-handling` preset's EXC0001 covering `defer f.Close()`,
+        // upstream reports `directive … is unused` and guff said nothing.
+        if self.nolintlint.is_some() && !packages.is_empty() {
+            self.drop_excluded_by_rules(issues);
+            let mut idx =
+                NolintIndex::from_packages_for_issues(
+                packages,
+                &self.packages_not_known_to_parse,
+                &self.packages_cached_ill_typed,
+                &self.files_without_nolint,
+                issues,
+                self.nolintlint.as_ref(),
+            );
+            idx.set_enabled_linters(self.enabled_linters.iter().cloned());
+            idx.mark_matches(issues);
+            let report_unused = self
+                .nolintlint
+                .as_ref()
+                .is_some_and(|s| s.report_unused);
+            *issues = idx.filter_issues(std::mem::take(issues), report_unused);
+
+            // `filter_issues` is where nolintlint's own findings are born, and
+            // that is *after* the three exclusion filters above already ran —
+            // so until now nothing could exclude them. Upstream has no such
+            // hole: nolintlint is an ordinary linter there, its issues exist
+            // before any processor runs, and `ExclusionPaths` / exclude-text /
+            // `ExclusionRules` all see them. Re-run the three; they are
+            // idempotent for the issues that already passed.
+            //
+            // Measured on k9s, whose config excludes the path `internal/x`
+            // (an unanchored regex, so it covers `internal/xray/`): upstream
+            // drops the nolintlint finding on `internal/xray/section.go:64`
+            // along with every other finding in that tree, and guff kept it.
+            issues.retain(|issue| !self.is_excluded_by_path(issue));
+            issues.retain(|issue| {
+                !self
+                    .exclude_text_res
+                    .iter()
+                    .any(|re| re.is_match(&issue.text))
+            });
+            self.drop_excluded_by_rules(issues);
+        } else {
+            self.drop_excluded_by_rules(issues);
+            if !packages.is_empty() {
+                let mut idx = NolintIndex::from_packages_for_issues(
+                    packages,
+                    &self.packages_not_known_to_parse,
+                    &self.packages_cached_ill_typed,
+                    &self.files_without_nolint,
+                    issues,
+                    None,
+                );
+                idx.set_enabled_linters(self.enabled_linters.iter().cloned());
+                *issues = idx.filter_issues(std::mem::take(issues), false);
+            }
+        }
+
+        // Drop issues in generated files (linters.exclusions.generated).
+        //
+        // Upstream's `GeneratedFileFilter` fails on the first issue whose file
+        // it cannot read — a `//line` name that is not a file — and the runner
+        // then keeps that processor's *input*: no issue is filtered as
+        // generated at all.
+        if let Some(mode) = self.generated {
+            if mode != guff_fmt::GeneratedMode::Disable {
+                let checked = |issue: &&Issue| {
+                    !(issue.filename.is_empty()
+                        || Path::new(&issue.filename).file_name().is_some_and(|n| n == "go.mod"))
+                };
+                // Read the leading bytes of every file in parallel; they were
+                // read one by one (cluster-api: 1.2ms serial, PERF V9-81).
+                // Which file is reported unreadable is still decided in issue
+                // order. This does not go through `source_cache`: `--fix`
+                // rewrites files below, and the source lines printed after it
+                // must be read from what the fixer left.
+                let cache: HashMap<&str, Option<bool>> = {
+                    use rayon::prelude::*;
+                    let mut seen = HashSet::new();
+                    let files: Vec<&str> = issues
+                        .iter()
+                        .filter(checked)
+                        .map(|i| i.filename.as_str())
+                        .filter(|f| seen.insert(*f))
+                        .collect();
+                    files
+                        .into_par_iter()
+                        .map(|f| (f, file_is_generated(f, mode)))
+                        .collect()
+                };
+                let unreadable: Option<String> = issues
+                    .iter()
+                    .filter(checked)
+                    .find(|i| cache.get(i.filename.as_str()).copied().flatten().is_none())
+                    .map(|i| i.filename.clone());
+                match unreadable {
+                    Some(file) => eprintln!(
+                        "level=warning msg=\"[runner] Can't process results by generated_file_filter processor: failed to get doc of file {file}\""
+                    ),
+                    None => {
+                        let generated: HashSet<String> = cache
+                            .into_iter()
+                            .filter(|&(_, g)| g == Some(true))
+                            .map(|(f, _)| f.to_string())
+                            .collect();
+                        issues.retain(|issue| !generated.contains(&issue.filename))
+                    }
+                }
+            }
+        }
     }
 
     /// `ExclusionRules`: drop every issue some `exclusions.rules` entry
@@ -2293,6 +2289,72 @@ linters:
             &[],
         );
         assert_eq!(kept.len(), 1, "the pattern is used verbatim");
+    }
+
+    /// `filterIssues` keeps a typecheck issue without asking the filter, so
+    /// neither `//nolint`, an excluded path, an excluded text nor a generated
+    /// file hides one. The limits are not written with it and do apply. The
+    /// whole table was measured on golangci-lint 2.16.0; the golden cases are
+    /// `typecheck-{nolint,nolint-import,generated,exclusions}`.
+    #[test]
+    fn no_exclusion_drops_a_typecheck_issue_but_the_limits_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.go");
+        std::fs::write(
+            &bad,
+            "package p //nolint:all\n\n// Code generated by x. DO NOT EDIT.\n",
+        )
+        .unwrap();
+        let file = bad.to_str().unwrap();
+        let pkg = Arc::new(Package {
+            compiled_go_files: vec![bad.clone()],
+            ..Package::default()
+        });
+        let base = || {
+            let mut filter = IssueFilter::from_config(
+                &IssuesConfig {
+                    exclude_use_default: false,
+                    max_issues_per_linter: 0,
+                    max_same_issues: 0,
+                    ..IssuesConfig::default()
+                },
+                &SeverityConfig::default(),
+            );
+            filter.generated = Some(guff_fmt::GeneratedMode::Disable);
+            filter.uniq_by_line = false;
+            filter
+        };
+        let count = |filter: &IssueFilter, linter: &str, pkgs: &[Arc<Package>]| {
+            let two = vec![issue(linter, file, "undefined: x"), issue(linter, file, "undefined: x")];
+            filter.apply(two, pkgs).len()
+        };
+
+        // Each filter alone: it drops errcheck's findings (the control) and
+        // keeps the typecheck ones.
+        let nolint = base();
+        assert_eq!(count(&nolint, "errcheck", std::slice::from_ref(&pkg)), 0);
+        assert_eq!(count(&nolint, "typecheck", std::slice::from_ref(&pkg)), 2);
+
+        let mut paths = base();
+        paths.exclude_file_res.push(Regex::new("bad").unwrap());
+        let mut text = base();
+        text.exclude_text_res.push(Regex::new("undefined").unwrap());
+        let mut generated = base();
+        generated.generated = Some(guff_fmt::GeneratedMode::parse(Some("lax")));
+        for (name, filter) in [("paths", &paths), ("text", &text), ("generated", &generated)] {
+            assert_eq!(count(filter, "errcheck", &[]), 0, "{name}");
+            assert_eq!(count(filter, "typecheck", &[]), 2, "{name}");
+        }
+
+        let mut uniq = base();
+        uniq.uniq_by_line = true;
+        let mut same = base();
+        same.max_same_issues = 1;
+        let mut per_linter = base();
+        per_linter.max_issues_per_linter = 1;
+        for (name, filter) in [("uniq", &uniq), ("same", &same), ("per linter", &per_linter)] {
+            assert_eq!(count(filter, "typecheck", &[]), 1, "{name}");
+        }
     }
 
     /// golangci's `InvalidIssue` processor returns *only* the typecheck

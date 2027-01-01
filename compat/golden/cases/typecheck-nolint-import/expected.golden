@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-nolint-import
+# Produced by running golangci-lint on compat/golden/cases/typecheck-nolint-import/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+main.go:4:4:typecheck::could not import example.com/none/plain (main.go:4:2: no required module provides package example.com/none/plain; to add it:\n	go get example.com/none/plain)
+main.go:5:4:typecheck::could not import example.com/none/bare (main.go:5:2: no required module provides package example.com/none/bare; to add it:\n	go get example.com/none/bare)
+main.go:6:4:typecheck::could not import example.com/none/all (main.go:6:2: no required module provides package example.com/none/all; to add it:\n	go get example.com/none/all)
+main.go:7:4:typecheck::could not import example.com/none/typecheck (main.go:7:2: no required module provides package example.com/none/typecheck; to add it:\n	go get example.com/none/typecheck)
+main.go:8:4:typecheck::could not import example.com/none/other (main.go:8:2: no required module provides package example.com/none/other; to add it:\n	go get example.com/none/other)
+main.go:10:4:typecheck::could not import example.com/none/above (main.go:10:2: no required module provides package example.com/none/above; to add it:\n	go get example.com/none/above)
