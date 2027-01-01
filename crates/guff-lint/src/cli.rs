@@ -205,8 +205,9 @@ struct RunArgs {
     #[arg(long)]
     timeout: Option<String>,
 
-    /// Number of concurrent workers (`run.concurrency`). `1` forces sequential.
-    #[arg(short = 'j', long = "concurrency")]
+    /// Number of concurrent workers (`run.concurrency`). `1` forces sequential,
+    /// `0` means every CPU.
+    #[arg(short = 'j', long = "concurrency", value_name = "N", allow_hyphen_values = true, value_parser = worker_count)]
     concurrency: Option<usize>,
 
     /// Output format (repeatable). Replaces what the config and the
@@ -589,6 +590,14 @@ fn go_bool(s: &str) -> Result<bool, String> {
         "0" | "f" | "F" | "FALSE" | "false" | "False" => Ok(false),
         _ => Err("must be true or false".to_string()),
     }
+}
+
+/// `-j`: a pflag int. Like `runtime.GOMAXPROCS`, anything below 1 leaves the
+/// default, which is `0` here.
+fn worker_count(s: &str) -> Result<usize, String> {
+    guff_gostd::strconv::parse_int(s, 0, 64)
+        .map(|n| usize::try_from(n).unwrap_or(0))
+        .map_err(|e| guff_gostd::strconv::num_error("ParseInt", s, e))
 }
 
 #[derive(Parser)]
@@ -1762,6 +1771,7 @@ fn load_run_config(flags: &ConfigFlags<'_>) -> Result<LoadedRun, ConfigError> {
         linter_settings,
         timeout: run.timeout,
         issues_exit_code: run.issues_exit_code,
+        // Below 1 is 0, every CPU, as in `runtime.GOMAXPROCS`.
         concurrency: run.concurrency.map(|n| n.max(0) as usize),
         formats,
         v1_formats,
@@ -2467,6 +2477,40 @@ fn parse_toolchain_version(v: &str) -> String {
         .find(|c: char| !c.is_ascii_digit() && c != '.')
         .unwrap_or(raw.len());
     raw[..end].to_string()
+}
+
+#[cfg(test)]
+mod concurrency_flag_tests {
+    use super::*;
+
+    /// What golangci-lint 2.16.0's `-j` takes: a pflag int, where anything
+    /// below 1 means every CPU.
+    #[test]
+    fn concurrency_flag_is_a_go_int() {
+        let parse = |args: &[&str]| {
+            RunArgs::try_parse_from([&["run"], args].concat()).map(|a| a.concurrency).map_err(|e| e.to_string())
+        };
+        assert_eq!(parse(&[]), Ok(None));
+        for (args, want) in [
+            (&["-j", "0"][..], 0),
+            (&["-j", "-1"][..], 0),
+            (&["-j=-1"][..], 0),
+            (&["-j-1"][..], 0),
+            (&["--concurrency", "-2"][..], 0),
+            (&["--concurrency=-2"][..], 0),
+            (&["-j", "1"][..], 1),
+            (&["-j4"][..], 4),
+            (&["-j", "+2"][..], 2),
+            (&["-j", "0x2"][..], 2),
+            (&["-j", "010"][..], 8),
+            (&["-j", "1_0"][..], 10),
+        ] {
+            assert_eq!(parse(args), Ok(Some(want)), "{args:?}");
+        }
+        for bad in ["x", "", "1.5", "99999999999999999999"] {
+            assert!(parse(&["-j", bad]).is_err(), "{bad:?}");
+        }
+    }
 }
 
 #[cfg(test)]

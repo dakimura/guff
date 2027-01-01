@@ -208,8 +208,8 @@ pub struct LintOptions {
     pub timeout: Option<Duration>,
     /// Requested concurrency (`-j` / `run.concurrency`).
     ///
-    /// `Some(1)` forces sequential. Values `> 1` (or `None` with available
-    /// parallelism) size the runner's rayon thread pool.
+    /// `Some(1)` forces sequential. Values `> 1` (or `None` and `Some(0)`, with
+    /// available parallelism) size the runner's rayon thread pool.
     pub concurrency: Option<usize>,
     /// Output formats (`--out-format`, default `[Text]` on stdout).
     /// Each entry may include a file path (`format:path`).
