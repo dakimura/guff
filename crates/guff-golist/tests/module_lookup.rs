@@ -37,6 +37,10 @@ fn tree(files: &[(&str, &str)]) -> PathBuf {
         }
         sums.insert(format!("{module} {version} h1:zip=\n{module} {version}/go.mod h1:+XzRKL5DdaYRXTiVQo5Rl8f+QPr0NB6TY5CRyQnVbD0=\n"));
     }
+    // A workspace needs none, and its go.mod files in `cache` have more to say.
+    if files.iter().any(|(path, _)| path.ends_with("go.work")) {
+        sums.clear();
+    }
     for (path, _) in files.iter().filter(|(path, _)| path.ends_with("go.mod") && !path.starts_with("cache/")) {
         fs::write(root.join(path).with_file_name("go.sum"), sums.iter().map(String::as_str).collect::<String>()).unwrap();
     }

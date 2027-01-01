@@ -11,6 +11,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::bail::{Bail, BailReason};
+use crate::gosum::{go_mod_sum, GoSum};
 use crate::modcache::{module_go_mod, ModCache};
 use crate::resolve::version_cmp;
 use crate::workspace::Workspace;
@@ -49,6 +50,13 @@ impl Selection {
         // A lookup by `(&str, &str)` is not to be had of a set of pairs.
         self.loaded.contains(&(path.to_string(), version.to_string()))
     }
+}
+
+/// A `go.mod` of the module cache that was read, and its checksum.
+struct Downloaded {
+    path: String,
+    version: String,
+    sum: String,
 }
 
 struct Graph<'a> {
@@ -94,7 +102,12 @@ pub(crate) fn check_mains(workspace: &Workspace) -> Result<(), Bail> {
 /// `readModGraph` with `workspace` pruning.
 ///
 /// Bails where `go list` has something to download or to say.
-pub(crate) fn select(workspace: &Workspace, cache: &ModCache, toolchain: Option<&str>) -> Result<Selection, Bail> {
+pub(crate) fn select(
+    workspace: &Workspace,
+    cache: &ModCache,
+    toolchain: Option<&str>,
+    sums: Option<&GoSum>,
+) -> Result<Selection, Bail> {
     let modules = &workspace.modules;
     let main = read_mains(workspace)?;
     let mut graph = Graph {
@@ -114,8 +127,8 @@ pub(crate) fn select(workspace: &Workspace, cache: &ModCache, toolchain: Option<
         queued: FxHashSet::default(),
     };
     let roots: Vec<ModVersion> = graph.main.keys().map(|path| (path.to_string(), String::new())).collect();
-    graph.load(roots.iter().map(|m| (m.clone(), Pruning::Workspace)).collect())?;
-    graph.reload(roots)?;
+    graph.load(roots.iter().map(|m| (m.clone(), Pruning::Workspace)).collect(), sums)?;
+    graph.reload(roots, sums)?;
 
     let Graph { main, mut selected, summaries, .. } = graph;
     selected.retain(|path, _| !main.contains_key(path.as_str()));
@@ -124,7 +137,7 @@ pub(crate) fn select(workspace: &Workspace, cache: &ModCache, toolchain: Option<
 
 impl Graph<'_> {
     /// `enqueue`, a level of the graph at a time.
-    fn load(&mut self, mut level: Vec<(ModVersion, Pruning)>) -> Result<(), Bail> {
+    fn load(&mut self, mut level: Vec<(ModVersion, Pruning)>, sums: Option<&GoSum>) -> Result<(), Bail> {
         loop {
             level.retain(|item| self.queued.insert(item.clone()));
             if level.is_empty() {
@@ -138,7 +151,10 @@ impl Graph<'_> {
                 .into_par_iter()
                 .map(|m| Ok((m.clone(), self.summary(&m.0, &m.1)?)))
                 .collect::<Result<Vec<_>, Bail>>()?;
-            for (m, summary) in read {
+            for (m, (summary, downloaded)) in read {
+                if let (Some(sums), Some(d)) = (sums, downloaded) {
+                    sums.check_read_go_mod(&d.path, &d.version, &d.sum)?;
+                }
                 for (path, version) in &summary.requires {
                     match self.selected.get_mut(path) {
                         None => {
@@ -169,7 +185,7 @@ impl Graph<'_> {
 
     /// Follow what is selected above the version it was required at like a main
     /// module: what the lower version requires says nothing about it.
-    fn reload(&mut self, roots: Vec<ModVersion>) -> Result<(), Bail> {
+    fn reload(&mut self, roots: Vec<ModVersion>, sums: Option<&GoSum>) -> Result<(), Bail> {
         let mut paths: FxHashSet<String> = roots.into_iter().map(|(path, _)| path).collect();
         let mut seen: FxHashSet<ModVersion> = FxHashSet::default();
         loop {
@@ -197,28 +213,30 @@ impl Graph<'_> {
             }
             paths.extend(needed.iter().map(|(path, _)| path.clone()));
             seen.extend(needed.iter().cloned());
-            self.load(needed.into_iter().map(|m| (m, Pruning::Workspace)).collect())?;
+            self.load(needed.into_iter().map(|m| (m, Pruning::Workspace)).collect(), sums)?;
         }
     }
 
     /// `goModSummary`.
-    fn summary(&self, path: &str, version: &str) -> Result<Summary, Bail> {
+    fn summary(&self, path: &str, version: &str) -> Result<(Summary, Option<Downloaded>), Bail> {
         let dependency;
+        let mut downloaded = None;
         let text = match self.main.get(path) {
             Some(main) if version.is_empty() => main,
             _ => {
-                dependency = self.dependency(path, version)?;
+                (dependency, downloaded) = self.dependency(path, version)?;
                 &dependency
             }
         };
-        Ok(Summary {
+        let summary = Summary {
             // `pruningForGoVersion`.
             unpruned: text.go.as_deref().is_none_or(|go| guff_gover::compare(go, "1.17") < 0),
             requires: text.requires.iter().filter(|r| !self.excluded.contains(*r)).cloned().collect(),
-        })
+        };
+        Ok((summary, downloaded))
     }
 
-    fn dependency(&self, path: &str, version: &str) -> Result<ModText, Bail> {
+    fn dependency(&self, path: &str, version: &str) -> Result<(ModText, Option<Downloaded>), Bail> {
         let replace =
             if self.replaced.contains(path) { self.workspace.replacement(path, version) } else { None };
         let (file, declared): (Option<PathBuf>, &[&str]) = match replace {
@@ -235,7 +253,18 @@ impl Graph<'_> {
         let text = std::fs::read_to_string(&file).map_err(|e| {
             Bail::new(BailReason::ModuleNotInCache, format!("{path}@{version}: {}: {e}", file.display()))
         })?;
-        read_dependency(&file, &text, declared, self.toolchain)
+        // A directory has no checksum.
+        let downloaded = match replace {
+            Some((r, _)) if r.new_version.is_empty() => None,
+            Some((r, _)) => Some((&*r.new_path, &*r.new_version)),
+            None => Some((path, version)),
+        };
+        let downloaded = downloaded.map(|(path, version)| Downloaded {
+            path: path.to_string(),
+            version: version.to_string(),
+            sum: go_mod_sum(text.as_bytes()),
+        });
+        Ok((read_dependency(&file, &text, declared, self.toolchain)?, downloaded))
     }
 }
 

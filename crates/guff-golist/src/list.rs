@@ -1426,7 +1426,8 @@ fn remap_imports_with_var_map(
 /// Bails for `mod`, which may rewrite go.mod and in a workspace is an error, and
 /// for `vendor` where that is not the default: `go list` answers those. Also for
 /// `readonly` in a workspace with a `vendor/`: nobody has had a use for its sums
-/// there, and those of a workspace are not checked here (see [`crate::gosum`]).
+/// there, and what none of the files has is for the checksum database (see
+/// [`crate::gosum`]).
 fn vendor_for_mod_flag(mod_flag: Option<&str>, workspace: &Workspace) -> Result<Option<VendorIndex>, Bail> {
     if mod_flag == Some("readonly") {
         if workspace.has_go_work() && workspace.root.join("vendor").exists() {

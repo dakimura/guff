@@ -1878,6 +1878,86 @@ go.mod:5: usage: godebug key=value\\n\"\n"),
     assert!(stdout.contains("(govet)"), "{stdout}");
 }
 
+/// A workspace that was linted, and then has a wrong line in `go.work.sum` or in
+/// the `go.sum` of any of its modules: the listing that was kept does not hold
+/// any longer. golangci-lint 2.16.0 ends with exit code 5 too. Which sums are
+/// wrong is in `guff-golist/tests/gosum.rs`.
+#[test]
+fn cli_run_notices_a_wrong_sum_in_a_workspace() {
+    const SUM: &str = "ex.com/d v1.0.0 h1:n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=\n\
+ex.com/d v1.0.0/go.mod h1:+XzRKL5DdaYRXTiVQo5Rl8f+QPr0NB6TY5CRyQnVbD0=\n";
+    let tmp = tempfile::TempDir::new().unwrap();
+    // The last two are for `go list` to read, whatever the route.
+    for (route, native, work, uses) in [
+        ("native", "1", "go.work", "./a\n\t./b"),
+        ("go list", "off", "go.work", "./a\n\t./b"),
+        ("quoted", "1", "go.work", "\"./a\"\n\t\"./b\""),
+        ("GOWORK", "1", "w/go.work", "../a\n\t../b"),
+    ] {
+        for (at, broken) in [
+            ("go.work.sum", SUM.replace("h1:n4", "h1:n5")),
+            ("a/go.sum", SUM.replace("h1:n4", "h1:n5")),
+            ("b/go.sum", SUM.replace("h1:+X", "h1:+Y")),
+            ("b/go.sum", format!("<<<<<<< HEAD\n{SUM}")),
+        ] {
+            let what = format!("{route}, {at}: {broken}");
+            let at = if at == "go.work.sum" { format!("{work}.sum") } else { at.to_string() };
+            let root = tempfile::TempDir::new_in(tmp.path()).unwrap();
+            let write = |path: &str, text: &str| {
+                let path = root.path().join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            };
+            for (path, text) in [
+                (work, format!("go 1.22\n\nuse (\n\t{uses}\n)\n").as_str()),
+                ("a/go.mod", "module ex.com/a\n\ngo 1.22\n\nrequire ex.com/d v1.0.0\n"),
+                ("a/a.go", "package a\n\nimport (\n\t\"os\"\n\n\t_ \"ex.com/d\"\n)\n\nfunc F() { os.Remove(\"x\") }\n"),
+                ("a/go.sum", SUM),
+                ("b/go.mod", "module ex.com/b\n\ngo 1.22\n"),
+                ("b/b.go", "package b\n"),
+                ("cache/ex.com/d@v1.0.0/d.go", "package d\n"),
+                ("cache/ex.com/d@v1.0.0/go.mod", "module ex.com/d\n"),
+                ("cache/cache/download/ex.com/d/@v/v1.0.0.info", "{\"Version\":\"v1.0.0\"}"),
+                ("cache/cache/download/ex.com/d/@v/v1.0.0.mod", "module ex.com/d\n"),
+                ("cache/cache/download/ex.com/d/@v/v1.0.0.ziphash", "h1:n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="),
+            ] {
+                write(path, text);
+            }
+            let run = || {
+                let mut command = Command::new(bin());
+                command.env_remove("GOWORK");
+                if route == "GOWORK" {
+                    // The working directory has no link in it either (macOS's /var).
+                    let root = if cfg!(unix) { root.path().canonicalize().unwrap() } else { root.path().into() };
+                    command.env("GOWORK", root.join(work));
+                }
+                let out = command
+                    .args(["run", "--no-config", "./..."])
+                    .current_dir(root.path().join("a"))
+                    .env("GUFF_CACHE", root.path().join("guff-cache"))
+                    .env("GUFF_NATIVE_LIST", native)
+                    .env("GOMODCACHE", root.path().join("cache"))
+                    .env("GOPROXY", "off")
+                    .env("GONOSUMDB", "ex.com/*")
+                    .env_remove("GOFLAGS")
+                    .output()
+                    .expect("spawn guff run");
+                let text = [out.stdout, out.stderr].map(|o| String::from_utf8_lossy(&o).into_owned());
+                (out.status.code(), text.concat())
+            };
+            for _ in 0..2 {
+                let (code, text) = run();
+                assert_eq!(code, Some(1), "{what}\n{text}");
+                assert!(text.contains("(errcheck)"), "{what}\n{text}");
+            }
+            write(&at, &broken);
+            let (code, text) = run();
+            assert_eq!(code, Some(guff_lint::EXIT_NO_GO_FILES), "{what}\n{text}");
+            assert!(!text.contains("(errcheck)"), "{what}\n{text}");
+        }
+    }
+}
+
 /// `go.mod` and `go.work` files, and settings, that `go list` refuses before it
 /// looks at a package. golangci-lint 2.16.0 (go1.27.5) ends the run with exit 3
 /// and nothing on stdout, whichever linters are on; each `want` is what it
