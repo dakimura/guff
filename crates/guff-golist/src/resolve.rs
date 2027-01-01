@@ -123,13 +123,14 @@ impl<'a> Resolver<'a> {
         goroot: &'a Path,
         vendor: Option<&'a VendorIndex>,
     ) -> Result<Self, Bail> {
-        let modules = build_list(workspace, cache, goroot, vendor)?;
+        let sums = vendor.is_none().then(|| GoSum::of(workspace));
+        let modules = build_list(workspace, cache, goroot, vendor, sums.as_ref())?;
         check_multiple_paths(&modules)?;
         Ok(Self {
             cache,
             goroot,
             vendor,
-            sums: (vendor.is_none() && !workspace.has_go_work()).then(|| GoSum::next_to_go_mod(&workspace.root)),
+            sums,
             modules,
             unlisted_vendored: go_version_less(workspace.go_version.as_deref().unwrap_or("1.16"), "1.23"),
             main_go: match &workspace.modules[..] {
@@ -522,6 +523,7 @@ fn build_list<'a>(
     cache: &ModCache,
     goroot: &Path,
     vendor: Option<&VendorIndex>,
+    sums: Option<&GoSum>,
 ) -> Result<FxHashMap<String, Module<'a>>, Bail> {
     // `directRequirements`: one main module that needs it itself is enough.
     let direct: FxHashSet<&str> = workspace
@@ -537,7 +539,7 @@ fn build_list<'a>(
         (path, Module::Required { version, indirect, implicit, replace })
     };
     let mut modules: FxHashMap<String, Module<'a>> = if workspace.has_go_work() && vendor.is_none() {
-        let mut selection = graph::select(workspace, cache, toolchain_version(goroot).as_deref())?;
+        let mut selection = graph::select(workspace, cache, toolchain_version(goroot).as_deref(), sums)?;
         std::mem::take(&mut selection.versions)
             .into_iter()
             .map(|(path, version)| {

@@ -177,7 +177,8 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // v28: a graph tells which packages use SWIG.
 //
 // v29: a v28 graph can be of modules that `go.sum` has no checksum of.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v29";
+// v30: nor were the sums of a workspace looked at in a v29 graph.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v30";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -882,24 +883,19 @@ fn read_module_path(go_mod: &Path) -> Option<String> {
 /// of every module it uses: each has a say in what is listed under it
 /// (`ignore`, `replace`, `require`). So has that of a directory one of them
 /// puts in the place of a module, whether or not a package of it is listed:
-/// what it requires counts towards the versions selected.
+/// what it requires counts towards the versions selected. And so have the
+/// checksums of all of them: one that is wrong is an error.
 pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
     let Some(ws_dir) = guff_golist::find_workspace_root(dir) else {
         return;
     };
-    h.update(format!("workspace={}\n", ws_dir.display()).as_bytes());
-    h.update(std::fs::read(ws_dir.join("go.work")).unwrap_or_default());
+    hash_workspace_file(h, &ws_dir.join("go.work"));
     // `go work vendor`.
     h.update(std::fs::read(ws_dir.join("vendor/modules.txt")).unwrap_or_default());
     // A `go.work` that does not load is `go list`'s to report.
     let Ok(workspace) = guff_golist::load_workspace(dir, dir) else {
         return;
     };
-    for m in &workspace.modules {
-        h.update(format!("use={}\n", m.dir.display()).as_bytes());
-        h.update(std::fs::read(m.dir.join("go.mod")).unwrap_or_default());
-        h.update(b"\n");
-    }
     let used: std::collections::HashSet<&Path> = workspace.modules.iter().map(|m| m.dir.as_path()).collect();
     let replaced: std::collections::BTreeSet<PathBuf> = workspace
         .modules
@@ -923,8 +919,43 @@ pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
 /// Fold the workspace file `GOWORK` names into a cache key.
 pub(crate) fn hash_named_workspace(h: &mut impl Digest, gowork: &str) {
     if Path::new(gowork).is_absolute() {
-        h.update(std::fs::read(gowork).unwrap_or_default());
-        h.update(b"\n");
+        hash_workspace_file(h, Path::new(gowork));
+    }
+}
+
+/// A `go.work` by any name, its checksums, and the `go.mod` and `go.sum` of
+/// every directory it uses.
+///
+/// Whatever it names that is a module counts, `use`d or not: also where the
+/// lister leaves the file to `go list`, for a quote say, whose answer is kept.
+fn hash_workspace_file(h: &mut impl Digest, file: &Path) {
+    let mut add = |path: &Path| {
+        let bytes = std::fs::read(path).unwrap_or_default();
+        h.update(format!("{} {}\n", path.display(), bytes.len()).as_bytes());
+        h.update(&bytes);
+    };
+    add(file);
+    let mut sums = file.as_os_str().to_owned();
+    sums.push(".sum");
+    add(Path::new(&sums));
+    let text = std::fs::read(file).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let Some(root) = file.parent() else {
+        return;
+    };
+    let words = text.lines().flat_map(|line| {
+        // A quoted path may have a space in it.
+        let quoted = line.split(['"', '`']).skip(1).step_by(2);
+        quoted.chain(line.split(|c: char| c.is_whitespace() || c == '(' || c == ')'))
+    });
+    let dirs: std::collections::BTreeSet<PathBuf> = words
+        .filter(|word| !word.is_empty())
+        .map(|word| guff_build::join_clean(root, Path::new(word)))
+        .filter(|dir| dir.join("go.mod").is_file())
+        .collect();
+    for dir in dirs {
+        add(&dir.join("go.mod"));
+        add(&dir.join("go.sum"));
     }
 }
 

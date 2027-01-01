@@ -96,6 +96,7 @@ fn gowork_modules_share_one_resolution_per_import_path() {
         let go_mod = format!("module {module}\n\ngo 1.22\n");
         let (path, version) = dir.split_once('@').unwrap();
         write(&cache.join("cache/download").join(path).join(format!("@v/{version}.mod")), &go_mod);
+        write(&cache.join("cache/download").join(path).join(format!("@v/{version}.ziphash")), "h1:zip=");
         write(&cache.join(dir).join("go.mod"), &go_mod);
         write(&cache.join(dir).join("x.go"), &format!("package {name}\n"));
     }

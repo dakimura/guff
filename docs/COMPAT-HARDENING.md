@@ -10297,6 +10297,25 @@ guff は 4 件を返した。**これを穴と呼ぶ前に**、同じソース�
 
 ---
 
+### 2027-01-01（続き 6）— go.work の木で、go.sum の合計の食い違いと壊れた行を黙って通していた
+
+続き 3 は単独のモジュールだけだった。go.work の木では go.sum をまったく読まず、上流が `checksum mismatch` や `malformed go.sum` で止まる（終了コード 5）木に、普通に解析した結果を出していた。
+
+cmd/go の規則（`modfetch/fetch.go` の `initGoSum`・`haveModSumLocked`）:
+- 合計が無いことは、workspace では問題にならない（`mustHaveSums` が偽）。
+- `go.work.sum` にそのモジュールの `h1:` があれば、最初の 1 つだけで決まる。合っていれば、モジュールの go.sum が違っていても通る。
+- 無ければ、全モジュールの go.sum を見る。違う `h1:` が 1 つでもあれば、正しいものが並んでいても止まる。import していないモジュールの go.sum も見る。
+- 版を選ぶために読む依存の go.mod（`readModGraph`）も、全部検査する。何も import していなくても、`require` があれば壊れた行で止まる。ディレクトリへの `replace` には合計が無い。
+
+`gosum.rs` を 2 段（`go.work.sum` と、モジュールの go.sum 全部）にし、`graph.rs` が読む go.mod も検査する。文言は今までどおり `go list` に任せる。module cache に `.ziphash` が無い（または空の）木も、上流は取り直すので任せる。一覧のキャッシュの鍵に `go.work.sum` と全モジュールの go.sum を足した（`native-list-v30`。一度成功したあとに go.sum を壊すと、2 回目も止まる）。 `use` が引用符つきの go.work と `GOWORK` で指した go.work は、`go list` が一覧してその答えを取っておくが、鍵に各モジュールの go.mod も go.sum も入っていなかったので、同じところで直した（main では、変えても古い答えが残る）。
+
+測定（2.16.0、go1.27.5）: 46 形で、終了コード・出た linter・エラーの種類を比べ、差は 24 → 0。2 回目の実行でも 0。corpus 125 repo の出力は main と同じ。misspell だけの run の命令数は `--no-cache` で datadog-agent（190 モジュールほど）が 9.2G → 9.6G、prometheus が 12.1G → 12.2G、wall は測定の揺れの中。2 回目（キャッシュあり）は datadog-agent で 0.98G → 1.02G。
+
+上流が止まる形は指摘が無く golden に書けないので、表は `guff-golist/tests/gosum.rs` の `a_workspace_has_no_wrong_sums`、2 回目の実行は `cli_test` の `cli_run_notices_a_wrong_sum_in_a_workspace`（native・`go list`・引用符つき・`GOWORK` の 4 通り）。
+
+残り（main から同じ）:
+- 合計がどこにも無いモジュールを、cmd/go は checksum database に問い合わせる。native は問い合わせずに通すので、そこで断られる形（公開されていないモジュールで `GOPRIVATE` も無い、など）は上流だけが止まる。
+
 ## 5. 既知の「暗黙 allowlist」台帳
 
 `compat/normalize.py` が消している差分。Phase 3 の golden tier では正規化しないので、
@@ -42519,7 +42538,7 @@ golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-d
 測定（go1.27.5）: 29 形を `GUFF_NATIVE_LIST=off` の出力と比べて 27 形が一致。残る 2 形は下の「残り」。golden は `go-sum-missing`（main で赤）と `modules-download-mode-readonly-vendor`。形の表は `crates/guff-golist/tests/gosum.rs`。
 
 残り（main から同じ）:
-- go.work のある木での、合計の食い違いと壊れた行（`go.work.sum` と全モジュールの go.sum を読む必要がある）。合計が無いだけなら、上流も workspace では問題にしない。`vendor/` のある workspace で `-mod=readonly` のときは、今までどおり `go list` に任せる。
+- go.work のある木での、合計の食い違いと壊れた行（`go.work.sum` と全モジュールの go.sum を読む必要がある）。合計が無いだけなら、上流も workspace では問題にしない。`vendor/` のある workspace で `-mod=readonly` のときは、今までどおり `go list` に任せる。 → 食い違いと壊れた行は続き 6 で修正。
 
 ### 2027-01-01（続き 4）— 本体の無い関数が、lint していない依存にあるとき
 

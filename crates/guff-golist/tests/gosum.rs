@@ -95,8 +95,6 @@ fn a_module_is_not_used_without_its_sums() {
         ("replaced", vec![("m/go.mod", REPLACED), sum(SUM)], cached()),
         ("replaced, sums of the old", vec![("m/go.mod", REPLACED), sum("ex.com/d v0.9.0 h1:zip=\nex.com/d v0.9.0/go.mod h1:+XzRKL5DdaYRXTiVQo5Rl8f+QPr0NB6TY5CRyQnVbD0=\n")], refused()),
         ("a directory", vec![("m/go.mod", LOCAL), ("d/go.mod", "module ex.com/d\n"), ("d/p/p.go", "package p\n")], Ok("d/p".to_string())),
-        // `mustHaveSums` is of single modules.
-        ("a workspace", vec![("m/go.work", "go 1.22\n\nuse .\n")], cached()),
     ];
     for (what, files, want) in rows {
         let root = tree(&files);
@@ -140,4 +138,83 @@ fn readonly_does_not_look_at_vendor() {
     let root = tree(&[sum]);
     assert_eq!(found(&root, Some("vendor"), false), Err(BailReason::UnsupportedBuildFlags));
     let _ = fs::remove_dir_all(&root);
+}
+
+/// `mustHaveSums` is of single modules: a workspace may be without, but what
+/// `go.work.sum` and the `go.sum` of any module have must be right. golangci-lint
+/// 2.16.0 ends with exit code 5 wherever this is `GoSum`, but for the last.
+#[test]
+fn a_workspace_has_no_wrong_sums() {
+    const ZIP: &str = "ex.com/d v1.0.0 h1:zip=\n";
+    const ZIP_X: &str = "ex.com/d v1.0.0 h1:x=\n";
+    const GO_MOD: &str = "ex.com/d v1.0.0/go.mod h1:+XzRKL5DdaYRXTiVQo5Rl8f+QPr0NB6TY5CRyQnVbD0=\n";
+    const GO_MOD_X: &str = "ex.com/d v1.0.0/go.mod h1:x=\n";
+    const CONFLICT: &str = "<<<<<<< HEAD\n";
+    const UNUSED: (&str, &str) = ("m/a.go", "package a\n");
+    const WITHOUT: (&str, &str) = ("m/go.mod", "module ex.com/a\n\ngo 1.22\n");
+    const DIRECTORY: &str = "go 1.22\n\nuse (\n\t.\n\t./b\n)\n\nreplace ex.com/d => ../d\n";
+    const VERSION: &str = "go 1.22\n\nuse (\n\t.\n\t./b\n)\n\nreplace ex.com/d v0.9.0 => ex.com/d v1.0.0\n";
+    const OLD: (&str, &str) = ("m/go.mod", "module ex.com/a\n\ngo 1.22\n\nrequire ex.com/d v0.9.0\n");
+    let refused = || Err(BailReason::GoSum);
+    let cached = || Ok(CACHED.to_string());
+    let nowhere = || Ok("nowhere".to_string());
+    let (good, bad_zip, bad_mod) = (format!("{ZIP}{GO_MOD}"), format!("{ZIP_X}{GO_MOD}"), format!("{ZIP}{GO_MOD_X}"));
+    let (good, bad_zip, bad_mod) = (good.as_str(), bad_zip.as_str(), bad_mod.as_str());
+    let twice = [format!("{ZIP}{ZIP_X}{GO_MOD}"), format!("{ZIP_X}{ZIP}{GO_MOD}")];
+    let other_algorithm = good.replace("h1:zip", "h2:zip");
+    let old = ZIP_X.replace("v1.0.0", "v0.9.0");
+    // go.work.sum, and the go.sum of the module that imports and of the other.
+    let rows: Vec<(&str, [&str; 3], Vec<(&str, &str)>, Result<String, BailReason>)> = vec![
+        ("none", ["", "", ""], vec![], cached()),
+        ("the module's", ["", good, ""], vec![], cached()),
+        ("the other's", ["", "", good], vec![], cached()),
+        ("go.work.sum's", [good, "", ""], vec![], cached()),
+        ("wrong in the module's", ["", bad_zip, ""], vec![], refused()),
+        ("wrong in the other's", ["", good, bad_zip], vec![], refused()),
+        ("wrong in go.work.sum", [bad_zip, good, ""], vec![], refused()),
+        // go.work.sum settles it, for what it has.
+        ("go.work.sum is right", [good, bad_zip, bad_mod], vec![], cached()),
+        ("go.work.sum has the zip", [ZIP, GO_MOD_X, ""], vec![], refused()),
+        ("go.work.sum has go.mod", [GO_MOD, ZIP_X, ""], vec![], refused()),
+        ("go.work.sum, a right one first", [&twice[0], "", ""], vec![], cached()),
+        ("go.work.sum, a wrong one first", [&twice[1], "", ""], vec![], refused()),
+        // Of the others every sum counts.
+        ("a right one first", ["", &twice[0], ""], vec![], refused()),
+        ("a wrong one first", ["", &twice[1], ""], vec![], refused()),
+        ("another algorithm", ["", &other_algorithm, ""], vec![], cached()),
+        // The graph is made of the go.mod files whether or not one is used.
+        ("go.mod wrong, not used", ["", bad_mod, ""], vec![UNUSED], refused()),
+        ("the module wrong, not used", ["", bad_zip, ""], vec![UNUSED], nowhere()),
+        ("a conflict", ["", CONFLICT, ""], vec![], refused()),
+        ("a conflict in the other's", [good, good, CONFLICT], vec![], refused()),
+        ("a conflict in go.work.sum", [CONFLICT, good, ""], vec![], refused()),
+        ("a conflict, not used", ["", "", CONFLICT], vec![UNUSED], refused()),
+        ("a conflict, nothing required", [CONFLICT, CONFLICT, ""], vec![UNUSED, WITHOUT], nowhere()),
+        ("a directory", [bad_zip, CONFLICT, bad_mod], vec![("m/go.work", DIRECTORY)], Ok("d/p".to_string())),
+        ("replaced", ["", good, ""], vec![("m/go.work", VERSION), OLD], cached()),
+        ("replaced, and wrong", ["", bad_zip, ""], vec![("m/go.work", VERSION), OLD], refused()),
+        ("replaced, the old one wrong", ["", &old, ""], vec![("m/go.work", VERSION), OLD], cached()),
+        // Not downloaded in full, whatever the sums: fetched again.
+        ("an empty ziphash", ["", "", ""], vec![("cache/cache/download/ex.com/d/@v/v1.0.0.ziphash", "")], refused()),
+        ("no ziphash", ["", "", ""], vec![("cache/cache/download/ex.com/d/@v/v1.0.0.ziphash", "")], refused()),
+    ];
+    for (what, [work, this, other], more, want) in rows {
+        let mut files = vec![
+            ("m/go.work", "go 1.22\n\nuse (\n\t.\n\t./b\n)\n"),
+            ("m/b/go.mod", "module ex.com/b\n\ngo 1.22\n"),
+            ("m/b/b.go", "package b\n"),
+            ("m/go.work.sum", work),
+            ("m/go.sum", this),
+            ("m/b/go.sum", other),
+            ("d/go.mod", "module ex.com/d\n"),
+            ("d/p/p.go", "package p\n"),
+        ];
+        files.extend(more);
+        let root = tree(&files);
+        if what == "no ziphash" {
+            fs::remove_file(root.join("cache/cache/download/ex.com/d/@v/v1.0.0.ziphash")).unwrap();
+        }
+        assert_eq!(found(&root, None, false), want, "{what}");
+        let _ = fs::remove_dir_all(&root);
+    }
 }
