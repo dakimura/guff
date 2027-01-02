@@ -1,0 +1,8 @@
+8:12: extra init expr func(x int) {…}
+8:26: break is not in a loop, switch, or select
+9:12: extra init expr func() {}
+12:12: T{} (value of struct type T) is not constant
+13:2: extra init expr at 12:13
+19:11: invalid map key type []int
+21:8: goto L jumps over declaration of y at 22:5
+25:8: label M not defined

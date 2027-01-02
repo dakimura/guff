@@ -320,7 +320,7 @@ impl Checker {
     /// instances whose endless expansion was cut short: a selector or an index
     /// on the operand needs the underlying. go/types gets there through
     /// `Named.Underlying`.
-    fn expand_unexpanded(&mut self, typ: Option<TypeId>) {
+    pub(crate) fn expand_unexpanded(&mut self, typ: Option<TypeId>) {
         let Some(typ) = typ.filter(|_| !self.ctxt.unexpanded.is_empty()) else {
             return;
         };

@@ -3604,6 +3604,15 @@ fn cli_run_reports_type_errors_in_files_given_as_arguments() {
             &["a/a.go"],
             vec!["a/a.go:4:10: invalid operation: cannot take address of (n + 1) (value of type int) (typecheck)"],
         ),
+        (
+            "messages that end with a position",
+            &[("a/a.go", "package a\n\nconst (\n\tA, B = 1, 2\n\tC\n)\n\nfunc F() {\n\tgoto L\n\tvar x int\n\t_ = x\nL:\n}\n")],
+            &["a/a.go"],
+            vec![
+                "a/a.go:5:2: extra init expr at a/a.go:4:2 (typecheck)",
+                "a/a.go:9:7: goto L jumps over variable declaration at line 10 (typecheck)",
+            ],
+        ),
         ("invalid directive", &[("a/a.go", "//go:debug zork=1\npackage main\n\nfunc main() {}\n")], &["a/a.go"], vec![]),
         ("no body", &[("a/a.go", "package a\n\nfunc F()\n")], &["a/a.go"], vec![]),
         (
@@ -3641,7 +3650,11 @@ issues:\n  max-same-issues: 0\n  max-issues-per-linter: 0\n  uniq-by-line: false
                 .env("GUFF_CACHE", root.join("guff-cache"))
                 .output()
                 .expect("spawn guff run");
-            let stdout = String::from_utf8_lossy(&out.stdout).replace('\\', "/");
+            let mut stdout = String::from_utf8_lossy(&out.stdout).replace('\\', "/");
+            if cfg!(windows) {
+                // `PathShortener` leaves the separator there: `at \a\a.go:4:2`.
+                stdout = stdout.replace(" at /a/a.go:", " at a/a.go:");
+            }
             let mut got: Vec<&str> =
                 stdout.lines().filter(|l| l.starts_with("a/a") && !l.ends_with(": undefined: nope)")).collect();
             if *name == "directory" {

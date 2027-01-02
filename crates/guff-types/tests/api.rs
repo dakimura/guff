@@ -46,6 +46,7 @@ fn type_check_error_constructs() {
         code: Code::IncompatibleAssign,
         msg: "boom".to_string(),
         at: 0,
+        at_line: false,
     };
     assert_eq!(e.pos, 0);
     assert_eq!(e.code, Code::IncompatibleAssign);

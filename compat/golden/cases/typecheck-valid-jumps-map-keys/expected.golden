@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-valid-jumps-map-keys
+# Produced by running golangci-lint on compat/golden/cases/typecheck-valid-jumps-map-keys/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+validjumps/validjumps.go:16:2:govet::unreachable: unreachable code
+validjumps/validjumps.go:19:14:govet::printf: fmt.Printf format %s has arg 1 of wrong type int
+validjumps/validjumps.go:31:2:govet::unreachable: unreachable code
+validjumps/validjumps.go:61:2:govet::unreachable: unreachable code
+validmapkeys/validmapkeys.go:21:14:govet::printf: fmt.Printf format %s has arg len(m) + len(n) + len(o) of wrong type int

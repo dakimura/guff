@@ -101,8 +101,8 @@ pub fn start_pos(e: &Expr) -> Pos {
 
 /// The position of `e` itself in the compiler's syntax tree (`syntax.Node.Pos`),
 /// where types2 passes that and not the node: a binary expression is at its
-/// operator, and a call, index, slice, selector or type assertion at the token
-/// after its operand. (The AST does not keep the `.`, taken to follow at once.)
+/// operator, a call, index, slice, selector or type assertion at the token
+/// after its operand, and a composite literal at its `{`. (The AST does not keep the `.`, taken to follow at once.)
 pub(crate) fn syntax_pos(e: &Expr) -> Pos {
     match e {
         Expr::BinaryExpr(x) => x.op_pos,
@@ -112,6 +112,7 @@ pub(crate) fn syntax_pos(e: &Expr) -> Pos {
         Expr::SliceExpr(x) => x.lbrack,
         Expr::SelectorExpr(x) => x.x.end(),
         Expr::TypeAssertExpr(x) => x.x.end(),
+        Expr::CompositeLit(x) => x.lbrace,
         _ => start_pos(e),
     }
 }

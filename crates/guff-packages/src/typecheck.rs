@@ -1034,6 +1034,7 @@ pub fn typecheck_package_with_seed(
         .map(|err| {
             let msg = match err.at {
                 0 => err.msg.as_str().into(),
+                at if err.at_line => format!("{} at line {}", err.msg, position(at).line).into(),
                 at => format!("{} at {}", err.msg, compiler_pos(&position(at))).into(),
             };
             (position(err.pos), msg)

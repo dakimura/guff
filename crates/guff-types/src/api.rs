@@ -201,4 +201,6 @@ pub struct TypeCheckError {
     /// `method T.m already declared at <pos>`. guff-types has no file names,
     /// so the caller that owns the `FileSet` appends ` at <pos>`.
     pub at: u32,
+    /// The message ends with the line of `at` only (` at line <n>`).
+    pub at_line: bool,
 }

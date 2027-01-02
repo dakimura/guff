@@ -35,10 +35,16 @@ does not parse it asks the compiler (`compiler_syntax_errors`).
 | `params` | parameter lists where a name or a type is missing | `typecheck-params` |
 | `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
 | `validgenerics` | code that compiles: generic types declared through each other, `f(g)` with both generic, `iota` in a function literal | `typecheck-valid-generics-iota` |
+| `goto`, `labels`, `misplacedbranch` | branches: `goto` over a declaration and into a block; labels; `break`, `continue` and `fallthrough` in the wrong place | `typecheck-goto`, `typecheck-labels`, `typecheck-misplaced-branch` |
+| `branches` | branch errors and type errors in two files: the parser finds the branch errors, so they count first | `typecheck-branches` |
+| `mapkey` | map types whose key cannot be compared | `typecheck-map-key` |
+| `localarity`, `packagearity` | `const` and `var` with more or fewer values than names | `typecheck-local-arity`, `typecheck-package-arity` |
+| `uncheckedbody` | branch errors in functions the type checker never gets to (a value too many), and arguments evaluated twice | `typecheck-unchecked-body` |
+| `validjumps`, `validmapkeys` | jumps and map keys that compile | `typecheck-valid-jumps-map-keys` |
 
 Not covered by a golden case, because guff does not phrase them: what only the
-compiler's parser refuses, in a package go/parser accepts (`switch t = t.(type)`,
-branch errors such as `label L defined and not used`), the `other declaration of X` line when `X` comes
+compiler's parser refuses, in a package go/parser accepts (`switch t = t.(type)`),
+the `other declaration of X` line when `X` comes
 from another package (a dot-import), the `X refers to Y` lines of a cycle. A
 broken package that is only imported is reported on its
 importers as `could not import …` (issue #351, `typecheck-dep-compile`,
@@ -48,9 +54,10 @@ of `.go` arguments (`cli_run_reports_type_errors_in_files_given_as_arguments`).
 There the missing pieces are the `X refers to Y` lines, each an issue of its own,
 and the wording of a type argument that cannot be inferred.
 
-Also missing, in either form (measured with 2.16.0): a `goto` into a block or
-over a declaration, an invalid map key type such as `map[func()]bool`, and a
-`const` in a function with more or fewer values than names, which guff takes for
-valid code. At package level such a `const` or `var` is reported at the first
-name, where upstream names and points at the value or the name too many. `~x` in
-an expression has another text and position.
+The golden cases see the first ten errors of a package. All of `goto`, `labels`,
+`misplacedbranch`, `mapkey`, `localarity`, `packagearity` and `uncheckedbody`, in
+go/types' words and the compiler's: `crates/guff-types/tests/jumps_mapkeys_arity.rs`.
+
+Also different, in either form: `~x` in an expression has another text and
+position, and the compiler adds the physical position in brackets to a position
+inside a message when there is a `//line` directive.

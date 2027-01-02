@@ -1,0 +1,19 @@
+# Golden case: branch errors in two files with type errors. The compiler's parser finds
+# them, so they come before the type errors and decide which ten are shown.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-unchecked-body
+# Produced by running golangci-lint on compat/golden/cases/typecheck-unchecked-body/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+uncheckedbody.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-unchecked-body\n./uncheckedbody.go:8:12: extra init expr func(x int) {…}\n./uncheckedbody.go:8:26: break is not in a loop, switch, or select\n./uncheckedbody.go:9:12: extra init expr func() {}\n./uncheckedbody.go:12:12: T{} (value of struct type T) is not constant\n./uncheckedbody.go:13:2: extra init expr at ./uncheckedbody.go:12:13\n./uncheckedbody.go:19:11: invalid map key type []int\n./uncheckedbody.go:21:8: goto L jumps over declaration of y at ./uncheckedbody.go:22:5\n./uncheckedbody.go:25:8: label M not defined
