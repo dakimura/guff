@@ -1,0 +1,19 @@
+# Golden case: Syntax errors in two files. The compiler's report, in the words
+# of its own parser, comes before go/parser's errors.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

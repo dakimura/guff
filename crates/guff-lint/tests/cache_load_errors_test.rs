@@ -205,7 +205,7 @@ fn functions_without_a_body_with(lister: &'static str, dependency: bool) {
     // The compiler stops at the syntax error, whatever the assembly file says.
     if dependency {
         m.write("a/l.go", "package a\n\nvar x = = 1\n");
-        let syntax_error = "a/l.go:3:9: expected operand, found '=') (typecheck)";
+        let syntax_error = "a/l.go:3:9: syntax error: unexpected =, expected expression) (typecheck)";
         m.check("syntax error", syntax_error);
         m.write("a/a.s", "\n");
         m.check("syntax error and assembly", syntax_error);

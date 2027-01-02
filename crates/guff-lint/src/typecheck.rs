@@ -22,10 +22,11 @@
 //! Upstream's text is not go/types' either. With a linter that needs export
 //! data, go/packages runs `go list -export`, which compiles each root; a
 //! compile failure becomes the root's `go list` error, `# <ID>` and the
-//! compiler's lines. guff rebuilds that from its own type checker
+//! compiler's lines. guff takes those of a syntax error from the compiler, and
+//! rebuilds the others from its own type checker
 //! (`TypecheckEnv::compile_errors`, `compile_error` in guff-packages) and it
 //! reaches this module as an [`ErrorKind::List`] error like any other. Syntax
-//! errors are [`ErrorKind::Parse`] errors, one issue each at go/parser's
+//! errors are [`ErrorKind::Parse`] errors as well, one issue each at go/parser's
 //! position, as golangci-lint's `loadFromSource` reports them.
 //!
 //! A run whose linters need no export data (`fast` ones, revive) has no such
@@ -247,11 +248,9 @@ fn anchor_to_first_file(pos: &str, msg: &str, pkg: &Package, base: &Path) -> (St
 /// A `go list` error — including the compiler's report on a root that does not
 /// type-check (`TypecheckEnv::compile_errors`) — and each syntax error
 /// `go/parser` found while golangci-lint parsed the root
-/// (`loadingPackage.loadFromSource` → `convertError`). The compiler's own
-/// syntax-error report that upstream also prints (`# P⏎./a.go:5:1: syntax
-/// error: unexpected }, expected expression`) is cmd/compile's parser
-/// wording, which guff does not phrase: such a root shows its `go/parser`
-/// issues alone (issue #332).
+/// (`loadingPackage.loadFromSource` → `convertError`). Such a root shows the
+/// compiler's report on the same errors as well, in its own words (`# P⏎a.go:5:1:
+/// syntax error: unexpected }, expected expression`).
 pub fn issues_from_package_errors(
     packages: &[Arc<Package>],
     base: &Path,

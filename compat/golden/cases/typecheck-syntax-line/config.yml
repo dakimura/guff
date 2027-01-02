@@ -1,0 +1,19 @@
+# Golden case: A syntax error on the line the compiler's report is placed on:
+# `uniq-by-line` keeps the report.
+#
+# Fixtures: crates/guff-packages/tests/testdata/compile_errors/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: true
+
+run:
+  timeout: 5m
+  tests: false

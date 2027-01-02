@@ -1,0 +1,19 @@
+# Golden case: A dependency with syntax errors, imported through another package:
+# the compiler's report is nested in `could not import`.
+#
+# Fixtures: crates/guff-golist/tests/testdata/importfail/README.md
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

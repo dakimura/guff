@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-syntax-cgo
+# Produced by running golangci-lint on compat/golden/cases/typecheck-syntax-cgo/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+z.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-syntax-cgo\n./z.go:3:9: syntax error: unexpected {, expected )
+z.go:3:9:typecheck::expected ')', found '{'
+z.go:4:1:typecheck::missing ',' in parameter list

@@ -42572,7 +42572,7 @@ golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-d
 測定（2.16.0、go1.27.5）: 木 27 形 × 設定 16 通りの 432 組で、差は 267 → 48。残る 48 組は 3 つの木（構文エラー 2 つ、cgo 1 つ）で、どれもフィルタではなくエラーの文言の差（下の「残り」）。corpus 127 repo では、argo-workflows・nomad・syncthing・datadog-agent で typecheck の行が 1 件ずつ増え、4 件とも 2.16.0 が同じ行を出す（argo-workflows と nomad は `0 issues.` だった）。 golden は `typecheck-nolint`・`-nolint-import`・`-generated`・`-exclusions`（4 つとも main で赤）。上限は、上流が残す指摘が実行ごとに揺れるので、golden ではなく単体テストで見る。
 
 残り（main から同じ）:
-- 構文エラーの root で、cmd/compile の `syntax error: …` の行を出さない。
+- 構文エラーの root で、cmd/compile の `syntax error: …` の行を出さない（2027-01-02 に対応）。
 - cgo のファイルの型エラーで、`C.one`・`C.int` を `_Cfunc_one`・`_Ctype_int` と書く。
 
 ### 2027-01-02 — 壊れた package を import する root 自身の型エラーを出していなかった
@@ -42618,7 +42618,7 @@ golden: `typecheck-dep-own-errors`（119 件）、`-line`（`uniq-by-line` は�
 上流でも実行ごとに変わる（同じ深さの 2 root を 6 回測って両方出た）。guff は root の順に出す。
 
 残り: 循環の `\tA refers to B` 行（上流は 1 行ずつ issue）、どの引数からも決まらない
-型引数の文言（`in call to f, cannot infer T (declared at …)`）、依存の構文エラーの文言（go/parser のまま）、
+型引数の文言（`in call to f, cannot infer T (declared at …)`）、
 コンパイラが `func() {…}` と書く関数リテラル（guff は go/types の `(func() literal)`）、`comparable` でない型引数を
 map のキーにしたときの `invalid map key type`（main から出していない）。
 
@@ -42627,3 +42627,33 @@ map のキーにしたときの `invalid map key type`（main から出してい
 速度の作業（PERF_TASKS_V9 の V9-153）のレビューで見つけた。guff は gci と gofumpt を 1 つの構文木で整形する。先に gofmt で印字すると、import の並べ替えが行末のコメントを path の直後（1 桁左）へ動かす。gofumpt が `//x` を `// x` に直すと、上流ではコメントが次の行まで届いて次のグループが同じグループに見えるが、動いた木では届かない。標準ライブラリに見える path（ドット無し）が次のグループにあると、報告の行が 1 行上になっていた。
 
 **直し方**: 印字でコメントが動いた木は gofumpt に渡さず、単独で整形する。golden と fix の `gofumpt-gci-comment`（上流 2.16.0 で記録。main は 3 件中 2 件が違う行）。
+
+### 2027-01-02 — 構文エラーの root と依存に、コンパイラの行（`syntax error: …`）を出していなかった
+
+linter が export data を要る構成では、上流は go/parser のエラーに加えて `go list -export` が返すコンパイラの報告
+（`# P⏎a/a.go:4:5: syntax error: missing condition in if statement`）を 1 件出す。依存の構文エラーは
+`could not import P (-: # P⏎…)` の中にこの文言で入る。guff は前者を出さず、後者は go/parser の文言だった。
+
+- **`compiler_syntax_errors`**（guff-packages）: 文言も回復の仕方もコンパイラのパーサのものなので、コンパイラに聞く。
+  `go tool compile` を、壊れた package につき 1 回呼ぶ。たいていの構文エラーでは、コンパイラは import を引く前に
+  止まるので、依存のビルドは要らない。構文エラーの無い run では何も起動しない。
+  - 字句だけのエラー（閉じていないコメント、`089`）では止まらず、型検査まで進む。依存も cgo の出力も無いので、
+    そのまま使うと `undefined: A` のような偽の行が混ざる（レビューで見つかった）。最後に存在しないファイルを渡すと、
+    そこまで読み進んだかどうかで区別できる。進んだときだけ `go list -export` に聞く（依存をビルドする）。
+  - 出力先に `/dev/null` を渡さない。`base.ErrorExit` は出力ファイルを消すので、root で動く CI では `/dev/null` が消える。
+  - cgo が書いたファイルは渡さない（`//go:cgo_ldflag` は `_cgo_gotypes.go` という名前でしか許されない）。
+  - コンパイラに聞けなかったときの代わりの文言（go/parser のもの）は、キャッシュに入れない。
+- 報告は package のエラーの先頭に置く。`uniq-by-line` は同じ行の 1 件目を残す。
+- **guff-ast**: 名前か型の欠けた引数・型引数の並びを黙って通していた（`func F(a, b int, string)`、`func F[P, Q]()`）。
+  コンパイルできない package に 0 件・終了コード 0 を返していた。`parseParameterList` の 4 つの文言を移植。
+
+測定（2.16.0、go1.27.5）: 200 形（68 種を root・依存・`./...` で、ほかに vendor・go.work・replace・ファイル引数・
+build tag）で、main と一致しなかった 158 が 5 に減った。go/parser の `short_test.go` の invalids などから作った 119 形では
+残り 6。字句エラーの 34 形は全部一致。native と `go list` の両経路、cold と warm で同じ。gofmt の差分は corpus 254 本と GOROOT で main と同じ。
+
+golden: `typecheck-syntax`・`-testfile`・`-line`・`-cgo`・`-lexical`、`typecheck-params`、`typecheck-dep-syntax`。
+
+残り: go/parser が通してコンパイラのパーサだけが拒む形（`switch t = t.(type)`、`<-chan<- int` の変換、
+`break` のラベル）、受け手の数が違うメソッドと本体の無い generic メソッド（型エラー側の位置と件数）、`vendor/` と module cache の依存、ファイル引数での型エラー（上流は `# command-line-arguments` を捨てて
+go/types の行を出す。guff は捨てない）、`a [a.test]` と、`a` を import する `b` の両方が root のときにどちらが残るか。
+依存の報告はキャッシュに cwd からの相対パスで入るので、別のディレクトリから 2 回目を実行すると前のパスのまま出る（main から）。
