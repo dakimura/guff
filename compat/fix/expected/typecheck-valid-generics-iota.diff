@@ -1,0 +1,34 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh typecheck-valid-generics-iota
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/typecheck-valid-generics-iota/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/iota/iota.go
++++ b/iota/iota.go
+@@ -7,8 +7,8 @@
+ const (
+ 	_ = iota
+ 	// The array lengths only fit if iota is 1, 2, … in the bodies.
+-	One   = len([1]func(){func() { var _ [iota]int = [1]int{} }})
+-	Two   = len([1]func(){func() { var _ [iota]int = [2]int{} }}) + iota - 1
++	One   = len([1]func(){func() { var _ = [1]int{} }})
++	Two   = len([1]func(){func() { var _ = [2]int{} }}) + iota - 1
+ 	Three = iota
+ )
+ 
+@@ -28,8 +28,8 @@
+ 			b
+ 			c
+ 		)
+-		var _ [c]int = [2]int{}
+-		var _ [iota]int = [1]int{}
++		var _ = [2]int{}
++		var _ = [1]int{}
+ 		fmt.Printf("%d %d\n", a, "b")
+ 		_ = b
+ 	}})
