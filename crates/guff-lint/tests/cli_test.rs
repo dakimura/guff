@@ -3559,3 +3559,99 @@ func E() int {{\n\tos.Remove(\"x\")\n\treturn int(C.{name}())\n}}\n"
         }
     }
 }
+
+/// Type errors in files given as arguments. golangci-lint drops the errors that
+/// say `# command-line-arguments`, the compiler's report among them, and goes on
+/// to type-check the root: go/types' errors show one by one, all of them, and
+/// what only the compiler refuses does not. Measured with 2.16.0 (go1.27.5).
+#[test]
+fn cli_run_reports_type_errors_in_files_given_as_arguments() {
+    const BROKEN: &str = "package a\n\nfunc F() {\n\tvar s string = 1\n\tx := 2\n\tzap()\n}\n";
+    const GOOD: &str = "package a\n\nfunc G() int { return 1 }\n";
+    const TEST: &str = "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { zip() }\n";
+    const DEP: &str = "package b\n\nfunc B() { nope() }\n";
+    let broken = [
+        "a/a.go:4:6: declared and not used: s (typecheck)",
+        "a/a.go:4:17: cannot use 1 (untyped int constant) as string value in variable declaration (typecheck)",
+        "a/a.go:5:2: declared and not used: x (typecheck)",
+        "a/a.go:6:2: undefined: zap (typecheck)",
+    ];
+    let in_test = "a/a_test.go:5:28: undefined: zip (typecheck)";
+    let many = format!("package a\n\nfunc F() {{\n{}}}\n", "\tzap()\n".repeat(14));
+    let many_want: Vec<String> =
+        (4..18).map(|line| format!("a/a.go:{line}:2: undefined: zap (typecheck)")).collect();
+    let with_test = [broken.as_slice(), &[in_test]].concat();
+
+    // (name, files, arguments, issues)
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a [&'a str], Vec<&'a str>);
+    let cases: &[Case] = &[
+        ("file", &[("a/a.go", BROKEN)], &["a/a.go"], broken.to_vec()),
+        ("with its test", &[("a/a.go", BROKEN), ("a/a_test.go", TEST)], &["a/a.go", "a/a_test.go"], with_test),
+        ("test alone", &[("a/a.go", GOOD), ("a/a_test.go", TEST)], &["a/a_test.go"], vec![in_test]),
+        ("more than ten", &[("a/a.go", &many)], &["a/a.go"], many_want.iter().map(String::as_str).collect()),
+        (
+            "parts of one error",
+            &[("a/a.go", "package a\n\nfunc F() {}\n\nfunc F() {}\n")],
+            &["a/a.go"],
+            vec![
+                "a/a.go:3:6: other declaration of F (typecheck)",
+                "a/a.go:5:6: F redeclared in this block (typecheck)",
+            ],
+        ),
+        (
+            "go/types' text and position",
+            &[("a/a.go", "package a\n\nfunc F(n int) *int {\n\treturn &(n + 1)\n}\n")],
+            &["a/a.go"],
+            vec!["a/a.go:4:10: invalid operation: cannot take address of (n + 1) (value of type int) (typecheck)"],
+        ),
+        ("invalid directive", &[("a/a.go", "//go:debug zork=1\npackage main\n\nfunc main() {}\n")], &["a/a.go"], vec![]),
+        ("no body", &[("a/a.go", "package a\n\nfunc F()\n")], &["a/a.go"], vec![]),
+        (
+            "failed import",
+            &[
+                ("b/b.go", DEP),
+                ("a/a.go", "package a\n\nimport \"example.com/m/b\"\n\nfunc F() { b.B(); zap() }\n"),
+            ],
+            &["a/a.go"],
+            vec![
+                "a/a.go:3:8: could not import example.com/m/b (-: # example.com/m/b",
+                "a/a.go:5:19: undefined: zap (typecheck)",
+            ],
+        ),
+        // Not so when the directory is the argument.
+        ("directory", &[("a/a.go", "package a\n\nfunc F() { zap() }\n")], &["./a"], vec!["a/a.go:1: : # example.com/m/a"]),
+    ];
+    for (name, files, args, want) in cases {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let config = "version: \"2\"\nlinters:\n  default: none\n  enable: [govet]\n\
+issues:\n  max-same-issues: 0\n  max-issues-per-linter: 0\n  uniq-by-line: false\n";
+        let module = [("go.mod", "module example.com/m\n\ngo 1.22\n"), (".golangci.yml", config)];
+        for (file, text) in module.iter().chain(*files) {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        // The second time from the caches.
+        for _ in 0..2 {
+            let out = Command::new(bin())
+                .arg("run")
+                .args(*args)
+                .current_dir(&root)
+                .env("GUFF_CACHE", root.join("guff-cache"))
+                .output()
+                .expect("spawn guff run");
+            let stdout = String::from_utf8_lossy(&out.stdout).replace('\\', "/");
+            let mut got: Vec<&str> =
+                stdout.lines().filter(|l| l.starts_with("a/a") && !l.ends_with(": undefined: nope)")).collect();
+            if *name == "directory" {
+                got.truncate(1);
+            }
+            let mut want = want.clone();
+            want.sort_unstable();
+            got.sort_unstable();
+            assert_eq!(got, want, "{name}\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+            assert_eq!(out.status.code(), Some(i32::from(!want.is_empty())), "{name}\n{stdout}");
+        }
+    }
+}

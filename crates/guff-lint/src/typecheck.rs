@@ -174,6 +174,12 @@
 //! when the package is made of `.go` arguments, because golangci-lint drops the
 //! errors that say `# command-line-arguments`.
 //!
+//! For the same reason the compiler's report on such a package never shows, and
+//! the root is type-checked to the end like an importer's
+//! ([`type_errors_of_file_arguments`]). With an external test given as well
+//! there are two roots that do not import each other, and whether the second is
+//! analyzed before the first cancels the run is a race; guff prints both.
+//!
 //! Not reported: a failure in a cgo dependency outside the user's modules whose
 //! API is free of C, which guff does not ask about (`cgo_api` in guff-packages).
 
@@ -778,15 +784,55 @@ pub fn own_errors_of_importers(
     let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
     let mut out: HashMap<String, Vec<Issue>> = HashMap::new();
     for pkg in guff_packages::typecheck_roots(all, &ids, guff_packages::LoadMode::NEED_TYPES, &env) {
-        let errors = pkg.errors.iter().filter(|e| e.kind == ErrorKind::Type).collect();
-        for err in one_per_cause(errors, |e| e.to_string()) {
-            let (pos, msg) = anchor_to_first_file(&err.pos, &err.msg, &pkg, base);
-            let Some((filename, line, column)) = parse_position(&pos, base) else {
-                continue;
-            };
-            if seen.insert((filename.clone(), line, column, msg.clone())) {
-                out.entry(pkg.id.clone()).or_default().push(typecheck_issue(filename, line, column, msg));
-            }
+        out.entry(pkg.id.clone()).or_default().extend(type_error_issues(&pkg, base, &mut seen));
+    }
+    out
+}
+
+/// The type errors of the roots made of `.go` arguments.
+///
+/// Any other root that does not compile has the compiler's report, a `go list`
+/// error, and golangci-lint stops there. It throws that of
+/// `command-line-arguments` away ([`guff_packages::is_given_as_files`]), goes on
+/// to type-check the root and prints every error of go/types: one issue each,
+/// without the limit of ten. What only the compiler refuses is not reported.
+/// guff's type checker misses or words a few of them differently, for any
+/// package: see `crates/guff-packages/tests/testdata/compile_errors/README.md`.
+///
+/// `checked` are the roots with the errors of their type check. One with another
+/// error is not type-checked upstream; one with an import that fails is among
+/// `importers`, and [`own_errors_of_importers`] has its errors.
+pub fn type_errors_of_file_arguments(
+    checked: &[Arc<Package>],
+    importers: &[FailedImporter],
+    base: &Path,
+) -> Vec<Issue> {
+    let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
+    checked
+        .iter()
+        .filter(|p| guff_packages::is_given_as_files(p))
+        .filter(|p| p.errors.iter().all(|e| e.kind == ErrorKind::Type))
+        .filter(|p| importers.iter().all(|i| i.root.id != p.id))
+        .flat_map(|p| type_error_issues(p, base, &mut seen))
+        .collect()
+}
+
+/// An issue for each type error of `pkg`, after the deduplication of
+/// `extractErrors` and, through `seen`, that of `BuildIssuesFromIllTypedError`.
+fn type_error_issues(
+    pkg: &Package,
+    base: &Path,
+    seen: &mut HashSet<(String, i64, i64, String)>,
+) -> Vec<Issue> {
+    let errors = pkg.errors.iter().filter(|e| e.kind == ErrorKind::Type).collect();
+    let mut out = Vec::new();
+    for err in one_per_cause(errors, |e: &&guff_packages::Error| e.to_string()) {
+        let (pos, msg) = anchor_to_first_file(&err.pos, &err.msg, pkg, base);
+        let Some((filename, line, column)) = parse_position(&pos, base) else {
+            continue;
+        };
+        if seen.insert((filename.clone(), line, column, msg.clone())) {
+            out.push(typecheck_issue(filename, line, column, msg));
         }
     }
     out

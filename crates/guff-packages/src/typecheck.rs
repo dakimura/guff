@@ -472,6 +472,16 @@ fn collect_export_paths(by_id: &HashMap<String, Arc<Package>>) -> HashMap<String
     out
 }
 
+/// Whether `pkg` is the one `go list` makes of `.go` arguments, or its external
+/// tests.
+///
+/// golangci-lint throws away every error that says `# command-line-arguments`
+/// (`parseLoadedPackagesErrors`), the compiler's report with them. Nothing stops
+/// it from type-checking such a root then, so go/types' errors show instead.
+pub fn is_given_as_files(pkg: &Package) -> bool {
+    pkg.id.starts_with("command-line-arguments")
+}
+
 /// Make `msg` the `go list` error of `pkg`, which has one at most. First, as
 /// go/packages has it: `uniq-by-line` keeps that one of a line.
 fn set_compiler_report(pkg: &mut Package, msg: String) {
@@ -601,8 +611,7 @@ fn compiler_syntax_errors(pkg: &Package, env: &TypecheckEnv) -> Option<String> {
     // only under the name that file has in a build.
     let files: Vec<&PathBuf> =
         pkg.compiled_go_files.iter().filter(|f| f.parent() == Some(pkg.dir.as_path())).collect();
-    // golangci-lint throws away the report on files given as arguments.
-    if files.is_empty() || pkg.id.starts_with("command-line-arguments") {
+    if files.is_empty() {
         return None;
     }
     let cwd = guff_build::getwd().ok()?;
@@ -931,7 +940,9 @@ pub fn typecheck_package_with_seed(
 
     // Without cgo's output there is nothing `cmd/go` could compile.
     // The compiler looks for missing bodies only once the types are right.
+    // The report on files given as arguments would be thrown away.
     let compiles = env.compile_errors
+        && !is_given_as_files(pkg)
         && !pkg.cgo_failed
         && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List && !is_missing_body_report(&e.msg));
     if compiles && syntax_error {
@@ -948,7 +959,7 @@ pub fn typecheck_package_with_seed(
     let conf = TypeConfig {
         sizes: Some(sizes),
         go_version: root_go_version(pkg, env),
-        go_types_positions: env.broken_imports.contains_key(&pkg.id),
+        go_types_positions: env.broken_imports.contains_key(&pkg.id) || is_given_as_files(pkg),
         ..TypeConfig::default()
     };
     let t_seed = detail::start(acct);
