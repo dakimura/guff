@@ -198,16 +198,29 @@ impl Checker {
         // Resolve the package: `unsafe` directly, everything else via the
         // installed importer. An unresolvable path (no importer / unknown path)
         // leaves the import unbound.
-        let imported = match self.import_package(&path) {
+        let imported = match self
+            .import_broken(spec.path.value_pos.0 as u32, &path)
+            .or_else(|| self.import_package(&path))
+        {
             Some(p) => p,
             None => return,
         };
+        let fake = self.fake_packages.contains(&imported);
 
         // The local name is the explicit alias, or the imported package's name.
         let name = match &spec.name {
             Some(id) => id.name.clone(),
             None => self.packages.get(imported).name().to_string(),
         };
+
+        if name == "init" {
+            self.error(
+                spec.name.as_ref().map_or(spec.path.value_pos, |id| id.pos()).0 as u32,
+                Code::InvalidInitDecl,
+                "cannot import package as init - init must be a func",
+            );
+            return;
+        }
 
         // Dot-import (`import . "path"`): merge the imported package's exported
         // objects into the importing file's scope so they can be referred to
@@ -230,6 +243,9 @@ impl Checker {
                 None => self.record_implicit(spec.id, obj),
             }
             self.imports.push(obj);
+            if fake {
+                self.used_pkg_names.insert(obj);
+            }
 
             // Merge exported objects into the file scope, without reparenting
             // them (they belong to the imported package). A collision with an
@@ -278,6 +294,9 @@ impl Checker {
         self.declare(file_scope, obj, pos);
         // Track the import for the unused-import check (Go: `check.imports`).
         self.imports.push(obj);
+        if fake {
+            self.used_pkg_names.insert(obj);
+        }
         // Record the package name: an explicit alias binds a real identifier
         // (`recordDef`), while a name-less import synthesises the name from the
         // package (`recordImplicit`, keyed on the ImportSpec). (Go resolver.go.)

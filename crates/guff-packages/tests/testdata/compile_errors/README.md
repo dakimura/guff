@@ -35,4 +35,7 @@ syntax checker, not types2), the `other declaration of X` line when `X` comes
 from another package (a dot-import), the `X refers to Y` lines of a cycle. A
 broken package that is only imported is reported on its
 importers as `could not import …` (issue #351, `typecheck-dep-compile`); a
-syntax error there carries go/parser's wording.
+syntax error there carries go/parser's wording. The importer's other errors are
+go/types' (`typecheck-dep-own-errors`), and there the two missing pieces are the
+`X refers to Y` lines, each an issue of its own, and the wording of a type
+argument that cannot be inferred.

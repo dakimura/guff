@@ -485,35 +485,36 @@ impl Checker {
             let mut xk = Operand::invalid();
             self.generic_expr(&mut xk, &kv.key, Some(key_t));
             self.assignment(&mut xk, Some(key_t), "map literal");
-            if xk.mode != OperandMode::Invalid {
-                if let (OperandMode::Constant, Some(val)) = (xk.mode, xk.val.as_ref()) {
-                    if let Some(key) = key_val(val) {
-                        let ktyp = xk.typ.unwrap_or_else(|| self.invalid_type());
-                        let duplicate = if key_is_interface {
-                            // Snapshot to avoid holding the `visited` borrow
-                            // across `Identical` calls on `self.types`.
-                            let prev: Vec<TypeId> = visited.get(&key).cloned().unwrap_or_default();
-                            let dup = prev.iter().any(|&vt| {
-                                identical(&mut self.types, &self.objects, &self.packages, vt, ktyp)
-                            });
-                            visited.entry(key).or_default().push(ktyp);
-                            dup
-                        } else {
-                            let dup = visited.contains_key(&key);
-                            visited.entry(key).or_default();
-                            dup
-                        };
-                        if duplicate {
-                            // go/types prints `x.val` (constant.Value's
-                            // String), not the operand.
-                            let ks = val.go_string();
-                            self.error(
-                                crate::util::start_pos(&kv.key).0 as u32,
-                                Code::DuplicateLitKey,
-                                format!("duplicate key {} in map literal", ks),
-                            );
-                            continue;
-                        }
+            if xk.mode == OperandMode::Invalid {
+                continue;
+            }
+            if let (OperandMode::Constant, Some(val)) = (xk.mode, xk.val.as_ref()) {
+                if let Some(key) = key_val(val) {
+                    let ktyp = xk.typ.unwrap_or_else(|| self.invalid_type());
+                    let duplicate = if key_is_interface {
+                        // Snapshot to avoid holding the `visited` borrow
+                        // across `Identical` calls on `self.types`.
+                        let prev: Vec<TypeId> = visited.get(&key).cloned().unwrap_or_default();
+                        let dup = prev.iter().any(|&vt| {
+                            identical(&mut self.types, &self.objects, &self.packages, vt, ktyp)
+                        });
+                        visited.entry(key).or_default().push(ktyp);
+                        dup
+                    } else {
+                        let dup = visited.contains_key(&key);
+                        visited.entry(key).or_default();
+                        dup
+                    };
+                    if duplicate {
+                        // go/types prints `x.val` (constant.Value's
+                        // String), not the operand.
+                        let ks = val.go_string();
+                        self.error(
+                            crate::util::start_pos(&kv.key).0 as u32,
+                            Code::DuplicateLitKey,
+                            format!("duplicate key {} in map literal", ks),
+                        );
+                        continue;
                     }
                 }
             }

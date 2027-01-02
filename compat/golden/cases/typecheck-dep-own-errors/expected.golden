@@ -1,0 +1,55 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-dep-own-errors
+# Produced by running golangci-lint on compat/golden/cases/typecheck-dep-own-errors/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+r/more.go:9:6:typecheck::	other declaration of own
+r/more.go:14:10:typecheck::method S.m already declared at r/more.go:13:10
+r/more.go:18:14:typecheck::cannot use s[1:] (value of type []int) as string value in variable declaration
+r/more.go:19:14:typecheck::cannot use s[1:][0] (variable of type int) as string value in variable declaration
+r/more.go:20:14:typecheck::cannot use (func() literal) (value of type func()) as int value in variable declaration
+r/more.go:22:2:typecheck::string does not satisfy ~int (string missing in ~int)
+r/more.go:23:5:typecheck::string does not satisfy ~int (string missing in ~int)
+r/more.go:24:7:typecheck::not enough arguments in call to two\n	have (number)\n	want (int, int)
+r/more.go:25:6:typecheck::not enough arguments in call to two\n	have ()\n	want (int, int)
+r/more.go:26:12:typecheck::too many arguments in call to two\n	have (number, number, number)\n	want (int, int)
+r/more.go:27:7:typecheck::cannot use ... in call to non-variadic two
+r/more.go:28:10:typecheck::invalid operation: not enough arguments for len() (expected 1, found 0)
+r/more.go:29:11:typecheck::invalid operation: invalid use of ... with built-in len
+r/more.go:30:10:typecheck::missing argument in conversion to int
+r/more.go:31:7:typecheck::cannot use "s" (untyped string constant) as int value in send
+r/more.go:32:4:typecheck::invalid operation: cannot send to non-channel int n (variable of type int)
+r/more.go:33:6:typecheck::cannot index n (variable of type int)
+r/more.go:34:14:typecheck::invalid operation: 3-index slice of string
+r/more.go:36:7:typecheck::	previous case
+r/more.go:37:7:typecheck::duplicate case 1 (constant of type int) in expression switch
+r/more.go:40:7:typecheck::	previous case
+r/more.go:40:12:typecheck::	previous case
+r/more.go:41:7:typecheck::duplicate case nil in type switch
+r/more.go:41:12:typecheck::duplicate case int in type switch
+r/more.go:43:1:typecheck::label L declared and not used
+r/more.go:47:1:typecheck::missing return
+r/r.go:4:2:typecheck::"os" imported and not used
+r/r.go:6:2:typecheck::	other declaration of a
+r/r.go:6:2:typecheck::could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:5:23: cannot use "s" (untyped string constant) as int value in return statement)
+r/r.go:9:2:typecheck::could not import example.com/dep/b (dep/b/b.go:3:8: could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:5:23: cannot use "s" (untyped string constant) as int value in return statement))
+r/r.go:11:2:typecheck::could not import example.com/dep/none.v3 (r/r.go:11:2: no required module provides package example.com/dep/none.v3; to add it:\n	go get example.com/dep/none.v3)
+r/r.go:38:9:typecheck::y declared and not used
+r/r.go:53:6:typecheck::declared and not used: s
+r/r.go:61:18:typecheck::undefined: none
+r/r.go:65:6:typecheck::own redeclared in this block
+r/r.go:66:4:typecheck::e.Missing undefined (type embeds has no field or method Missing)
+r/r.go:67:2:typecheck::undefined: missing
+r/r.go:68:2:typecheck::undefined: missing
+r/r.go:68:13:typecheck::undefined: missing
+r/r.go:70:5:typecheck::undefined: ok.Missing
+r/r.go:71:5:typecheck::undefined: ok.f (but have F)
+r/r.go:72:6:typecheck::declared and not used: unused
+r/r.go:73:2:typecheck::declared and not used: x
+r/r.go:73:5:typecheck::declared and not used: y
+r/r.go:74:6:typecheck::declared and not used: s
+r/r.go:74:17:typecheck::cannot use 1 (untyped int constant) as string value in variable declaration
+r/r.go:77:5:typecheck::a already declared through import of package a ("example.com/dep/a")

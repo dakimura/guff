@@ -75,7 +75,7 @@ impl Checker {
         if has_dots && id != BuiltinId::Append {
             // types2 `dddErrPos(call)` is the call itself (go/types: the `...`).
             self.error(
-                call.pos().0 as u32,
+                crate::util::err_pos(call.pos(), call.ellipsis),
                 Code::InvalidDotDotDot,
                 format!("invalid operation: invalid use of ... with built-in {}", bin.name),
             );
@@ -156,7 +156,7 @@ impl Checker {
             // parenthesis); `%v` of the call is its source form.
             let cs = crate::exprstring::expr_string_call(call);
             self.error(
-                call.pos().0 as u32,
+                crate::util::err_pos(call.pos(), call.rparen),
                 Code::WrongArgCount,
                 format!(
                     "invalid operation: {} arguments for {} (expected {}, found {})",

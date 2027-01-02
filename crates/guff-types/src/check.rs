@@ -139,6 +139,15 @@ pub struct Checker {
     /// precedence over the pluggable [`Importer`]. Set via
     /// [`Checker::add_dependency_source`].
     pub sources: HashMap<String, Vec<guff::ast::File>>,
+    /// Imports that fail, with what the importer says of each. Such an import
+    /// is reported as `could not import P (…)` and binds a fake package
+    /// (`imp.fake` in go/types' `importPackage`), even when the package could be
+    /// resolved here: whoever fills this knows that the importer being
+    /// reproduced gives up on it.
+    pub broken_imports: HashMap<String, String>,
+    /// The fake packages made for [`Self::broken_imports`]. Nothing is looked up
+    /// in them, so a name they lack is no error, and neither is an unused import.
+    pub(crate) fake_packages: crate::hash::HashSet<PackageId>,
     /// Import paths currently being checked, for import-cycle detection during
     /// recursive source importing.
     pub importing: Vec<String>,
@@ -573,6 +582,8 @@ impl Checker {
             importer: None,
             import_cache: Arc::new(HashMap::default()),
             sources: HashMap::default(),
+            broken_imports: HashMap::default(),
+            fake_packages: crate::hash::HashSet::default(),
             importing: Vec::new(),
             ctxt: Context::new(),
             instance_methods: HashMap::default(),
@@ -753,6 +764,8 @@ impl Checker {
             importer: None,
             import_cache,
             sources: HashMap::default(),
+            broken_imports: HashMap::default(),
+            fake_packages: crate::hash::HashSet::default(),
             importing: Vec::new(),
             ctxt: Context::new(),
             instance_methods: HashMap::default(),
@@ -937,6 +950,28 @@ impl Checker {
         self.import_package(path)
     }
 
+    /// The fake package bound to an import of `path` that fails, reported at
+    /// `pos` the first time. `None` when the import does not fail.
+    ///
+    /// Equivalent to the `err != nil` branch of `Checker.importPackage`. The
+    /// name is a guess from the path, as there: `gopkg.in/yaml.v3` is `yaml.v3`,
+    /// so `yaml.F` is undefined.
+    pub(crate) fn import_broken(&mut self, pos: u32, path: &str) -> Option<PackageId> {
+        let reason = self.broken_imports.get(path)?;
+        let cached = self.import_cache.get(path).copied();
+        if let Some(pkg) = cached.filter(|pkg| self.fake_packages.contains(pkg)) {
+            return Some(pkg);
+        }
+        let msg = format!("could not import {path} ({reason})");
+        self.error(pos, guff_types_errors::Code::BrokenImport, msg);
+        let name = path.strip_suffix('/').unwrap_or(path);
+        let name = name.rsplit('/').next().unwrap_or(name);
+        let pkg = new_package(&mut self.packages, &mut self.scopes, self.universe_scope, path, name);
+        self.fake_packages.insert(pkg);
+        Arc::make_mut(&mut self.import_cache).insert(path.to_string(), pkg);
+        Some(pkg)
+    }
+
     /// Resolve an import path to a package, allocating it into the checker's
     /// arenas on first use and caching it by path. `unsafe` is resolved
     /// directly; every other path goes through the installed
@@ -1052,6 +1087,7 @@ impl Checker {
     /// chunk). Returns nothing; errors accumulate in
     /// `self.errors`.
     pub fn check_files(&mut self, files: Vec<guff::ast::File>) {
+        let _positions = crate::util::PositionsGuard::new(self.conf.go_types_positions);
         let first_type = self.types.len() + 1;
         self.files = files;
         self.collect_objects();

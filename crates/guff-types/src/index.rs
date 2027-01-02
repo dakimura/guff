@@ -176,7 +176,7 @@ impl Checker {
             _ => {
                 let xs = self.operand_string_of(x);
                 self.error(
-                    lbrack.0 as u32,
+                    crate::util::err_pos(lbrack, Pos(x.pos())),
                     Code::NonIndexableOperand,
                     format!("cannot index {}", xs),
                 );
@@ -354,7 +354,7 @@ impl Checker {
                 // referrers, and SA4006 called it dead: grafana/tempo's
                 // `modules/frontend/pipeline/pipeline.go:152`.
                 self.verify_versionf(
-                    crate::util::start_pos(ex).0 as u32,
+                    crate::util::err_pos(crate::util::start_pos(ex), lbrack),
                     &crate::version::go1_18(),
                     "type instantiation",
                 );
@@ -481,7 +481,7 @@ impl Checker {
                 if x.mode == OperandMode::Builtin || is_valid(&self.types, under) {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        lbrack.0 as u32,
+                        crate::util::err_pos(lbrack, Pos(x.pos())),
                         Code::NonIndexableOperand,
                         format!("cannot index {}", xs),
                     );
@@ -583,7 +583,7 @@ impl Checker {
             TypeData::Basic(_) if is_string(&self.types, cu) => {
                 if e.slice3 {
                     self.error(
-                        e.lbrack.0 as u32,
+                        e.max.as_deref().map_or(e.lbrack, crate::util::start_pos).0 as u32,
                         Code::InvalidSliceExpr,
                         "invalid operation: 3-index slice of string".to_string(),
                     );

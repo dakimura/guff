@@ -862,3 +862,28 @@ fn errors_match_the_compiler() {
     }
     assert!(bad.is_empty(), "\n{bad}");
 }
+
+/// types2 hands the position of the earlier case over as it is in the syntax
+/// tree: that of the operator, the `(` or the `.`, not the start.
+#[test]
+fn the_previous_case_is_at_its_node() {
+    let src = "package p\nimport \"unsafe\"\nfunc f(n int, a any) {\nswitch n {\n\
+               case 1 + 2:\ncase 3:\ncase int(5):\ncase 5:\ncase (4):\ncase 4:\n\
+               case -6:\ncase -6:\ncase 1+2*4 - 1:\ncase 8:\n}\n\
+               switch a.(type) {\ncase unsafe.Pointer:\ncase unsafe.Pointer:\n\
+               case func():\ncase func():\ncase []int:\ncase []int:\n}\n}\n";
+    let fset = FileSet::new();
+    let file = parse_file(&fset, "p.go", src.as_bytes(), Mode::NONE).expect("parse");
+    let mut check = Checker::new(Config::default());
+    check.check_files(vec![file]);
+    let at: Vec<String> = check
+        .errors
+        .iter()
+        .filter(|e| e.msg == "\tprevious case")
+        .map(|e| {
+            let pos = fset.position(Pos(e.pos.into()));
+            format!("{}:{}", pos.line, pos.column)
+        })
+        .collect();
+    assert_eq!(at, ["5:8", "7:9", "9:6", "11:6", "13:12", "17:6", "19:10", "21:6"]);
+}

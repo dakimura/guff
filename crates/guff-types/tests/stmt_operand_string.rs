@@ -4,9 +4,9 @@
 //! range clauses and type-switch guards. Shapes: identifiers, selectors, calls,
 //! conversions, builtins, untyped and typed constants (folded values),
 //! literals, nil, parenthesised expressions, type parameters, and the cause
-//! clauses for send / range. Expected lines are go1.27.1's go/types output
-//! (continuation lines such as "\tprevious case" omitted), with the send
-//! positions of go1.27.5's `go build -gcflags=-e` (the statement's start).
+//! clauses for send / range. Expected lines are go1.27.1's go/types output, with
+//! the send positions and the "\tprevious case" lines of go1.27.5's
+//! `go build -gcflags=-e` (the statement's start, the earlier case's node).
 
 use guff::ast::File;
 use guff::parser::{parse_file, Mode};
@@ -294,11 +294,17 @@ fn statement_errors_render_the_operand() {
         "47:2: cannot assign to f() (neither addressable nor a map index expression)",
         "48:2: invalid operation: *p++ (non-numeric type S)",
         "50:10: duplicate case 1 (constant of type int) in expression switch",
+        "50:7: \tprevious case",
         "51:10: duplicate case 1 + 1 (constant 2 of type int) in expression switch",
+        "51:7: \tprevious case",
         "54:12: duplicate case \"a\" (constant of type string) in expression switch",
+        "54:7: \tprevious case",
         "57:10: duplicate case 2 (constant of int type MyInt) in expression switch",
+        "57:7: \tprevious case",
         "61:10: duplicate case 3 (constant of type int) in expression switch",
+        "61:7: \tprevious case",
         "62:12: duplicate case 1 (constant of type int) in expression switch",
+        "62:7: \tprevious case",
         "74:12: cannot range over fl (variable of type float64)",
         "78:12: cannot range over 1.5 (untyped float constant)",
         "80:12: cannot range over sc (variable of type chan<- int): receive from send-only channel chan<- int",
