@@ -557,8 +557,10 @@ impl Checker {
         func_type_id: u32,
         parent_scope: Option<ScopeId>,
         body: &BlockStmt,
+        iota: Option<guff_constant::Value>,
     ) {
         let saved_scope = self.env.scope;
+        let saved_iota = std::mem::replace(&mut self.env.iota, iota);
         let saved_sig = self.env.sig.take();
         let saved_decl = self.env.decl;
         let saved_call_or_recv = std::mem::replace(&mut self.env.has_call_or_recv, false);
@@ -618,6 +620,7 @@ impl Checker {
         self.env.decl = saved_decl;
         self.env.has_call_or_recv = saved_call_or_recv;
         self.env.in_tparam_list = saved_in_tparam_list;
+        self.env.iota = saved_iota;
 
         // Resolve labels (declared/used/placement) across the whole body.
         self.labels(body);

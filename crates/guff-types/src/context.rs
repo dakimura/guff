@@ -40,6 +40,9 @@ pub struct Context {
     /// Instances left without an underlying because their expansion does not
     /// end (`type U[P any] struct{ u *U[U[P]] }`).
     pub(crate) unexpanded: HashSet<TypeId>,
+    /// Set once an expansion turned out not to end. The program is invalid
+    /// then, and the expansions that follow stop early.
+    pub(crate) endless: bool,
     /// Fresh method type parameters made by [`crate::subst`], with the ones
     /// they stand in for: go/types' `check.mono.recordCanon(ftp, tp)`. The
     /// checker moves them to its `MonoGraph`.

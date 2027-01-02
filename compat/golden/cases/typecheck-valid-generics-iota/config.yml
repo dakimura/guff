@@ -1,0 +1,30 @@
+# Golden case: valid programs that guff took for broken ones, so each package
+# got one `typecheck` finding instead of what is below.
+#
+#   iota/     a function literal inside a constant declaration uses iota
+#   funcs/    a generic function is an argument of a generic function
+#   convert/  a type is declared by an instance of a type still being declared
+#   validgenerics/  all three, with types declared through each other
+#
+# The wrong printf verbs print the types and show that the packages are analyzed.
+# The invalid forms are in crates/guff-types/tests/late_instances.rs and
+# valid_generics.rs.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unparam
+    - unused
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: false

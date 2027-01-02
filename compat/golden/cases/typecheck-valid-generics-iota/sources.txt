@@ -1,0 +1,6 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+iota/iota.go  compat/golden/cases/typecheck-valid-generics-iota/iota/iota.go
+funcs/funcs.go  compat/golden/cases/typecheck-valid-generics-iota/funcs/funcs.go
+convert/convert.go  compat/golden/cases/typecheck-valid-generics-iota/convert/convert.go
+validgenerics/validgenerics.go  crates/guff-packages/tests/testdata/compile_errors/validgenerics/validgenerics.go

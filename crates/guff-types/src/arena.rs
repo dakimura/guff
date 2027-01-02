@@ -819,18 +819,19 @@ impl TypeArena {
         }
     }
 
-    /// Every instance that has no underlying, in id order.
+    /// Every instance from `first` on that has no underlying, in id order.
     ///
     /// The base is not walked: it holds every type of every dependency
     /// (hundreds of thousands), it is the same for each package checked over
     /// it, and only a handful of its elements qualify
     /// (docs/PERF_TASKS_V9.md §V9-128).
-    pub(crate) fn instances_without_underlying(&self) -> impl Iterator<Item = TypeId> + '_ {
+    pub(crate) fn instances_without_underlying(&self, first: TypeId) -> impl Iterator<Item = TypeId> + '_ {
         let (base, _) = self.types.parts();
-        let overlay = base.len() + 1..=self.len();
+        let overlay = first.index().max(base.len() + 1)..=self.len();
         self.base_open_instances
             .iter()
             .copied()
+            .filter(move |id| id.index() >= first.index())
             .chain(overlay.map(TypeId::from_index))
             .filter(|&id| is_open_instance(self.get(id)))
     }

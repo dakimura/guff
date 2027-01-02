@@ -832,8 +832,26 @@ pub fn infer_explained(
         for &index in &dirty {
             let t0 = inferred[index].expect("dirty entries are Some");
             let mut ctxt = Context::new();
-            let t1 = subst(type_arena, object_arena, &smap, None, &mut ctxt, t0);
+            let mut t1 = subst(type_arena, object_arena, &smap, None, &mut ctxt, t0);
             if t1 != t0 {
+                // `f(g)` with `f[P any](P)` and `g[Q int](Q)` infers the
+                // generic signature of `g` for `P`. Once its own type
+                // parameters are substituted it is not generic anymore, and
+                // must not say so: it would not be identical to the
+                // instantiated argument (go.dev/issue/59953).
+                let generic = match type_arena.get(t1) {
+                    TypeData::Signature(s) if s.tparams.as_ref().is_some_and(|l| !l.is_empty()) => {
+                        Some((s.recv(), s.params(), s.results(), s.variadic()))
+                    }
+                    _ => None,
+                };
+                if let Some((recv, params, results, variadic)) =
+                    generic.filter(|_| !is_parameterized(type_arena, object_arena, tparams, t1))
+                {
+                    t1 = crate::signature::new_signature_type(
+                        type_arena, recv, &[], &[], params, results, variadic,
+                    );
+                }
                 inferred[index] = Some(t1);
                 still_dirty.push(index);
             }

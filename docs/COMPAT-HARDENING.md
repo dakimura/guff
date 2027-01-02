@@ -42737,3 +42737,39 @@ go.mod の `go` が手元の Go より新しいときの警告ログ。
   `in call to N, cannot infer T (declared at …)`。
 
 e2e は `cli_test.rs` の `cli_run_reports_type_errors_in_files_given_as_arguments`（golden は `./...` しか渡せない）。
+
+### 2027-01-03 — 正しい generic のコードを「型エラー」と言っていた 3 形
+
+コンパイルの通る package を壊れていると報告していた。そうなると、その package のほかの指摘も全部消える。
+前項の「正しいコードを壊れていると言う」3 つで、どれも `./...` でも出る。
+
+1. **宣言の途中の型の instance で宣言した型**（`type Foo[P any] struct{ b *Bar[P] }` と `type Bar[Q any] Foo[Q]`）: `Bar` は `Foo` の
+   途中で宣言されるので、`Foo[Q]` はまだ展開できない。`Bar` はそれを待つが、知らせる処理が無く、underlying は無効な型のまま
+   だった。変換だけでなく、フィールド・添字・代入もエラーになっていた。
+   - `Foo` の宣言が終わったら、待たれている instance を展開する（`resolve_pending_underlying`）。
+   - 待っている間の `Bar` は右辺に `Foo[Q]` を持つ（`set_waiting_rhs`）。その間に作った `Bar[int]` は無効にならず、後で展開される。
+   - 途中で作られた instance は、宣言が終わり次第埋める。次の宣言の配列長が評価することがある
+     （`type C [unsafe.Sizeof(Bar[int]{})]int`）。定数・変数の初期化子の前にも、もう一度埋める。
+   - `Bar[int]` は `Foo[int]` の underlying を共有する（上流の `resolveUnderlying` と同じ）。写しを作る実装も試したが、1 つの型を
+     100 個が待つ形で 7.0 GB・4 秒になった。共有すると 26 MB・0.01 秒。
+   - 終わらない展開（必ずエラーになるプログラム）は、そうと分かった後は 1 回につき 100 instance で止める（`MAX_ENDLESS`）。
+     待っている型と組み合わさると、宣言 4 つで 9 秒かかる形があった。残りは使うときに展開する。
+2. **generic 関数を generic 関数に渡す `f(g)`**: 推論した型引数の signature に、型パラメータの一覧が残っていた。上流の `infer` は、
+   もう generic でない signature から一覧を外す（go.dev/issue/59953）。
+3. **`const` の中の関数リテラルの `iota`**: 本体は後で検査するので、リテラルを見た時点の値を渡す（go.dev/issue/22345）。
+   別の宣言に移るときは外す（`const A = len(x); var x = [1]int{iota}` はエラー。main では通っていた）。
+
+右辺が残るので、右辺だけで循環する generic 型（`type A[P any] B[P]; type B[P any] A[P]`）も報告する。これまでは終了コード 0 だった。
+
+測定（2.16.0、go1.27.5）: 宣言を並べ替えた乱数 400 本のうち `go vet` が通る 326 本で、誤ったエラーは 113 本 → 0。通らない 74 本は
+どれも報告する。型を別の package から使う乱数 1,400 module でも、有効か無効かの判定は全部 `go vet` と同じ（旧版は 485 で違う）。
+`internal/types/testdata` 373 本では 5 ファイルの出力が変わり、消えた行に正しいものは無い。増えた行のうち 2 行
+（issue49043）は上流と位置が違う。golden は `typecheck-valid-generics-iota`、壊れた形は `guff-types/tests/late_instances.rs` と `valid_generics.rs`。
+
+**前項の「312 が一致」は多く数えている**: 測定の設定に `max-same-issues: 0` が無く、同じ文言は 3 件までしか比べていなかった。
+上限を外して残る差のうち、行数の多いもの（未着手、次の候補）:
+
+- `in call to f, cannot infer P (declared at …)`: guff は `cannot infer type arguments in call`（32 行）。部分的に型引数を書いた形
+  （`cannot infer the remaining type arguments`、15 行）も別の文言。
+- generic の再帰型の循環: 上流は instance を書いた場所に出し、`refers to` の行が続く。guff は宣言の位置に 1 行だけ。
+- **壊れたコードを通して終了コード 0**: map のキーにできない generic の instance（`map[B[[]int]]int`）。

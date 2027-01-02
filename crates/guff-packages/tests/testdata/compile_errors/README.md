@@ -34,6 +34,7 @@ does not parse it asks the compiler (`compiler_syntax_errors`).
 | `lexical` | a malformed number and a type error: the compiler goes on to check the types | `typecheck-syntax-lexical` |
 | `params` | parameter lists where a name or a type is missing | `typecheck-params` |
 | `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
+| `validgenerics` | code that compiles: generic types declared through each other, `f(g)` with both generic, `iota` in a function literal | `typecheck-valid-generics-iota` |
 
 Not covered by a golden case, because guff does not phrase them: what only the
 compiler's parser refuses, in a package go/parser accepts (`switch t = t.(type)`,

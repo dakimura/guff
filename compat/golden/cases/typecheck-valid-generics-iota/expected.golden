@@ -1,0 +1,90 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-valid-generics-iota
+# Produced by running golangci-lint on compat/golden/cases/typecheck-valid-generics-iota/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+convert/convert.go:27:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+convert/convert.go:27:14:govet::printf: fmt.Printf format %s has arg b.p of wrong type int
+convert/convert.go:28:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+convert/convert.go:28:14:govet::printf: fmt.Printf format %s has arg b.x.x.p of wrong type int
+convert/convert.go:29:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+convert/convert.go:29:14:govet::printf: fmt.Printf format %d has arg z.x.z.p of wrong type string
+convert/convert.go:30:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+convert/convert.go:30:14:govet::printf: fmt.Printf format %s has arg b.toFoo().toBar().value().p of wrong type int
+convert/convert.go:50:2:unused::field s is unused
+convert/convert.go:61:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+convert/convert.go:61:14:govet::printf: fmt.Printf format %s has arg g.g.p of wrong type int
+convert/convert.go:62:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type bool
+convert/convert.go:62:14:govet::printf: fmt.Printf format %d has arg w.w.p of wrong type bool
+convert/convert.go:63:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+convert/convert.go:63:14:govet::printf: fmt.Printf format %d has arg s.a of wrong type string
+convert/convert.go:85:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+convert/convert.go:85:14:govet::printf: fmt.Printf format %s has arg f(f) of wrong type int
+convert/convert.go:100:29:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+convert/convert.go:100:30:govet::printf: fmt.Sprintf format %s has arg c.p of wrong type int
+funcs/funcs.go:33:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type []int
+funcs/funcs.go:33:14:govet::printf: fmt.Printf format %s has arg f(ret)(1) of wrong type []int
+funcs/funcs.go:34:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+funcs/funcs.go:34:14:govet::printf: fmt.Printf format %s has arg f(elems)([]int{1}) of wrong type int
+funcs/funcs.go:35:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+funcs/funcs.go:35:14:govet::printf: fmt.Printf format %d has arg f(part[string])("a", 1) of wrong type string
+funcs/funcs.go:36:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type []int
+funcs/funcs.go:36:14:govet::printf: fmt.Printf format %s has arg cmp(ret) of wrong type []int
+iota/iota.go:10:39:staticcheck::QF1011: could omit type [iota]int from declaration; it will be inferred from the right-hand side
+iota/iota.go:11:39:staticcheck::QF1011: could omit type [iota]int from declaration; it will be inferred from the right-hand side
+iota/iota.go:31:9:staticcheck::QF1011: could omit type [c]int from declaration; it will be inferred from the right-hand side
+iota/iota.go:32:9:staticcheck::QF1011: could omit type [iota]int from declaration; it will be inferred from the right-hand side
+iota/iota.go:33:18:govet::printf: fmt.Printf format %d has arg "b" of wrong type string
+iota/iota.go:57:17:govet::printf: fmt.Printf format %s has arg i of wrong type int
+validgenerics/validgenerics.go:8:2:unused::field next is unused
+validgenerics/validgenerics.go:9:2:unused::field val is unused
+validgenerics/validgenerics.go:14:18:unused::func (*Bar[R]).foo is unused
+validgenerics/validgenerics.go:16:18:unused::func (*Foo[R]).bar is unused
+validgenerics/validgenerics.go:18:17:unused::func Bar[R].value is unused
+validgenerics/validgenerics.go:20:6:unused::func bars is unused
+validgenerics/validgenerics.go:21:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:21:14:govet::printf: fmt.Printf format %s has arg b.next.next.val of wrong type int
+validgenerics/validgenerics.go:22:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:22:14:govet::printf: fmt.Printf format %s has arg (*Foo[int])(b).val of wrong type int
+validgenerics/validgenerics.go:23:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+validgenerics/validgenerics.go:23:14:govet::printf: fmt.Printf format %d has arg Bar[string](f).val of wrong type string
+validgenerics/validgenerics.go:24:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:24:14:govet::printf: fmt.Printf format %s has arg b.foo().bar().val of wrong type int
+validgenerics/validgenerics.go:38:6:unused::func literals is unused
+validgenerics/validgenerics.go:39:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:39:14:govet::printf: fmt.Printf format %s has arg len(List[int](l)) of wrong type int
+validgenerics/validgenerics.go:41:14:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:41:15:govet::printf: fmt.Printf format %s has arg f(Func1[int](Func[int](f))) of wrong type int
+validgenerics/validgenerics.go:44:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:44:14:govet::printf: fmt.Printf format %s has arg j.get(i) of wrong type int
+validgenerics/validgenerics.go:49:2:unused::field up is unused
+validgenerics/validgenerics.go:50:2:unused::field n is unused
+validgenerics/validgenerics.go:55:2:unused::field up is unused
+validgenerics/validgenerics.go:56:2:unused::field val is unused
+validgenerics/validgenerics.go:60:5:unused::var plain is unused
+validgenerics/validgenerics.go:62:6:unused::func mixed is unused
+validgenerics/validgenerics.go:63:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:63:14:govet::printf: fmt.Printf format %s has arg (*Plain)(g).up.up.n of wrong type int
+validgenerics/validgenerics.go:64:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+validgenerics/validgenerics.go:64:14:govet::printf: fmt.Printf format %d has arg (*Generic2[string])(p).up.val of wrong type string
+validgenerics/validgenerics.go:65:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:65:14:govet::printf: fmt.Printf format %s has arg plain of wrong type int
+validgenerics/validgenerics.go:69:6:unused::func id is unused
+validgenerics/validgenerics.go:71:6:unused::func same is unused
+validgenerics/validgenerics.go:73:6:unused::func two is unused
+validgenerics/validgenerics.go:75:6:unused::func ints is unused
+validgenerics/validgenerics.go:77:6:unused::func result is unused
+validgenerics/validgenerics.go:79:6:unused::func on is unused
+validgenerics/validgenerics.go:81:6:unused::func take is unused
+validgenerics/validgenerics.go:83:6:unused::func functions is unused
+validgenerics/validgenerics.go:85:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:85:14:govet::printf: fmt.Printf format %s has arg same(ints(id))(1) of wrong type int
+validgenerics/validgenerics.go:87:13:staticcheck::SA5009: Printf format %d has arg #1 of wrong type string
+validgenerics/validgenerics.go:87:14:govet::printf: fmt.Printf format %d has arg a("") of wrong type string
+validgenerics/validgenerics.go:88:13:staticcheck::SA5009: Printf format %s has arg #1 of wrong type int
+validgenerics/validgenerics.go:88:14:govet::printf: fmt.Printf format %s has arg result(id) of wrong type int
+validgenerics/validgenerics.go:95:15:govet::printf: fmt.Printf format %s has arg [iota]int{} of wrong type [1]int
+validgenerics/validgenerics.go:102:24:govet::printf: fmt.Printf format %s has arg iota + zero of wrong type int

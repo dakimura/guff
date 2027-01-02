@@ -851,6 +851,8 @@ impl Checker {
         for obj in aliases {
             self.obj_decl(obj);
         }
+        // The initializers of constants and variables look into the types.
+        self.resolve_deferred_instances(crate::TypeId::from_index(1));
         for obj in others {
             self.obj_decl(obj);
         }
