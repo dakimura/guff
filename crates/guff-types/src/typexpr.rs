@@ -97,6 +97,22 @@ impl Checker {
         t
     }
 
+    /// Report the key type of a map type that cannot be compared. The checks
+    /// of other types were delayed as well, so `key` is fully set up.
+    fn check_map_key(&mut self, key: TypeId, pos: u32) {
+        self.expand_unexpanded(Some(key));
+        if crate::predicates::comparable(&mut self.types, &self.objects, &self.packages, key) {
+            return;
+        }
+        let why = if crate::predicates::is_type_param(&self.types, key) {
+            " (missing comparable constraint)"
+        } else {
+            ""
+        };
+        let key = self.type_str(key);
+        self.error(pos, Code::IncomparableMapKey, format!("invalid map key type {key}{why}"));
+    }
+
     /// Report `typ` if it is a constraint interface (`comparable`, `~int`,
     /// `int | string`, or an interface embedding one) used outside a type
     /// constraint, at `pos` (the type expression's start).
@@ -214,7 +230,16 @@ impl Checker {
             Expr::MapType(m) => {
                 let key = self.var_type(&m.key);
                 let elem = self.var_type(&m.value);
-                // DEFERRED (chunk 25): the `later` comparable-key-type check.
+                // spec: "The comparison operators == and != must be fully defined
+                // for operands of the key type; thus the key type must not be a
+                // function, map, or slice."
+                //
+                // Delayed because it requires fully set up types; it is safe to
+                // continue in any case (was go.dev/issue/6667).
+                let pos = crate::util::start_pos(&m.key).0 as u32;
+                if !matches!(self.types.get(key), TypeData::Basic(_)) {
+                    self.later(move |c| c.check_map_key(key, pos));
+                }
                 new_map(&mut self.types, key, elem)
             }
 

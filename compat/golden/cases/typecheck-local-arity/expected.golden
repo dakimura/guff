@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-local-arity
+# Produced by running golangci-lint on compat/golden/cases/typecheck-local-arity/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+localarity.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-local-arity\n./localarity.go:7:11: missing init expr for B\n./localarity.go:8:15: extra init expr 2\n./localarity.go:9:14: missing init expr for F\n./localarity.go:10:19: extra init expr "x"\n./localarity.go:11:8: missing init expr for H\n./localarity.go:12:8: missing init expr for I\n./localarity.go:13:21: extra init expr 3\n./localarity.go:20:3: extra init expr at ./localarity.go:19:21\n./localarity.go:21:9: missing init expr for F\n./localarity.go:26:6: missing init expr for R\n./localarity.go:26:6: too many errors

@@ -16,6 +16,70 @@
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
     },
+    "golden-typecheck-branches": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-branches": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "golden-typecheck-goto": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-goto": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "golden-typecheck-labels": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-labels": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "golden-typecheck-local-arity": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-local-arity": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "golden-typecheck-map-key": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-map-key": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "golden-typecheck-misplaced-branch": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-misplaced-branch": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "golden-typecheck-package-arity": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-package-arity": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "golden-typecheck-unchecked-body": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
+    "fix-typecheck-unchecked-body": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for code guff used to take for valid, or worded differently"
+    },
     "golden-typecheck-compile-order": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"

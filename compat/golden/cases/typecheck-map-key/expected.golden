@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-map-key
+# Produced by running golangci-lint on compat/golden/cases/typecheck-map-key/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+mapkey.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-map-key\n./mapkey.go:9:12: invalid map key type Del\n./mapkey.go:14:14: invalid map key type Cyc\n./mapkey.go:15:13: invalid map key type CycS\n./mapkey.go:34:8: undefined: undefined\n./mapkey.go:38:8: invalid map key type K (missing comparable constraint)\n./mapkey.go:40:8: invalid map key type N (missing comparable constraint)\n./mapkey.go:42:8: invalid map key type [2]K\n./mapkey.go:43:8: invalid map key type struct{k K}\n./mapkey.go:45:8: invalid map key type G[K]\n./mapkey.go:61:25: invalid map key type F\n./mapkey.go:61:25: too many errors

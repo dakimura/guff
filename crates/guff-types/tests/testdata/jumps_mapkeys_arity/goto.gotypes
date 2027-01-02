@@ -1,0 +1,17 @@
+5:7: goto L jumps over variable declaration at line 6
+12:7: goto L jumps over variable declaration at line 13
+20:8: goto L jumps over variable declaration at line 22
+29:8: goto L jumps over variable declaration at line 33
+31:7: goto L jumps over variable declaration at line 33
+40:7: goto L jumps into block
+47:7: goto L jumps into block
+58:7: goto L jumps into block
+64:8: goto L jumps into block
+71:7: goto L jumps into block
+79:7: goto L jumps into block
+87:7: goto L jumps into block
+96:7: label L not declared
+98:2: label L declared and not used
+101:8: goto M jumps over variable declaration at line 102
+109:7: goto M jumps into block
+120:7: goto L jumps over variable declaration at line 122

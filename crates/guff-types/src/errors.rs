@@ -104,7 +104,27 @@ impl Checker {
         }
 
         self.errors
-            .push(crate::api::TypeCheckError { pos, code, msg, at: 0 });
+            .push(crate::api::TypeCheckError { pos, code, msg, at: 0, at_line: false });
+    }
+
+    /// An error whose message ends with the position `at`
+    /// ([`crate::TypeCheckError::at`]).
+    pub(crate) fn error_at(&mut self, pos: u32, code: Code, msg: impl Into<String>, at: u32) {
+        let before = self.errors.len();
+        self.error(pos, code, msg);
+        if let Some(e) = self.errors.get_mut(before) {
+            e.at = at;
+        }
+    }
+
+    /// An error whose message ends with the line of `at`.
+    pub(crate) fn error_at_line(&mut self, pos: u32, code: Code, msg: impl Into<String>, at: u32) {
+        let before = self.errors.len();
+        self.error(pos, code, msg);
+        if let Some(e) = self.errors.get_mut(before) {
+            e.at = at;
+            e.at_line = true;
+        }
     }
 
     /// Remember the error state before a speculative evaluation (a type

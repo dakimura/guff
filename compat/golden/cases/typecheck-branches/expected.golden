@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-branches
+# Produced by running golangci-lint on compat/golden/cases/typecheck-branches/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-branches\n./a.go:4:13: cannot use "a" (untyped string constant) as int value in variable declaration\n./a.go:7:7: goto L jumps over declaration of c at ./a.go:11:4\n./a.go:8:6: declared and not used: a\n./a.go:8:9: declared and not used: b\n./a.go:9:8: label M not defined\n./a.go:11:2: declared and not used: c\n./b.go:4:2: break is not in a loop, switch, or select\n./b.go:8:17: cannot use 1 (untyped int constant) as string value in variable declaration\n./b.go:10:8: goto N jumps over declaration of s, t at ./b.go:12:7\n./b.go:12:23: continue is not in a loop\n./b.go:8:17: too many errors

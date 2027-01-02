@@ -21,6 +21,19 @@ pub fn expr_string(x: &Expr) -> String {
     buf
 }
 
+thread_local! {
+    static COMPILER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// [`expr_string`], or with `compiler` what the compiler writes
+/// (`syntax.String`), which has a function literal as `func() {…}`.
+pub(crate) fn expr_string_for(compiler: bool, x: &Expr) -> String {
+    COMPILER.set(compiler);
+    let s = expr_string(x);
+    COMPILER.set(false);
+    s
+}
+
 /// [`expr_string`] of a call held as a bare `CallExpr` (the built-in
 /// checker receives the call node, not the enclosing `Expr`).
 pub fn expr_string_call(c: &guff::ast::CallExpr) -> String {
@@ -61,10 +74,14 @@ pub fn write_expr(buf: &mut String, x: &Expr) {
         Expr::BasicLit(l) => buf.push_str(&l.value),
 
         Expr::FuncLit(f) => {
-            buf.push('(');
-            buf.push_str("func");
+            let compiler = COMPILER.get();
+            buf.push_str(if compiler { "func" } else { "(func" });
             write_sig_expr(buf, &f.ty);
-            buf.push_str(" literal)"); // shortened
+            buf.push_str(match &f.body.list[..] {
+                _ if !compiler => " literal)", // shortened
+                [] => " {}",
+                _ => " {…}",
+            });
         }
 
         Expr::CompositeLit(c) => {

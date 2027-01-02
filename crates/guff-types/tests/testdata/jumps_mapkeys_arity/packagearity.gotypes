@@ -1,0 +1,21 @@
+6:10: missing init expr for B
+7:14: extra init expr 2
+8:13: missing init expr for F
+9:18: extra init expr "x" + "y"
+10:20: extra init expr 3
+14:2: extra init expr at 13:2
+15:10: missing init expr for LF
+21:5: missing init expr for R
+24:12: assignment mismatch: 2 variables but 1 value
+25:12: extra init expr 2
+26:11: missing init expr for f
+27:18: extra init expr two()
+28:16: assignment mismatch: 2 variables but 1 value
+29:16: extra init expr 2
+30:11: missing init expr for n
+31:15: assignment mismatch: 3 variables but two returns 2 values
+32:9: multiple-value two() (value of type (int, int)) in single-value context
+33:12: multiple-value two() (value of type (int, int)) in single-value context
+33:22: extra init expr 2
+34:11: missing init expr for z
+34:15: undefined: undefined

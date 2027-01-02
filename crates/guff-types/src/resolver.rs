@@ -36,7 +36,7 @@
 
 use crate::hash::HashMap;
 
-use guff::ast::{Decl, Expr, FuncDecl, ImportSpec, Spec};
+use guff::ast::{Decl, Expr, FuncDecl, ImportSpec, Spec, ValueSpec};
 use guff::Token;
 use guff_constant::make_int64;
 use guff_types_errors::Code;
@@ -306,36 +306,45 @@ impl Checker {
         }
     }
 
-    /// Checks that a const/var spec's LHS names and RHS init values have
-    /// matching counts. Equivalent to `Checker.arityMatch` (const/var paths).
-    /// `const_decl` mirrors Go's `init != nil` (constants get their values via
-    /// the inherited `last` spec; vars are passed `nil`). Positions for the
-    /// "extra init expr at" sub-message are dropped (D07).
-    fn arity_match(
-        &mut self,
-        names: &[String],
-        values_len: usize,
-        has_type: bool,
-        names_pos: u32,
-        const_decl: bool,
-    ) {
-        let l = names.len();
-        let r = values_len;
+    /// Checks that the names of a const or var declaration `s` and its values
+    /// match in number. For a const declaration `init` is the spec its values
+    /// come from, if any (an earlier one when they are inherited).
+    ///
+    /// Equivalent to `Checker.arityMatch`, and types2's `arity`. go/types
+    /// calls it before it declares (or checks) the names, types2 after.
+    pub(crate) fn arity_match(&mut self, s: &ValueSpec, init: Option<Option<&ValueSpec>>) {
+        let values: &[Expr] = match init {
+            Some(from) => from.map_or(&[], |from| &from.values),
+            None => &s.values,
+        };
+        let (l, r) = (s.names.len(), values.len());
         let code = Code::WrongAssignCount;
-        if !const_decl && r == 0 {
-            // var decl w/o init expr — fine as long as it has a type.
-            if !has_type {
-                self.error(names_pos, code, "missing type or init expr");
+        let pos = s.names.first().map_or(0, |n| n.pos().0 as u32);
+        if init.is_none() && r == 0 {
+            // var decl w/o init expr
+            if s.ty.is_none() {
+                self.error(pos, code, "missing type or init expr");
             }
         } else if l < r {
-            self.error(names_pos, code, "extra init expr");
-        } else if l > r && (const_decl || r != 1) {
+            let extra = &values[l];
+            match init.flatten() {
+                // "inherited": go/types writes where the other spec is, the
+                // compiler where the value is.
+                Some(from) if !std::ptr::eq(from, s) => {
+                    let spec = from.names.first().map_or(guff::Pos(0), |n| n.pos());
+                    let at = crate::util::err_pos(crate::util::syntax_pos(extra), spec);
+                    self.error_at(pos, code, "extra init expr", at);
+                }
+                _ => {
+                    let at = crate::util::start_pos(extra).0 as u32;
+                    let expr = crate::exprstring::expr_string_for(!self.conf.go_types_positions, extra);
+                    self.error(at, code, format!("extra init expr {expr}"));
+                }
+            }
+        } else if l > r && (init.is_some() || r != 1) {
             // if r == 1 it may be a multi-valued function; can't say yet.
-            self.error(
-                names_pos,
-                code,
-                format!("missing init expr for {}", names[r]),
-            );
+            let n = &s.names[r];
+            self.error(n.pos().0 as u32, code, format!("missing init expr for {}", n.name));
         }
     }
 
@@ -412,6 +421,7 @@ impl Checker {
                         // values, for inherited constant initializers.
                         let mut last_type: Option<guff::NodeId> = None;
                         let mut last_values: Vec<guff::NodeId> = Vec::new();
+                        let mut last_spec: Option<&ValueSpec> = None;
                         let mut have_last = false;
 
                         for (iota, spec) in gd.specs.iter().enumerate() {
@@ -439,6 +449,7 @@ impl Checker {
                                                 .iter()
                                                 .filter_map(|e| guff::NodeId::from_u32(e.id()))
                                                 .collect();
+                                            last_spec = Some(vs);
                                             have_last = true;
                                             inherited = false;
                                         } else if !have_last {
@@ -450,15 +461,9 @@ impl Checker {
 
                                         let names: Vec<String> =
                                             vs.names.iter().map(|n| n.name.clone()).collect();
-                                        let names_pos =
-                                            vs.names.first().map(|n| n.pos().0 as u32).unwrap_or(0);
-                                        self.arity_match(
-                                            &names,
-                                            last_values.len(),
-                                            last_type.is_some(),
-                                            names_pos,
-                                            true,
-                                        );
+                                        if self.conf.go_types_positions {
+                                            self.arity_match(vs, Some(last_spec));
+                                        }
 
                                         let iota_val = make_int64(iota as i64);
                                         for (i, name) in names.iter().enumerate() {
@@ -487,19 +492,16 @@ impl Checker {
                                             self.declare_pkg_obj(name, obj, d);
                                             self.record_def(&vs.names[i], Some(obj));
                                         }
+                                        if !self.conf.go_types_positions {
+                                            self.arity_match(vs, Some(last_spec));
+                                        }
                                     }
                                     Some(Token::VAR) => {
                                         let names: Vec<String> =
                                             vs.names.iter().map(|n| n.name.clone()).collect();
-                                        let names_pos =
-                                            vs.names.first().map(|n| n.pos().0 as u32).unwrap_or(0);
-                                        self.arity_match(
-                                            &names,
-                                            vs.values.len(),
-                                            vs.ty.is_some(),
-                                            names_pos,
-                                            false,
-                                        );
+                                        if self.conf.go_types_positions {
+                                            self.arity_match(vs, None);
+                                        }
 
                                         if let Some(ty) = &vs.ty {
                                             self.syntax.insert_expr(ty);
@@ -561,6 +563,9 @@ impl Checker {
                                             };
                                             self.declare_pkg_obj(name, obj, d);
                                             self.record_def(&vs.names[i], Some(obj));
+                                        }
+                                        if !self.conf.go_types_positions {
+                                            self.arity_match(vs, None);
                                         }
                                     }
                                     _ => {

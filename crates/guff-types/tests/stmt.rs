@@ -434,7 +434,10 @@ fn range_over_non_iterable_errors() {
 
 #[test]
 fn break_outside_loop_errors() {
-    let check = run_body("package p\nfunc f() { break }\n");
+    // The compiler's errors for branches come from a pass over the whole body.
+    let (mut check, body) = checker_with_body("package p\nfunc f() { break }\n");
+    check.conf.go_types_positions = true;
+    check.stmt(StmtContext::EMPTY, &body[0]);
     assert!(
         check
             .errors

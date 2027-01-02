@@ -42775,3 +42775,39 @@ e2e は `cli_test.rs` の `cli_run_reports_type_errors_in_files_given_as_argumen
   （`cannot infer the remaining type arguments`、15 行）も別の文言。
 - generic の再帰型の循環: 上流は instance を書いた場所に出し、`refers to` の行が続く。guff は宣言の位置に 1 行だけ。
 - **壊れたコードを通して終了コード 0**: map のキーにできない generic の instance（`map[B[[]int]]int`）。
+
+### 2027-01-03（続き）— 壊れたコードに 0 件・終了コード 0 を返していた 3 形（`goto`・map のキー・関数内の `const`）
+
+`go build` が拒否する package を、guff は「指摘なし」で通していた。CI で使うと気付けない。
+
+1. **`goto`**: 宣言を越える・ブロックの中へ入る `goto` を、関数のどこかにラベルがあれば認めていた。
+2. **map のキー**: 比較できない型（`map[func()]bool`、`map[B[[]int]]int`、制約の無い型パラメータ）を検査していなかった。
+3. **個数**: 関数内の `const A, B = 1`・`const C = 1, 2` を検査していなかった。package の `const`・`var` は報告していたが、
+   位置がいつも先頭の名前だった（上流は余った値か、足りない名前を指す）。
+
+分岐のエラーは、コンパイラと go/types で**別の実装**になる。両方移植した。
+- ディレクトリ引数（コンパイラ）は `syntax/branches.go`＝`branches.rs`。文言が違う（`label L defined and not used`、
+  `break is not in a loop, switch, or select`、`goto L jumps over declaration of x at …`）。パーサが見つけるので、どの型エラーより
+  先に数える。10 件で止まるときに出る行が変わる。今までは go/types の文言を出していた。
+- ファイル引数と、壊れた import のある root は go/types の `labels.go`＝`labels.rs`。
+- 個数の検査も、go/types は宣言の前、types2 は後に行う。
+
+測定（2.16.0、go1.27.5）: 手書きの 10 package を両方の渡し方で、20 通り全部一致（直す前は 5）。乱数の関数 1,000 個（ファイル引数）で差 0。
+乱数の package 1,120 個で `go list -e -export` の報告 1,069 件と比べ、違うのは 130 件。全部、前からある generic の循環の位置と
+`refers to` の行で、それを除くと 0。`internal/types/testdata` 373 本では、増えた行は全部上流どおりで、消えた行に上流の行は無い。
+正しいコードでは、Go の std・cmd と corpus の 125 repo で出力が 1 行も変わらない。
+
+golden は `typecheck-goto`・`-labels`・`-misplaced-branch`・`-branches`・`-map-key`・`-local-arity`・`-package-arity`・
+`-unchecked-body`・`-valid-jumps-map-keys`。golden は 1 package 10 件までなので、全部の行は `guff-types/tests/jumps_mapkeys_arity.rs` が見る。
+
+分岐のエラーは、型検査が届かない関数（`var a = 1, func() { break }` の余った値）にもある。エラーのある package に限り、
+構文木をもう一度歩いて集める。
+
+**直さないこと**: `f(chans[0])` の引数は 2 回評価され、後回しの検査も 2 回積まれる。上流も同じ（`genericExprList`）で、同じエラーは
+表示のときに 1 つになる。1 回目の分を `delayed` から捨てると、そのとき初めて解決した `chans` の宣言の中の関数が検査されず、
+正しい `internal/fmtsort` のテストを `"cmp" imported and not used` と言う（一度そう書いて、std で見つけた）。
+
+**測り方の注意**: 上流は最初に失敗した package で run を打ち切るので、壊れた package を並べて `./...` で比べても数件しか出ない
+（280 個中 3 個だった）。`go list -e -export -json=ImportPath,Error ./...` は全部返し、文言は同じ。
+
+残り（未着手）: `in call to f, cannot infer P (declared at …)` の文言、generic の循環の位置と `refers to` の行、`~x` の文言。

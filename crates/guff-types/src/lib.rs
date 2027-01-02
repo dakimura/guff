@@ -30,6 +30,7 @@ pub mod arena;
 pub mod array;
 pub mod assignments;
 pub mod basic;
+mod branches;
 pub mod builtins;
 pub mod call;
 pub mod chan;

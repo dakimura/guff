@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-goto
+# Produced by running golangci-lint on compat/golden/cases/typecheck-goto/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+goto.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-goto\n./goto.go:5:7: goto L jumps over declaration of x at ./goto.go:6:6\n./goto.go:12:7: goto L jumps over declaration of x at ./goto.go:13:4\n./goto.go:20:8: goto L jumps over declaration of x at ./goto.go:22:6\n./goto.go:29:8: goto L jumps over declaration of z at ./goto.go:33:4\n./goto.go:31:7: goto L jumps over declaration of z at ./goto.go:33:4\n./goto.go:40:7: goto L jumps into block starting at ./goto.go:41:7\n./goto.go:47:7: goto L jumps into block starting at ./goto.go:49:9\n./goto.go:58:7: goto L jumps into block starting at ./goto.go:55:6\n./goto.go:64:8: goto L jumps into block starting at ./goto.go:65:2\n./goto.go:71:7: goto L jumps into block starting at ./goto.go:73:2\n./goto.go:71:7: too many errors

@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-labels
+# Produced by running golangci-lint on compat/golden/cases/typecheck-labels/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+labels.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-labels\n./labels.go:5:7: label L not defined\n./labels.go:7:9: break label not defined: M\n./labels.go:8:12: continue label not defined: N\n./labels.go:13:1: label L defined and not used\n./labels.go:14:1: label M defined and not used\n./labels.go:24:1: label L already defined at ./labels.go:20:1\n./labels.go:26:9: invalid break label L\n./labels.go:34:2: label L already defined at ./labels.go:32:1\n./labels.go:42:10: invalid break label L\n./labels.go:49:13: invalid continue label M\n./labels.go:49:13: too many errors

@@ -166,6 +166,8 @@ pub struct Checker {
     // ---- diagnostics -----------------------------------------------------
     /// Collected errors. Go reports eagerly; we collect (§6.6).
     pub errors: Vec<TypeCheckError>,
+    /// Whether a body was found to have an error for a branch (`branches.rs`).
+    pub(crate) branch_errors: bool,
     /// First error encountered (message), mirroring Go's `firstErr`.
     pub first_err: Option<String>,
 
@@ -595,6 +597,7 @@ impl Checker {
             info: Info::default(),
             next_id: 1,
             errors: Vec::new(),
+            branch_errors: false,
             first_err: None,
             files: Vec::new(),
             syntax: crate::syntax_index::SyntaxIndex::default(),
@@ -777,6 +780,7 @@ impl Checker {
             info: Info::default(),
             next_id: 1,
             errors: Vec::new(),
+            branch_errors: false,
             first_err: None,
             files: Vec::new(),
             syntax: crate::syntax_index::SyntaxIndex::default(),
@@ -1113,6 +1117,7 @@ impl Checker {
         if self.first_err.is_none() {
             self.monomorph();
         }
+        self.report_branches();
 
         // Record the package's directly imported packages (Go:
         // `Package.Imports()`). Decoded (export-data) packages get this from

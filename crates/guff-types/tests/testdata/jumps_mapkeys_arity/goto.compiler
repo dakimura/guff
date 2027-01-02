@@ -1,0 +1,17 @@
+5:7: goto L jumps over declaration of x at 6:6
+12:7: goto L jumps over declaration of x at 13:4
+20:8: goto L jumps over declaration of x at 22:6
+29:8: goto L jumps over declaration of z at 33:4
+31:7: goto L jumps over declaration of z at 33:4
+40:7: goto L jumps into block starting at 41:7
+47:7: goto L jumps into block starting at 49:9
+58:7: goto L jumps into block starting at 55:6
+64:8: goto L jumps into block starting at 65:2
+71:7: goto L jumps into block starting at 73:2
+79:7: goto L jumps into block starting at 81:2
+87:7: goto L jumps into block starting at 90:2
+96:7: label L not defined
+98:2: label L defined and not used
+101:8: goto M jumps over declaration of y at 102:5
+109:7: goto M jumps into block starting at 111:6
+120:7: goto L jumps over declaration of x at 122:4

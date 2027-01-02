@@ -1,0 +1,41 @@
+7:11: missing init expr for B
+8:15: extra init expr 2
+9:14: missing init expr for F
+10:19: extra init expr "x"
+11:8: missing init expr for H
+12:8: missing init expr for I
+13:21: extra init expr 3
+20:3: extra init expr at 19:21
+21:9: missing init expr for F
+26:6: missing init expr for R
+29:3: missing init expr for X
+35:13: assignment mismatch: 2 variables but 1 value
+36:13: extra init expr 2
+37:9: declared and not used: e
+37:12: missing init expr for f
+37:12: declared and not used: f
+38:6: declared and not used: g
+38:9: declared and not used: h
+38:19: extra init expr 3
+39:9: declared and not used: j
+39:17: assignment mismatch: 2 variables but 1 value
+40:6: declared and not used: k
+40:17: extra init expr 2
+41:6: declared and not used: l
+41:9: declared and not used: m
+41:12: missing init expr for n
+41:12: declared and not used: n
+42:6: declared and not used: o
+42:12: declared and not used: q
+42:16: assignment mismatch: 3 variables but two returns 2 values
+43:6: declared and not used: r
+43:10: multiple-value two() (value of type (int, int)) in single-value context
+44:6: declared and not used: s
+44:9: declared and not used: t
+44:13: multiple-value two() (value of type (int, int)) in single-value context
+44:23: extra init expr 2
+45:6: declared and not used: x
+45:9: declared and not used: y
+45:12: missing init expr for z
+45:12: declared and not used: z
+45:16: undefined: undefined

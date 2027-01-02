@@ -1,0 +1,39 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh typecheck-valid-jumps-map-keys
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/typecheck-valid-jumps-map-keys/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/validjumps/validjumps.go
++++ b/validjumps/validjumps.go
+@@ -13,7 +13,6 @@
+ 
+ func overConst() {
+ 	goto L
+-	const c = 1
+ 	type t int
+ L:
+ 	fmt.Printf("%s", 1)
+@@ -28,10 +27,6 @@
+ 
+ func inner(b bool) {
+ 	goto L
+-	{
+-		x := 1
+-		_ = x
+-	}
+ 	if y := 1; b {
+ 		_ = y
+ 	}
+@@ -58,7 +53,6 @@
+ func assign() {
+ 	var x int
+ 	goto L
+-	x = 1
+ L:
+ 	_ = x
+ }

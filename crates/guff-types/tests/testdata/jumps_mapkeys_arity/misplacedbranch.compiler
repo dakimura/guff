@@ -1,0 +1,11 @@
+5:2: break is not in a loop, switch, or select
+6:2: continue is not in a loop
+8:3: break is not in a loop, switch, or select
+12:3: continue is not in a loop
+15:4: fallthrough statement out of place
+18:3: cannot fallthrough final case in switch
+22:3: fallthrough statement out of place
+34:3: cannot fallthrough in type switch
+39:3: fallthrough statement out of place
+45:4: break is not in a loop, switch, or select
+47:3: fallthrough statement out of place

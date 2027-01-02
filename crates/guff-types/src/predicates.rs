@@ -1039,6 +1039,9 @@ pub fn comparable_type(
                 Err(TypeError::new("incomparable types in type set", Vec::new()))
             }
         }
+        // A type that was never set up (an instance whose expansion does not
+        // end, which is an error of its own) is like an invalid one.
+        TypeData::Named(_) | TypeData::Alias(_) => Ok(()),
         _ => Err(TypeError::default()),
     }
 }

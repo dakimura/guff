@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-misplaced-branch
+# Produced by running golangci-lint on compat/golden/cases/typecheck-misplaced-branch/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+misplacedbranch.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-misplaced-branch\n./misplacedbranch.go:5:2: break is not in a loop, switch, or select\n./misplacedbranch.go:6:2: continue is not in a loop\n./misplacedbranch.go:8:3: break is not in a loop, switch, or select\n./misplacedbranch.go:12:3: continue is not in a loop\n./misplacedbranch.go:15:4: fallthrough statement out of place\n./misplacedbranch.go:18:3: cannot fallthrough final case in switch\n./misplacedbranch.go:22:3: fallthrough statement out of place\n./misplacedbranch.go:34:3: cannot fallthrough in type switch\n./misplacedbranch.go:39:3: fallthrough statement out of place\n./misplacedbranch.go:45:4: break is not in a loop, switch, or select\n./misplacedbranch.go:39:3: too many errors

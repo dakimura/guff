@@ -623,7 +623,11 @@ impl Checker {
         self.env.iota = saved_iota;
 
         // Resolve labels (declared/used/placement) across the whole body.
-        self.labels(body);
+        if self.conf.go_types_positions {
+            self.labels(body);
+        } else {
+            self.note_branches(body);
+        }
 
         // Report local variables that were declared but never used.
         self.usage(fscope);
@@ -1489,8 +1493,9 @@ impl Checker {
 
             Stmt::BranchStmt(s) => {
                 if s.label.is_some() {
-                    // DEFERRED (labels.go 2nd pass): labelled break/continue/goto
-                    // are resolved separately; nothing to check inline.
+                    // checked in the 2nd pass (`labels`)
+                } else if !self.conf.go_types_positions {
+                    // The compiler has its own pass for branches (`branches.rs`).
                 } else {
                     match s.tok {
                         Token::BREAK => {

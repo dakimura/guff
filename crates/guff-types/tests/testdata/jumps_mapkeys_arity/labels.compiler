@@ -1,0 +1,14 @@
+5:7: label L not defined
+7:9: break label not defined: M
+8:12: continue label not defined: N
+13:1: label L defined and not used
+14:1: label M defined and not used
+24:1: label L already defined at 20:1
+26:9: invalid break label L
+34:2: label L already defined at 32:1
+42:10: invalid break label L
+49:13: invalid continue label M
+56:9: invalid break label N
+64:9: invalid break label A
+73:10: invalid break label L
+83:13: invalid continue label L

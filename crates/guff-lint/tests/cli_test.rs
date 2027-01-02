@@ -3604,6 +3604,15 @@ fn cli_run_reports_type_errors_in_files_given_as_arguments() {
             &["a/a.go"],
             vec!["a/a.go:4:10: invalid operation: cannot take address of (n + 1) (value of type int) (typecheck)"],
         ),
+        (
+            "messages that end with a position",
+            &[("a/a.go", "package a\n\nconst (\n\tA, B = 1, 2\n\tC\n)\n\nfunc F() {\n\tgoto L\n\tvar x int\n\t_ = x\nL:\n}\n")],
+            &["a/a.go"],
+            vec![
+                "a/a.go:5:2: extra init expr at a/a.go:4:2 (typecheck)",
+                "a/a.go:9:7: goto L jumps over variable declaration at line 10 (typecheck)",
+            ],
+        ),
         ("invalid directive", &[("a/a.go", "//go:debug zork=1\npackage main\n\nfunc main() {}\n")], &["a/a.go"], vec![]),
         ("no body", &[("a/a.go", "package a\n\nfunc F()\n")], &["a/a.go"], vec![]),
         (

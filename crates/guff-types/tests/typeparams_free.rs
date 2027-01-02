@@ -35,7 +35,7 @@ func freeSlice[T any](x []T)                             {}
 func freeArray[T any](x [4]T)                            {}
 func freePointer[T any](x *T)                            {}
 func freeChan[T any](x chan T)                           {}
-func freeMapKey[T any](x map[T]int)                      {}
+func freeMapKey[T comparable](x map[T]int)                      {}
 func freeMapElem[T any](x map[string]T)                  {}
 func freeStruct[T any](x struct{ F T })                  {}
 func freeSignature[T any](x func(int) (T, error))        {}

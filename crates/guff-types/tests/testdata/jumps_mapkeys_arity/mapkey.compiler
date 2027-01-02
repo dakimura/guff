@@ -1,0 +1,32 @@
+9:12: invalid map key type Del
+14:14: invalid map key type Cyc
+15:13: invalid map key type CycS
+19:12: invalid map key type func(int)
+20:8: invalid map key type map[int]int
+21:8: invalid map key type []int
+22:8: invalid map key type F
+23:8: invalid map key type S
+24:8: invalid map key type A
+25:8: invalid map key type G[[]int]
+27:8: invalid map key type Alias
+28:8: invalid map key type struct{x func()}
+29:8: invalid map key type [3][]int
+30:10: invalid map key type []int
+31:15: invalid map key type F
+31:21: invalid map key type S
+34:8: undefined: undefined
+38:8: invalid map key type K (missing comparable constraint)
+40:8: invalid map key type N (missing comparable constraint)
+42:8: invalid map key type [2]K
+43:8: invalid map key type struct{k K}
+45:8: invalid map key type G[K]
+49:22: invalid map key type K (missing comparable constraint)
+49:35: invalid map key type F
+49:46: invalid map key type S
+50:12: invalid map key type K (missing comparable constraint)
+53:10: invalid map key type local
+54:15: invalid map key type local
+56:11: invalid map key type F
+61:25: invalid map key type F
+63:18: invalid map key type Del
+65:20: invalid map key type K (missing comparable constraint)

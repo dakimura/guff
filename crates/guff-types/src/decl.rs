@@ -414,6 +414,7 @@ impl Checker {
                 // `iota` value + inheritance of the previous spec's type/values.
                 let mut last_type: Option<guff::NodeId> = None;
                 let mut last_values: Vec<guff::NodeId> = Vec::new();
+                let mut last_spec: Option<&guff::ast::ValueSpec> = None;
                 let mut have_last = false;
 
                 for (iota, spec) in gd.specs.iter().enumerate() {
@@ -439,6 +440,7 @@ impl Checker {
                             .iter()
                             .filter_map(|e| guff::NodeId::from_u32(e.id()))
                             .collect();
+                        last_spec = Some(vs);
                         have_last = true;
                         inherited = false;
                     } else if !have_last {
@@ -446,6 +448,10 @@ impl Checker {
                         last_values = Vec::new();
                         have_last = true;
                         inherited = false;
+                    }
+
+                    if self.conf.go_types_positions {
+                        self.arity_match(vs, Some(last_spec));
                     }
 
                     let top = self.delayed.len();
@@ -473,6 +479,9 @@ impl Checker {
                         lhs.push(obj);
                         let init = last_values.get(i).copied();
                         self.const_decl(obj, last_type, init, inherited);
+                    }
+                    if !self.conf.go_types_positions {
+                        self.arity_match(vs, Some(last_spec));
                     }
 
                     // process function literals in init expressions before
@@ -504,6 +513,10 @@ impl Checker {
                         .as_ref()
                         .and_then(|e| guff::NodeId::from_u32(e.id()));
 
+                    if self.conf.go_types_positions {
+                        self.arity_match(vs, None);
+                    }
+
                     let top = self.delayed.len();
                     let n = vs.names.len();
                     let v = vs.values.len();
@@ -523,8 +536,11 @@ impl Checker {
                         lhs.push(obj);
                     }
 
-                    if v == n {
-                        // n:n — each value initializes its variable.
+                    if v == n || v != 1 {
+                        // n:n — each value initializes its variable. With a
+                        // wrong number of values (`arity_match` reports it)
+                        // the values there are still do; without one, there
+                        // is only the declared type.
                         for (i, &obj) in lhs.iter().enumerate() {
                             let init = vs
                                 .values
@@ -532,15 +548,10 @@ impl Checker {
                                 .and_then(|e| guff::NodeId::from_u32(e.id()));
                             self.var_decl(obj, &[], vtyp, init);
                         }
-                    } else if v == 0 {
-                        // declared type only, no initializers.
-                        for &obj in &lhs {
-                            self.var_decl(obj, &[], vtyp, None);
-                        }
                     } else {
-                        // n:1 multi-valued spread (`var a, b = f()`) or a count
-                        // mismatch — apply a declared type to each lhs, then let
-                        // `init_vars` unpack the tuple (or report the mismatch).
+                        // n:1 multi-valued spread (`var a, b = f()`) — apply a
+                        // declared type to each lhs, then let `init_vars` unpack
+                        // the tuple (or report the mismatch).
                         if let Some(te) = vs.ty.as_ref() {
                             let t = self.var_type(te);
                             for &obj in &lhs {
@@ -548,6 +559,9 @@ impl Checker {
                             }
                         }
                         self.init_vars(&lhs, &vs.values, None, vs.ty.is_some());
+                    }
+                    if !self.conf.go_types_positions {
+                        self.arity_match(vs, None);
                     }
 
                     self.process_delayed(top);
@@ -1134,14 +1148,12 @@ impl Checker {
             if let Some(alt) = mset.insert(&self.objects, &self.packages, m) {
                 let on = obj.name(&self.objects).to_string();
                 let mn = m.name(&self.objects).to_string();
-                self.error(
+                self.error_at(
                     m.pos(&self.objects),
                     Code::DuplicateMethod,
                     format!("method {}.{} already declared", on, mn),
+                    alt.pos(&self.objects),
                 );
-                if let Some(e) = self.errors.last_mut() {
-                    e.at = alt.pos(&self.objects);
-                }
                 continue;
             }
             add_method(&mut self.types, &self.objects, base, m);
