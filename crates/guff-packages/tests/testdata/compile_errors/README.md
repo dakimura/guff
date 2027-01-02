@@ -4,7 +4,8 @@ golangci-lint asks `go list -export` to compile a root when a linter needs
 export data; a type error then becomes the package's `go list` error, printed
 as one `typecheck` issue on line 1 of the first file, and every other finding
 of the run is dropped. guff rebuilds that text from its own type checker
-(`compile_error` in `crates/guff-packages/src/typecheck.rs`).
+(`compile_error` in `crates/guff-packages/src/typecheck.rs`). For a package that
+does not parse it asks the compiler (`compiler_syntax_errors`).
 
 | dir | shape | golden case |
 |---|---|---|
@@ -26,16 +27,21 @@ of the run is dropped. guff rebuilds that text from its own type checker
 | `nolintimport` | `//nolint` on imports that cannot be resolved, one per form of the directive | `typecheck-nolint-import` |
 | `generated` | a type error in a generated file | `typecheck-generated` |
 | `excluded` | a type error covered by every kind of exclusion | `typecheck-exclusions` |
+| `syntax` | syntax errors in two files, with a type error that is not reached and a `//line` directive | `typecheck-syntax` |
+| `syntaxtest` | a syntax error in a `_test.go` file | `typecheck-syntax-testfile` |
+| `syntaxline` | a syntax error on line 1, with `uniq-by-line` | `typecheck-syntax-line` |
+| `syntaxcgo` | a syntax error next to a file that uses cgo | `typecheck-syntax-cgo` |
+| `lexical` | a malformed number and a type error: the compiler goes on to check the types | `typecheck-syntax-lexical` |
+| `params` | parameter lists where a name or a type is missing | `typecheck-params` |
 | `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
 
-Not covered by a golden case, because guff does not phrase them: the
-compiler's own syntax-error line (printed besides the `go/parser` one when the
-run compiles), branch errors (`label L defined and not used` — cmd/compile's
-syntax checker, not types2), the `other declaration of X` line when `X` comes
+Not covered by a golden case, because guff does not phrase them: what only the
+compiler's parser refuses, in a package go/parser accepts (`switch t = t.(type)`,
+branch errors such as `label L defined and not used`), the `other declaration of X` line when `X` comes
 from another package (a dot-import), the `X refers to Y` lines of a cycle. A
 broken package that is only imported is reported on its
-importers as `could not import …` (issue #351, `typecheck-dep-compile`); a
-syntax error there carries go/parser's wording. The importer's other errors are
+importers as `could not import …` (issue #351, `typecheck-dep-compile`,
+`typecheck-dep-syntax`). The importer's other errors are
 go/types' (`typecheck-dep-own-errors`), and there the two missing pieces are the
 `X refers to Y` lines, each an issue of its own, and the wording of a type
 argument that cannot be inferred.

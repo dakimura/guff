@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-syntax-lexical
+# Produced by running golangci-lint on compat/golden/cases/typecheck-syntax-lexical/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+z.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-syntax-lexical\n./z.go:6:20: invalid digit '8' in octal literal\n./z.go:9:13: cannot use "s" (untyped string constant) as int value in variable declaration\n./z.go:11:1: comment not terminated
+z.go:6:20:typecheck::invalid digit '8' in octal literal
+z.go:11:1:typecheck::comment not terminated

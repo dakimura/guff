@@ -968,6 +968,7 @@ pub(crate) fn run_linters_on_graph(
         && !revive_needs_ast_object_resolution(opts);
     env.syntax_only_run = analyzers_are_syntax_only(&opts.analyzers);
     env.compile_errors = upstream_load_uses_export_data(&opts.analyzers);
+    env.build_flags = full_cfg.build_flags.clone();
     let prebuilt = speculate_job.and_then(|job| {
         job.finish_if_matches(all_packages, &typecheck_ids)
             .map(|s| (s.seed, s.fset))
@@ -1211,7 +1212,7 @@ fn with_dependency_compile_errors(
         let checked = guff_packages::typecheck_roots(all, &misses, LoadMode::NEED_TYPES, &env);
         for pkg in &checked {
             let report = guff_packages::dependency_compile_error(pkg);
-            if let Some(c) = cache {
+            if let Some(c) = cache.filter(|_| !guff_packages::compiler_was_not_asked(pkg)) {
                 if let Some(listed) = candidates.iter().find(|p| p.id == pkg.id) {
                     let _ = c.put_compile_check(listed, report.as_deref());
                 }

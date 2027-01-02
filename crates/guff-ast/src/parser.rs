@@ -933,6 +933,11 @@ impl Parser {
         dddok: bool,
     ) -> Vec<Field> {
         let tparams = closing == Token::RBRACK;
+        let pos0 = match (&name0, &typ0) {
+            (Some(name), _) => name.pos(),
+            (None, Some(typ)) => typ.pos(),
+            (None, None) => self.pos,
+        };
         let mut list: Vec<ParamField> = Vec::new();
         let mut named = 0usize;
         let mut typed = 0usize;
@@ -979,14 +984,24 @@ impl Parser {
                     par.ty = Some(Expr::Ident(name));
                 }
             }
+            if tparams {
+                // As below, for type parameters only (go.dev/issue/64534).
+                if typed == 0 {
+                    self.error(self.pos, "missing type constraint");
+                } else {
+                    self.error(pos0, missing_type_parameter_name(list.len()));
+                }
+            }
         } else if named != list.len() {
             // Sweep right-to-left filling in missing types.
             let mut cur_typ: Option<Expr> = None;
+            let mut err_pos = NO_POS; // the left-most error
             for par in list.iter_mut().rev() {
                 if let Some(t) = par.ty.clone() {
                     cur_typ = Some(t);
                     if par.name.is_none() {
                         let pos = par.ty.as_ref().unwrap().pos();
+                        err_pos = pos;
                         let mut n = Ident::new_ident("_");
                         n.name_pos = pos;
                         par.name = Some(n);
@@ -995,11 +1010,22 @@ impl Parser {
                     par.ty = Some(t);
                 } else {
                     let from = par.name.as_ref().map(|n| n.pos()).unwrap_or(NO_POS);
+                    err_pos = from;
                     par.ty = Some(Expr::BadExpr(BadExpr {
                         id: 0,
                         from,
                         to: self.pos,
                     }));
+                }
+            }
+            if err_pos != NO_POS {
+                // With a type for every name there is, those without one are at
+                // the end: the sweep filled in all others.
+                match (named == typed, tparams) {
+                    (true, true) => self.error(self.pos, "missing type constraint"),
+                    (true, false) => self.error(self.pos, "missing parameter type"),
+                    (false, true) => self.error(err_pos, missing_type_parameter_name(list.len())),
+                    (false, false) => self.error(err_pos, "missing parameter name"),
                 }
             }
         }
@@ -1103,8 +1129,6 @@ impl Parser {
         }
         add(&mut current_names, &mut current_ty, &mut params);
 
-        // suppress unused warnings
-        let _ = typed;
         params
     }
 
@@ -3085,6 +3109,15 @@ fn is_type_elem(x: &Expr) -> bool {
         Expr::UnaryExpr(u) => u.op == Token::TILDE,
         Expr::ParenExpr(p) => is_type_elem(&p.x),
         _ => false,
+    }
+}
+
+fn missing_type_parameter_name(params: usize) -> &'static str {
+    // go.dev/issue/60812
+    if params == 1 {
+        "missing type parameter name or invalid array length"
+    } else {
+        "missing type parameter name"
     }
 }
 

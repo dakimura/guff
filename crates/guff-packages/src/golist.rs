@@ -1108,6 +1108,32 @@ fn fetch_compiled_files(cfg: &Config, query: &CompiledQuery) -> Result<CompiledA
     Ok(answer)
 }
 
+/// The error `go list -export` has for the package `id` because it does not
+/// compile (`# <ID>⏎<the compiler's output>`). Builds its dependencies.
+pub(crate) fn compile_report(id: &str, build_flags: &[String]) -> Option<String> {
+    let cfg = Config { build_flags: build_flags.to_vec(), ..Config::default() };
+    let mut args: Vec<String> =
+        ["list", "-e", "-export", "-json=ImportPath,Error"].map(String::from).to_vec();
+    // `P [P.test]` and `P_test [P.test]` are listed for `P`.
+    let pattern = match id.split_once(" [").and_then(|(_, test)| test.strip_suffix(".test]")) {
+        Some(tested) => {
+            args.push("-test".to_string());
+            tested
+        }
+        None => id,
+    };
+    args.extend(build_flags.iter().cloned());
+    args.extend(["--".to_string(), pattern.to_string()]);
+    let stdout = invoke_go(&cfg, &args).ok()?;
+    serde_json::Deserializer::from_str(&stdout)
+        .into_iter::<JsonCompiled>()
+        .filter_map(Result::ok)
+        .find(|p| p.import_path == id)
+        .and_then(|p| p.error)
+        .map(|e| list_error(&e).msg)
+        .filter(|msg| msg.starts_with("# "))
+}
+
 /// Give the packages cgo failed on their error, as go/packages does with the
 /// `Error` of its one `go list`: a root shows it as a `typecheck` issue, and an
 /// importer as `could not import`. A package has one `go list` error at most.
