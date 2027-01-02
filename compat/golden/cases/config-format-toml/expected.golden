@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh config-format-toml
+# Produced by running golangci-lint on compat/golden/cases/config-format-toml/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+main.go:10:6:gosec:medium:G306: Expect WriteFile permissions to be 0755 or less
+main.go:12:6:gosec:medium:G301: Expect directory permissions to be 0755 or less
+main.go:15:1:revive:warning:argument-limit: maximum number of arguments per function exceeded; max 2 but got 3
+main.go:18:11:errcheck::Error return value of `os.Remove` is not checked
+main.go:20:1:lll::The line is 75 characters long, which exceeds the maximum of 60 characters.
+main.go:20:2:forbidigo::use of `fmt.Println` forbidden because "no print"

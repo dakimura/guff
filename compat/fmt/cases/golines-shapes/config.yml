@@ -1,0 +1,8 @@
+version: "2"
+
+formatters:
+  enable:
+    - golines
+  settings:
+    golines:
+      max-len: 60

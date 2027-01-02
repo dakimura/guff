@@ -1,0 +1,20 @@
+# Golden case: two imports of a root fail and their names are declared again, so
+# an import and an `other declaration of` share a line. `uniq-by-line` is left at
+# its default: which of the two shows is what this measures.
+#
+# One failing root per case. The fixture is described in
+# crates/guff-golist/tests/testdata/importfail/README.md.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+run:
+  timeout: 5m
+  tests: true

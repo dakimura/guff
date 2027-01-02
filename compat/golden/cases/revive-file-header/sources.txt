@@ -1,0 +1,16 @@
+# <dest>  <repo-relative-source-path>
+header/after.go   crates/guff-revive/tests/testdata/revive/file-header/after.go
+header/blank.go   crates/guff-revive/tests/testdata/revive/file-header/blank.go
+header/block.go   crates/guff-revive/tests/testdata/revive/file-header/block.go
+header/both.go   crates/guff-revive/tests/testdata/revive/file-header/both.go
+header/buildtag.go   crates/guff-revive/tests/testdata/revive/file-header/buildtag.go
+header/doc.go   crates/guff-revive/tests/testdata/revive/file-header/doc.go
+header/imp.go   crates/guff-revive/tests/testdata/revive/file-header/imp.go
+header/inside.go   crates/guff-revive/tests/testdata/revive/file-header/inside.go
+header/joined.go   crates/guff-revive/tests/testdata/revive/file-header/joined.go
+header/lines.go   crates/guff-revive/tests/testdata/revive/file-header/lines.go
+header/none.go   crates/guff-revive/tests/testdata/revive/file-header/none.go
+header/second.go   crates/guff-revive/tests/testdata/revive/file-header/second.go
+header/sep.go   crates/guff-revive/tests/testdata/revive/file-header/sep.go
+header/été.go   crates/guff-revive/tests/testdata/revive/file-header/none.go
+header/trail.go   crates/guff-revive/tests/testdata/revive/file-header/trail.go

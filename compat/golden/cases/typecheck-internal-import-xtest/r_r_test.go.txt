@@ -1,0 +1,3 @@
+package r_test
+
+import _ "example.com/dep/internal/x"

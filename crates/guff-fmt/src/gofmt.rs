@@ -2,9 +2,8 @@
 //!
 //! Matches golangci-lint `pkg/goformatters/gofmt` settings:
 //! - `simplify` → `-s` (native, via `guff::simplify`)
-//! - `rewrite-rules` → repeated `-r 'pattern -> replacement'` (subprocess)
+//! - `rewrite-rules` → `-r 'pattern -> replacement'` (native, via `guff::rewrite`)
 //!
-//! Native path (no subprocess) is used when there are no rewrite rules.
 //! Set `GUFF_NATIVE_FMT=0` to force the system `gofmt` binary for all cases.
 
 use std::io::Write;
@@ -12,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::native::{self, NativeOptions};
+use crate::fmt_cache::native_or_tool;
 use crate::runner::FormatError;
 use crate::Formatter;
 
@@ -74,17 +74,31 @@ impl GofmtOptions {
 }
 
 /// Formatter: native `go/format` port, with subprocess fallback.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Gofmt {
     options: GofmtOptions,
+    /// `options.rewrite_rules`, parsed, or why one of them cannot be.
+    rules: Result<Vec<guff::rewrite::Rule>, String>,
     /// Override binary path (tests / non-standard installs / subprocess path).
     binary: Option<String>,
 }
 
+impl Default for Gofmt {
+    fn default() -> Self {
+        Self::new(GofmtOptions::default())
+    }
+}
+
 impl Gofmt {
     pub fn new(options: GofmtOptions) -> Self {
+        let rules = options
+            .rewrite_rules
+            .iter()
+            .map(|r| guff::rewrite::Rule::parse(&r.pattern, &r.replacement))
+            .collect();
         Self {
             options,
+            rules,
             binary: None,
         }
     }
@@ -96,16 +110,40 @@ impl Gofmt {
 
     /// Whether to use the in-process native implementation.
     fn use_native(&self) -> bool {
-        // Explicit force-off.
-        if std::env::var_os("GUFF_NATIVE_FMT").is_some_and(|v| v == "0") {
-            return false;
-        }
-        // Rewrite rules have no native port yet.
-        if !self.options.rewrite_rules.is_empty() {
-            return false;
-        }
         // Default: native (harness-proven on prometheus + GOROOT).
-        true
+        std::env::var_os("GUFF_NATIVE_FMT").is_none_or(|v| v != "0")
+    }
+
+    /// The rewrite rules, or the error upstream reports for every file.
+    fn rules(&self, filename: &str) -> Result<&[guff::rewrite::Rule], FormatError> {
+        self.rules.as_deref().map_err(|e| FormatError::Message {
+            formatter: NAME.to_string(),
+            path: filename.to_string(),
+            message: e.trim_end().to_string(),
+        })
+    }
+
+    /// Arguments of the `gofmt -l` prefilter, if one invocation can express the
+    /// settings.
+    ///
+    /// `gofmt -l` takes the same single-valued `-r` as `gofmt` does, so it
+    /// cannot express more than one rewrite rule — and unlike `format` below
+    /// there is no chaining trick: `-l` prints file names, not content.
+    /// Declining costs an optimization and nothing else: the caller then diffs
+    /// every file through the per-file path, which does apply all the rules.
+    fn list_args(&self) -> Option<Vec<String>> {
+        if self.options.rewrite_rules.len() > 1 {
+            return None;
+        }
+        let mut args = vec!["-l".to_string()];
+        if self.options.simplify {
+            args.push("-s".into());
+        }
+        for rule in &self.options.rewrite_rules {
+            args.push("-r".into());
+            args.push(format!("{} -> {}", rule.pattern, rule.replacement));
+        }
+        Some(args)
     }
 
     /// One `gofmt` invocation over `src`, returning its stdout.
@@ -177,7 +215,7 @@ impl Formatter for Gofmt {
         crate::fingerprint_parts(&[
             ("simplify", if self.options.simplify { "1" } else { "0" }),
             ("rules", &rules),
-            ("native", if self.use_native() { "1" } else { "0" }),
+            ("native", &native_or_tool(self.use_native(), self.binary.as_deref().unwrap_or("gofmt"))),
         ])
     }
 
@@ -188,7 +226,17 @@ impl Formatter for Gofmt {
                 filename: filename.to_string(),
                 ..Default::default()
             };
-            return native::gofmt::format(src, &opts).map_err(|e| match e {
+            let formatted = if self.options.rewrite_rules.is_empty() {
+                native::gofmt::format(src, &opts)
+            } else {
+                match self.rules(filename) {
+                    Ok(rules) => native::gofmt::format_rewritten(src, rules, &opts),
+                    // Upstream parses the file before the rules, so a file that
+                    // does not parse reports that instead.
+                    Err(e) => native::gofmt::format_rewritten(src, &[], &opts).and(Err(e)),
+                }
+            };
+            return formatted.map_err(|e| match e {
                 FormatError::Message {
                     formatter: _,
                     path,
@@ -234,6 +282,10 @@ impl Formatter for Gofmt {
         Ok(data)
     }
 
+    fn vouches_for_gofmt(&self) -> bool {
+        self.use_native() && self.options.rewrite_rules.is_empty()
+    }
+
     fn list_unformatted(&self, files: &[&Path]) -> Option<Vec<PathBuf>> {
         // Native path: return None so the runner's per-file `check_file` path
         // formats each file once. A prior `native_list` pre-pass would format
@@ -241,27 +293,12 @@ impl Formatter for Gofmt {
         if self.use_native() {
             return None;
         }
-        // `gofmt -l` takes the same single-valued `-r` as `gofmt` does, so it
-        // cannot express more than one rewrite rule — and unlike `format`
-        // above there is no chaining trick: `-l` prints file names, not
-        // content. Decline the prefilter instead, which costs an optimization
-        // and nothing else: the caller then diffs every file through the
-        // per-file path, which does apply all the rules.
-        if self.options.rewrite_rules.len() > 1 {
-            return None;
-        }
+        let args = self.list_args()?;
         // Subprocess prefilter (`GUFF_NATIVE_FMT=0`): system `gofmt -l`.
         let bin = self.binary.as_deref().unwrap_or("gofmt");
         crate::runner::batch_list(files, || {
             let mut c = Command::new(bin);
-            c.arg("-l");
-            if self.options.simplify {
-                c.arg("-s");
-            }
-            for rule in &self.options.rewrite_rules {
-                c.arg("-r")
-                    .arg(format!("{} -> {}", rule.pattern, rule.replacement));
-            }
+            c.args(&args);
             c
         })
     }
@@ -361,25 +398,46 @@ mod tests {
             rewrite_rules: vec![rule("interface{}")],
         });
         assert!(
-            one.list_unformatted(&[]).is_some(),
+            one.list_args().is_some(),
             "one rule is expressible as a single -r"
         );
         let two = Gofmt::new(GofmtOptions {
             simplify: false,
             rewrite_rules: vec![rule("interface{}"), rule("any")],
         });
-        assert!(two.list_unformatted(&[]).is_none());
+        assert!(two.list_args().is_none());
     }
 
-    /// Both branches run native now that `-s` is ported, so the *config
-    /// default* needs no Go toolchain. Only rewrite rules still shell out.
+    /// A rule that does not parse fails every file, with upstream's text; a
+    /// file that does not parse either reports its own error.
     #[test]
-    fn native_covers_both_simplify_branches() {
+    fn an_invalid_rewrite_rule_is_an_error() {
+        let fmt = |pattern: &str, replacement: &str| {
+            Gofmt::new(GofmtOptions {
+                simplify: true,
+                rewrite_rules: vec![RewriteRule {
+                    pattern: pattern.into(),
+                    replacement: replacement.into(),
+                }],
+            })
+        };
+        let err = |f: Gofmt, src: &str| f.format("p.go", src.as_bytes()).unwrap_err().to_string();
+        let e = err(fmt("a[", "b"), "package p\n");
+        assert!(e.contains("parsing pattern \"a[\" at 1:"), "{e}");
+        let e = err(fmt("a", ""), "package p\n");
+        assert!(e.contains("parsing replacement \"\" at 1:1: expected operand"), "{e}");
+        let e = err(fmt("a[", "b"), "package\n");
+        assert!(!e.contains("parsing"), "{e}");
+    }
+
+    /// No setting needs a Go toolchain.
+    #[test]
+    fn every_setting_is_native() {
         // Ensure GUFF_NATIVE_FMT=0 is not set for this assertion.
         std::env::remove_var("GUFF_NATIVE_FMT");
         assert!(Gofmt::new(GofmtOptions::plain()).use_native());
         assert!(Gofmt::new(GofmtOptions::default()).use_native());
-        assert!(!Gofmt::new(GofmtOptions {
+        assert!(Gofmt::new(GofmtOptions {
             simplify: false,
             rewrite_rules: vec![RewriteRule {
                 pattern: "interface{}".into(),

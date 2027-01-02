@@ -6,7 +6,10 @@ use std::sync::OnceLock;
 
 use guff_analysis::callcheck;
 use guff_analysis::passes::buildir;
-use guff_analysis::{closure_fn_in, short_call_name, AnalysisResult, Analyzer, RunError, RunFn, Pass};
+use guff_analysis::{
+    call_node_starts, closure_fn_in, short_call_name, AnalysisResult, Analyzer, Diagnostic, Pass,
+    RelatedInformation, RunError, RunFn,
+};
 use guff_ssa::function::Function;
 use guff_ssa::instr::{Call, Go, InstrData};
 use guff_ssa::program::Program;
@@ -23,18 +26,19 @@ fn is_testing_common_method(prog: &Program, common: &guff_ssa::instr::CallCommon
     if common.method.is_some() {
         return None;
     }
-    let target = callcheck::resolve_call_target(common, prog)?;
+    let callee = callcheck::static_callee(common)?;
     let name = short_call_name(prog, common)?;
     if !TESTING_FATAL_METHODS.iter().any(|&m| m == name) {
         return None;
     }
-    let sig = target.typ(&prog.object_arena)?;
+    // The callee's own signature: that of `(*testing.T).FailNow`, a thunk, has
+    // no receiver.
+    let sig = prog.functions.get(callee).signature?;
     let recv = signature_recv(&prog.type_arena, sig)?;
     let recv_typ = recv.typ(&prog.object_arena)?;
     if !is_pointer_to_testing_recv(prog, recv_typ) {
         return None;
     }
-    let _ = target;
     Some(name)
 }
 
@@ -51,30 +55,31 @@ fn is_pointer_to_testing_recv(prog: &Program, typ: guff_types::TypeId) -> bool {
         elem,
         None,
     );
-    rendered == "testing.common" || rendered == "testing.T" || rendered == "testing.B"
+    rendered == "testing.common"
 }
 
+/// The calls in the goroutine's body: the method and the call's position.
 fn check_goroutine_fn(
     prog: &Program,
     caller: &Function,
     go_call: &guff_ssa::instr::CallCommon,
-) -> Option<String> {
-    let callee = closure_fn_in(caller, go_call.value)?;
+) -> Vec<(String, u32)> {
+    let Some(callee) = closure_fn_in(caller, go_call.value) else {
+        return Vec::new();
+    };
     let goroutine = prog.functions.get(callee);
-    if goroutine.blocks.is_empty() {
-        return None;
-    }
+    let mut calls = Vec::new();
     for (_, block) in goroutine.live_blocks() {
         for &iid in &block.instrs {
             let InstrData::Call(Call { call, .. }) = goroutine.instrs.get(iid) else {
                 continue;
             };
             if let Some(name) = is_testing_common_method(prog, call) {
-                return Some(name);
+                calls.push((name, goroutine.pos(iid).0 as u32));
             }
         }
     }
-    None
+    calls
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -82,29 +87,40 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<buildir::BuildIrResult>(buildir::analyzer())
         .ok_or_else(|| "SA2002 requires buildir analyzer".to_string())?;
 
-    let mut pending: Vec<(u32, String)> = Vec::new();
-    for &fid in ir.src_funcs_with_methods() {
+    // The `go` statement, the method, and the call. Upstream has a TODO to
+    // report one goroutine once; until then it does so for each call.
+    let mut pending: Vec<(u32, String, u32)> = Vec::new();
+    for &fid in ir.ir_src_funcs() {
         let func = ir.prog.functions.get(fid);
         for (_, block) in func.live_blocks() {
             for &iid in &block.instrs {
                 let InstrData::Go(Go { call, .. }) = func.instrs.get(iid) else {
                     continue;
                 };
-                let Some(name) = check_goroutine_fn(&ir.prog, func, call) else {
-                    continue;
-                };
-                pending.push((
-                    func.pos(iid).0 as u32,
-                    format!(
-                        "the goroutine calls T.{name}, which must be called in the same goroutine as the test"
-                    ),
-                ));
+                for (name, at) in check_goroutine_fn(&ir.prog, func, call) {
+                    pending.push((func.pos(iid).0 as u32, name, at));
+                }
             }
         }
     }
+    if pending.is_empty() {
+        return Ok(None);
+    }
 
-    for (pos, message) in pending {
-        pass.reportf(pos, message);
+    let starts = call_node_starts(pass);
+    for (pos, name, call) in pending {
+        pass.report(Diagnostic {
+            pos,
+            message: format!(
+                "the goroutine calls T.{name}, which must be called in the same goroutine as the test"
+            ),
+            related: vec![RelatedInformation {
+                pos: starts.get(&call).copied().unwrap_or(call),
+                end: 0,
+                message: format!("call to T.{name}"),
+            }],
+            ..Diagnostic::default()
+        });
     }
     Ok(None)
 }

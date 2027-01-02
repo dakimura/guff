@@ -165,3 +165,103 @@
  
  // The type assertion upstream makes is on the type itself, not its underlying
  // type (`valueType.(*types.Slice)`), so a defined slice type is neither case.
+--- a/nested/nested.go
++++ b/nested/nested.go
+@@ -5,24 +5,32 @@
+ 
+ var pkgFunc = func(words []string) string {
+ 	s := ""
++	var sSb8 strings.Builder
+ 	for _, w := range words {
+-		s += w
++		sSb8.WriteString(w)
+ 	}
++	s += sSb8.String()
+ 	return s
+ }
+ 
+ // Three deep: every level reports.
+ func threeDeep(rows [][][]string) string {
+ 	s := ""
++	var sSb17 strings.Builder
+ 	for _, a := range rows {
+-		s += "["
++		sSb17.WriteString("[")
++		var sSb19 strings.Builder
+ 		for _, b := range a {
+-			s += "("
++			sSb19.WriteString("(")
++			var sSb21 strings.Builder
+ 			for i := 0; i < len(b); i++ {
+-				s += b[i]
++				sSb21.WriteString(b[i])
+ 			}
++			s += sSb21.String()
+ 		}
++		s += sSb19.String()
+ 	}
++	s += sSb17.String()
+ 	return s
+ }
+ 
+@@ -31,12 +39,16 @@
+ 	s, n := "", 0
+ 	for _, r := range rows {
+ 		n += len(r)
++		var sSb34 strings.Builder
+ 		for _, c := range r {
+-			s += c
++			sSb34.WriteString(c)
+ 		}
++		s += sSb34.String()
++		var sSb37 strings.Builder
+ 		for range r {
+-			s += "|"
++			sSb37.WriteString("|")
+ 		}
++		s += sSb37.String()
+ 	}
+ 	return s, n
+ }
+@@ -46,9 +58,11 @@
+ 	var out []string
+ 	for _, r := range rows {
+ 		line := ""
++		var lineSb49 strings.Builder
+ 		for _, c := range r {
+-			line += c
++			lineSb49.WriteString(c)
+ 		}
++		line += lineSb49.String()
+ 		out = append(out, line)
+ 	}
+ 	return out
+@@ -60,9 +74,11 @@
+ 	for _, r := range rows {
+ 		fs = append(fs, func() string {
+ 			s := ""
++			var sSb63 strings.Builder
+ 			for _, c := range r {
+-				s += c
++				sSb63.WriteString(c)
+ 			}
++			s += sSb63.String()
+ 			return s
+ 		})
+ 	}
+@@ -76,12 +92,14 @@
+ 		switch k {
+ 		case 1:
+ 		next:
++			var sSb79 strings.Builder
+ 			for _, c := range r {
+ 				if c == "" {
+ 					continue next
+ 				}
+-				s += c
++				sSb79.WriteString(c)
+ 			}
++			s += sSb79.String()
+ 		}
+ 	}
+ 	return s

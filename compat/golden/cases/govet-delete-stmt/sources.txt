@@ -1,0 +1,5 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+del/assign.go  crates/guff-govet/tests/testdata/delete_stmt/assign.go
+del/panics.go  crates/guff-govet/tests/testdata/delete_stmt/panics.go
+del/unreachable.go  crates/guff-govet/tests/testdata/delete_stmt/unreachable.go

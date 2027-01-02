@@ -111,19 +111,26 @@ impl Checker {
     /// Equivalent to `Checker.declare` (`decl.go`). `recordDef` is a no-op.
     pub fn declare(&mut self, scope: ScopeId, obj: ObjectId, pos: u32) {
         if obj.name(&self.objects) != "_" {
-            if let Some(_alt) = scope_insert(&mut self.scopes, &mut self.objects, scope, obj) {
+            if let Some(alt) = scope_insert(&mut self.scopes, &mut self.objects, scope, obj) {
                 let name = obj.name(&self.objects).to_string();
                 let at = obj.pos(&self.objects);
-                self.error(
+                self.error_with_alt_decl(
                     at,
                     Code::DuplicateDecl,
                     format!("{} redeclared in this block", name),
+                    alt,
                 );
                 return;
             }
             obj.set_scope_pos(&mut self.objects, pos);
         }
         // DEFERRED: recordDef(id, obj) — Info recording (§18b).
+    }
+
+    /// `package name ("path")`. Equivalent to `Package.String`.
+    fn package_str(&self, pkg: crate::PackageId) -> String {
+        let p = self.packages.get(pkg);
+        format!("package {} ({:?})", p.name(), p.path())
     }
 
     /// Declares `obj` in the package scope, records its decl info in
@@ -191,16 +198,29 @@ impl Checker {
         // Resolve the package: `unsafe` directly, everything else via the
         // installed importer. An unresolvable path (no importer / unknown path)
         // leaves the import unbound.
-        let imported = match self.import_package(&path) {
+        let imported = match self
+            .import_broken(spec.path.value_pos.0 as u32, &path)
+            .or_else(|| self.import_package(&path))
+        {
             Some(p) => p,
             None => return,
         };
+        let fake = self.fake_packages.contains(&imported);
 
         // The local name is the explicit alias, or the imported package's name.
         let name = match &spec.name {
             Some(id) => id.name.clone(),
             None => self.packages.get(imported).name().to_string(),
         };
+
+        if name == "init" {
+            self.error(
+                spec.name.as_ref().map_or(spec.path.value_pos, |id| id.pos()).0 as u32,
+                Code::InvalidInitDecl,
+                "cannot import package as init - init must be a func",
+            );
+            return;
+        }
 
         // Dot-import (`import . "path"`): merge the imported package's exported
         // objects into the importing file's scope so they can be referred to
@@ -223,12 +243,14 @@ impl Checker {
                 None => self.record_implicit(spec.id, obj),
             }
             self.imports.push(obj);
+            if fake {
+                self.used_pkg_names.insert(obj);
+            }
 
             // Merge exported objects into the file scope, without reparenting
             // them (they belong to the imported package). A collision with an
             // existing file-scope name is a redeclaration error.
             let pkg_scope = self.packages.get(imported).scope();
-            let pos = spec.path.value_pos.0 as u32;
             for nm in self.scopes.get(pkg_scope).names() {
                 if !crate::object::is_exported(&nm) {
                     continue;
@@ -241,11 +263,12 @@ impl Checker {
                 // One `dotImportMap` entry per name, exactly as Go records
                 // it — this is what makes the unused-import check per file.
                 self.dot_imported.insert((file_scope, nm.clone()), obj);
-                if crate::scope::insert_no_reparent(&mut self.scopes, file_scope, &nm, o).is_some() {
-                    self.error(
-                        pos,
+                if let Some(alt) = crate::scope::insert_no_reparent(&mut self.scopes, file_scope, &nm, o) {
+                    self.error_with_alt_decl(
+                        dot_pos,
                         Code::DuplicateDecl,
                         format!("{} redeclared in this block", nm),
+                        alt,
                     );
                 }
             }
@@ -271,6 +294,9 @@ impl Checker {
         self.declare(file_scope, obj, pos);
         // Track the import for the unused-import check (Go: `check.imports`).
         self.imports.push(obj);
+        if fake {
+            self.used_pkg_names.insert(obj);
+        }
         // Record the package name: an explicit alias binds a real identifier
         // (`recordDef`), while a name-less import synthesises the name from the
         // package (`recordImplicit`, keyed on the ImportSpec). (Go resolver.go.)
@@ -591,14 +617,15 @@ impl Checker {
                     .expect("name came from this scope");
                 let msg = match self.objects.get(obj) {
                     crate::arena::ObjectData::PkgName(p) => {
-                        let path = self.packages.get(p.imported()).path().to_string();
-                        format!("{} already declared through import of package {:?}", name, path)
+                        format!("{} already declared through import of {}", name, self.package_str(p.imported()))
                     }
-                    // A dot-imported object (deferred); report generically.
-                    _ => format!("{} already declared through dot-import", name),
+                    _ => match obj.pkg(&self.objects) {
+                        Some(p) => format!("{} already declared through dot-import of {}", name, self.package_str(p)),
+                        None => format!("{} already declared through dot-import", name),
+                    },
                 };
                 let at = alt.pos(&self.objects);
-                self.error(at, Code::DuplicateDecl, msg);
+                self.error_with_alt_decl(at, Code::DuplicateDecl, msg, obj);
             }
         }
 
@@ -650,6 +677,31 @@ impl Checker {
                 // `func () f()`: report, then treat as a function.
                 self.error(r.pos().0 as u32, Code::BadRecv, "method has no receiver");
             }
+            // `func init` and `func main` take no type parameters, arguments or
+            // results.
+            let is_main = name == "main" && self.packages.get(self.pkg).name() == "main";
+            if name == "init" || is_main {
+                let code = if is_main { Code::InvalidMainDecl } else { Code::InvalidInitDecl };
+                if let Some(at) = tparam0 {
+                    self.error(at, code, format!("func {name} must have no type parameters"));
+                }
+                let has_params = fd.ty.params.as_ref().is_some_and(|p| !p.list.is_empty());
+                // go/types asks for the list, the compiler for what is in it:
+                // only the first objects to `func init() ()`.
+                let has_results = fd
+                    .ty
+                    .results
+                    .as_ref()
+                    .is_some_and(|r| self.conf.go_types_positions || !r.list.is_empty());
+                if has_params || has_results {
+                    let at = fd.name.pos().0 as u32;
+                    self.error(
+                        at,
+                        code,
+                        format!("func {name} must have no arguments and no return values"),
+                    );
+                }
+            }
             if name == "init" {
                 // init functions are invisible — not declared in pkg scope.
                 let pkg_scope = self.packages.get(self.pkg).scope();
@@ -666,10 +718,7 @@ impl Checker {
                 let pkg_scope = self.packages.get(self.pkg).scope();
                 self.declare(pkg_scope, obj, 0 /* nopos */);
             }
-            // `func init` / `func main` reject type parameters outright
-            // (InvalidInitDecl / InvalidMainDecl, not ported); every other
-            // function needs go1.18.
-            let is_main = name == "main" && self.packages.get(self.pkg).name() == "main";
+            // Every other function with type parameters needs go1.18.
             if let Some(at) = tparam0.filter(|_| name != "init" && !is_main) {
                 self.verify_versionf(at, &crate::version::go1_18(), "type parameter");
             }

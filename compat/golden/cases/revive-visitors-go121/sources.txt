@@ -1,0 +1,3 @@
+# <dest>  <repo-relative-source-path>
+defaults/defaults.go   crates/guff-revive/tests/testdata/revive/visitors/defaults/defaults.go
+loops/loops.go         crates/guff-revive/tests/testdata/revive/visitors/loops/loops.go

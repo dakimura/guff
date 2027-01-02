@@ -1,0 +1,17 @@
+# Golden case: `r` has an error of its own and imports `b`, whose embed pattern matches nothing.
+# `b` is analyzed first and cancels the run: it is reported alone.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

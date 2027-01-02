@@ -1,0 +1,77 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh build-constraint-header
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/build-constraint-header/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a/kept_bom.go
++++ b/a/kept_bom.go
+@@ -1,5 +1,5 @@
+-﻿package a
++package a
+ 
+ import "io"
+ 
+-func KeptBom(err error) bool { return err == io.EOF }
++func KeptBom(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/kept_bom_met.go
++++ b/a/kept_bom_met.go
+@@ -1,7 +1,7 @@
+-﻿//go:build !never
++//go:build !never
+ 
+ package a
+ 
+ import "io"
+ 
+-func KeptBomMet(err error) bool { return err == io.EOF }
++func KeptBomMet(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/kept_go_build_wins.go
++++ b/a/kept_go_build_wins.go
+@@ -1,8 +1,8 @@
+ //go:build !never
+-// +build never
++// +build !never
+ 
+ package a
+ 
+ import "io"
+ 
+-func KeptGoBuildWins(err error) bool { return err == io.EOF }
++func KeptGoBuildWins(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/kept_long_plus.go
++++ b/a/kept_long_plus.go
+@@ -1,7 +1,7 @@
+-// +build never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never 
++// +build never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never never
+ 
+ package a
+ 
+ import "io"
+ 
+-func KeptLongPlus(err error) bool { return err == io.EOF }
++func KeptLongPlus(err error) bool { return errors.Is(err, io.EOF) }
+--- a/a/kept_no_blank_line.go
++++ b/a/kept_no_blank_line.go
+@@ -1,6 +1,8 @@
++//go:build never
+ // +build never
++
+ package a
+ 
+ import "io"
+ 
+-func KeptNoBlankLine(err error) bool { return err == io.EOF }
++func KeptNoBlankLine(err error) bool { return errors.Is(err, io.EOF) }
+--- a/b/b.go
++++ b/b/b.go
+@@ -6,4 +6,4 @@
+ 	"github.com/dakimura/guff/compat/golden/cases/build-constraint-header/a"
+ )
+ 
+-func Imports(err error) bool { return err == io.EOF && a.V == 1 }
++func Imports(err error) bool { return errors.Is(err, io.EOF) && a.V == 1 }

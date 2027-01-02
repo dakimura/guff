@@ -1,0 +1,1 @@
+can't load config: typecheck is not a linter, it cannot be enabled or disabled

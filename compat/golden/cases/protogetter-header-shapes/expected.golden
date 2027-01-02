@@ -1,0 +1,12 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh protogetter-header-shapes
+# Produced by running golangci-lint on compat/golden/cases/protogetter-header-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+header/block.go:8:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+header/directive_group.go:10:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+header/in_string.go:8:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead
+header/license_first.go:9:9:protogetter::avoid direct access to proto field u.Name, use u.GetName() instead

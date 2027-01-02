@@ -915,7 +915,7 @@ fn precompute_type_facts(prog: &Program, ta: &mut TypeArena, fid: FuncId) -> Typ
             Q::MakeIface(iid, t) => {
                 let u = guff_types::alias::unalias(ta, t);
                 if matches!(ta.get(u), TypeData::TypeParam(_))
-                    && !type_param_has_terms(ta, oa, pa, u)
+                    && !guff_ssa::typeset::has_terms(ta, oa, pa, u)
                 {
                     facts.make_interface_unknown.insert(iid);
                 }
@@ -931,26 +931,13 @@ fn precompute_type_facts(prog: &Program, ta: &mut TypeArena, fid: FuncId) -> Typ
                 }
             }
             Q::Const(cid, t) => {
-                if nillable(ta, oa, pa, t) {
+                if guff_ssa::typeset::nillable(ta, oa, pa, t) {
                     facts.nil_consts.insert(cid);
                 }
             }
         }
     }
     facts
-}
-
-/// `typeparams.NormalTerms(tparam.Constraint())` returning a non-empty list —
-/// the test x/tools uses to decide a type parameter cannot be instantiated as
-/// an interface (#66835).
-fn type_param_has_terms(
-    ta: &mut TypeArena,
-    oa: &ObjectArena,
-    pa: &PackageArena,
-    tparam: TypeId,
-) -> bool {
-    let pairs = guff_ssa::typeset::typeset_pairs(ta, oa, pa, tparam);
-    pairs.iter().any(|(t, _)| t.is_some())
 }
 
 /// `typeparams.TypeSetOf(t).UnderlyingTypes()` (x/tools v0.53), or `None`
@@ -998,55 +985,6 @@ fn is_nillable(ta: &mut TypeArena, oa: &ObjectArena, pa: &PackageArena, t: TypeI
         TypeData::Basic(b) => b.kind() == BasicKind::UnsafePointer,
         _ => false,
     })
-}
-
-/// go/ssa's `nillable`: whether `*new(T) == nil` is legal. Note this is
-/// `Underlying`-based, not core-type based, and an interface *is* nillable
-/// here (unlike in `isNillable`).
-///
-/// The `untyped nil` arm has no counterpart upstream, and is not a loosening:
-/// go/ssa's `emitCompare` retypes a constant operand to the other operand's
-/// type before building the `BinOp`, so by the time `nilnessOf` sees the `nil`
-/// in `p == nil` its type is `*T` and `nillable` says yes. guff-ssa's
-/// `binary_expr` does not port that conversion, so the literal keeps its
-/// `untyped nil` type — and a constant with no value at that type is the nil
-/// literal and nothing else. Without this the whole comparison-fact half of
-/// the analysis is dead: measured on the fixture, 2 of upstream's 19 findings.
-fn nillable(ta: &mut TypeArena, oa: &ObjectArena, pa: &PackageArena, t: TypeId) -> bool {
-    if matches!(
-        ta.get(guff_types::alias::unalias_readonly(ta, t)),
-        TypeData::Basic(b) if b.kind() == BasicKind::UntypedNil
-    ) {
-        return true;
-    }
-    if guff_types::predicates::is_type_param(ta, t) {
-        // Empty type set (u == nil) => any underlying type => not nillable.
-        let pairs = guff_ssa::typeset::typeset_pairs(ta, oa, pa, t);
-        return pairs.iter().all(|(_, u)| match u {
-            Some(u) => {
-                let u = *u;
-                nillable_under(ta, u)
-            }
-            None => false,
-        });
-    }
-    nillable_under(ta, t.underlying(ta))
-}
-
-/// go/ssa's `nillable` on an underlying type. `unsafe.Pointer` joined in x/tools
-/// v0.50 (golangci-lint 2.14.0); guff already answered `nil == nil` for it by
-/// another route (`cases/govet`, `nilness/unsafeptr`), so this only keeps the
-/// predicate itself the same as upstream's.
-fn nillable_under(ta: &TypeArena, u: TypeId) -> bool {
-    matches!(
-        ta.get(u),
-        TypeData::Pointer(_)
-            | TypeData::Slice(_)
-            | TypeData::Chan(_)
-            | TypeData::Map(_)
-            | TypeData::Signature(_)
-            | TypeData::Interface(_)
-    ) || matches!(ta.get(u), TypeData::Basic(b) if b.kind() == BasicKind::UnsafePointer)
 }
 
 pub fn analyzer() -> &'static Analyzer {

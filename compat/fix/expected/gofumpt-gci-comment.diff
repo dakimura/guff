@@ -1,0 +1,43 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh gofumpt-gci-comment
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/gofumpt-gci-comment/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/joined/joined.go
++++ b/joined/joined.go
+@@ -2,7 +2,7 @@
+ 
+ import (
+ 	"fmt"
+-	"os" // needed for args
++	"os"
+ 
+ 	"corp/lib"
+ )
+--- a/kept/kept.go
++++ b/kept/kept.go
+@@ -2,7 +2,7 @@
+ 
+ import (
+ 	"fmt"
+-	"os" //needed for args
++	"os" // needed for args
+ 
+ 	"corp/lib"
+ )
+--- a/named/named.go
++++ b/named/named.go
+@@ -2,7 +2,7 @@
+ 
+ import (
+ 	"fmt"
+-	str "strings" //short
++	str "strings" // short
+ 
+ 	"corp/lib"
+ )

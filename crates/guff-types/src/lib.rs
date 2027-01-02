@@ -105,6 +105,7 @@ pub use alias::{
     alias_obj, alias_origin, alias_rhs, alias_set_type_params, new_alias, unalias,
     unalias_readonly, Alias,
 };
+pub use guff_types_errors::Code;
 pub use api::{Config, Info, TypeAndValue, TypeCheckError};
 pub use api_predicates::{
     api_assertable_to, api_assignable_to, api_convertible_to, api_identical,

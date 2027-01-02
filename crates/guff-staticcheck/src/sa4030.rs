@@ -7,14 +7,46 @@ use std::sync::OnceLock;
 use guff_analysis::passes::inspect;
 use guff_analysis::{match_pos, AnalysisResult, Analyzer, RunError, RunFn, Pass};
 
+use guff::ast::Expr;
 use guff::node_mask;
 use guff::walk::NodeRef;
-use guff_analysis::code::{call_name, is_integer_literal};
+use guff_analysis::code::{call_name_object, is_integer_literal, type_func_name};
+use guff_types::arena::ObjectData;
 
 use crate::render::render_expr;
 
-fn is_rand_intn(name: &str) -> bool {
-    name.contains("rand") && (name.ends_with("Intn") || name.ends_with("Int31n") || name.ends_with("Int63n"))
+/// The `(Symbol name@(Or …))` list of upstream's pattern, as
+/// `types.Func.FullName` writes them; the message quotes the one that matched.
+const RAND_FUNCS: &[&str] = &[
+    "math/rand.Int31n",
+    "math/rand.Int63n",
+    "math/rand.Intn",
+    "(*math/rand.Rand).Int31n",
+    "(*math/rand.Rand).Int63n",
+    "(*math/rand.Rand).Intn",
+    "math/rand/v2.Int32N",
+    "math/rand/v2.Int64N",
+    "math/rand/v2.IntN",
+    "math/rand/v2.N",
+    "math/rand/v2.Uint32N",
+    "math/rand/v2.Uint64N",
+    "math/rand/v2.UintN",
+    "(*math/rand/v2.Rand).Int32N",
+    "(*math/rand/v2.Rand).Int64N",
+    "(*math/rand/v2.Rand).IntN",
+    "(*math/rand/v2.Rand).Uint32N",
+    "(*math/rand/v2.Rand).Uint64N",
+    "(*math/rand/v2.Rand).UintN",
+];
+
+fn rand_func(pass: &Pass<'_>, fun: &Expr) -> Option<&'static str> {
+    let obj = call_name_object(pass, fun)?;
+    let a = pass.pkg().type_artifacts.as_ref()?;
+    if !matches!(a.objects.get(obj), ObjectData::Func(_)) {
+        return None;
+    }
+    let name = type_func_name(&a.types, &a.objects, &a.packages, obj);
+    RAND_FUNCS.iter().copied().find(|&f| f == name)
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -30,13 +62,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if call.args.len() != 1 || !is_integer_literal(pass, &call.args[0], 1) {
             return;
         }
-        let Some(name) = call_name(pass, &call.fun) else {
+        let Some(name) = rand_func(pass, &call.fun) else {
             return;
         };
-        if !is_rand_intn(&name) {
-            return;
-        }
-        let rendered = render_expr(&guff::ast::Expr::CallExpr(call.clone()));
+        let rendered = render_expr(pass, &Expr::CallExpr(call.clone()));
         pending.push((
             match_pos(node),
             format!(

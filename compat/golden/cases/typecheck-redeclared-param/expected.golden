@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-redeclared-param
+# Produced by running golangci-lint on compat/golden/cases/typecheck-redeclared-param/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+redeclaredparam.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-redeclared-param\n./redeclaredparam.go:5:20: a redeclared in this block\n	./redeclaredparam.go:5:13: other declaration of a\n./redeclaredparam.go:7:21: b redeclared in this block\n	./redeclaredparam.go:7:13: other declaration of b\n./redeclaredparam.go:7:30: result parameter b not in scope at return\n	./redeclaredparam.go:7:13: inner declaration of var b int\n./redeclaredparam.go:11:26: P redeclared in this block\n	./redeclaredparam.go:11:13: other declaration of P\n./redeclaredparam.go:11:33: t redeclared in this block\n	./redeclaredparam.go:11:7: other declaration of t\n./redeclaredparam.go:13:23: T redeclared in this block\n	./redeclaredparam.go:13:16: other declaration of T\n./redeclaredparam.go:15:23: c redeclared in this block\n	./redeclaredparam.go:15:20: other declaration of c\n./redeclaredparam.go:17:38: d redeclared in this block\n	./redeclaredparam.go:17:30: other declaration of d\n./redeclaredparam.go:19:16: e redeclared in this block\n	./redeclaredparam.go:19:13: other declaration of e

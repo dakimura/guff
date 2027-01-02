@@ -3,7 +3,7 @@
 use std::process::Command;
 
 use guff_lint::{
-    format_linters_listing, guff_version, parse_go_duration, partition_linters, version_banner,
+    guff_version, parse_go_duration, version_banner,
     LinterDefault, LinterSelection, DEFAULT_TIMEOUT, GOLANGCI_LINT_COMPAT,
 };
 
@@ -62,45 +62,6 @@ fn cli_version_short() {
 }
 
 #[test]
-fn partition_standard_enables_five() {
-    let sel = LinterSelection::default();
-    let (enabled, disabled) = partition_linters(&sel);
-    for name in ["errcheck", "govet", "ineffassign", "staticcheck", "unused"] {
-        assert!(enabled.iter().any(|e| e == name), "missing enabled {name}");
-    }
-    assert!(disabled.iter().any(|d| d == "nolintlint"));
-}
-
-#[test]
-fn partition_none_with_enable() {
-    let sel = LinterSelection {
-        default: LinterDefault::None,
-        enable: vec!["errcheck".into()],
-        disable: vec![],
-    };
-    let (enabled, disabled) = partition_linters(&sel);
-    assert_eq!(enabled, vec!["errcheck".to_string()]);
-    assert!(disabled.contains(&"govet".to_string()));
-    assert!(disabled.contains(&"staticcheck".to_string()));
-}
-
-#[test]
-fn format_linters_listing_has_sections() {
-    let mut buf = Vec::new();
-    format_linters_listing(
-        &["errcheck".into()],
-        &["govet".into()],
-        &mut buf,
-    )
-    .unwrap();
-    let text = String::from_utf8(buf).unwrap();
-    assert!(text.contains("Enabled by your configuration linters:"));
-    assert!(text.contains("Disabled by your configuration linters:"));
-    assert!(text.contains("errcheck"));
-    assert!(text.contains("govet"));
-}
-
-#[test]
 fn cli_linters_lists_enabled_and_disabled() {
     let out = Command::new(bin())
         .args(["linters", "--no-config"])
@@ -141,9 +102,74 @@ fn cli_linters_respects_preset_none_and_enable() {
 }
 
 #[test]
-fn parse_default_timeout() {
-    let d = parse_go_duration(DEFAULT_TIMEOUT).unwrap();
-    assert_eq!(d.as_secs(), 60);
+fn there_is_no_timeout_by_default() {
+    assert!(parse_go_duration(DEFAULT_TIMEOUT).unwrap().is_zero());
+}
+
+/// `run.timeout` and `run.issues-exit-code`: the values a config can hold and
+/// the flags that replace them. Exit codes measured with golangci-lint 2.16.0.
+#[test]
+fn run_section_timeout_and_exit_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("go.mod"), "module x\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        dir.join("a.go"),
+        "package x\n\nimport \"os\"\n\nfunc F() {\n\tos.Remove(\"a\")\n}\n",
+    )
+    .unwrap();
+    let cases: &[(&str, &[&str], i32)] = &[
+        // Zero and less is no timeout, and a number is in nanoseconds.
+        ("timeout: 0", &[], 1),
+        ("timeout: -1s", &[], 1),
+        ("timeout: \"-0\"", &[], 1),
+        ("timeout: .5h", &[], 1),
+        ("timeout: 1e15", &[], 1),
+        ("timeout: ~", &[], 1),
+        ("timeout: false", &[], 1),
+        ("timeout: 1ns", &[], 4),
+        ("timeout: 5", &[], 4),
+        ("timeout: true", &[], 4),
+        ("timeout: \"5\"", &[], 3),
+        ("timeout: \"\"", &[], 3),
+        ("timeout: [1m]", &[], 3),
+        // The flag replaces the value before anything reads it.
+        ("timeout: 1ns", &["--timeout=0"], 1),
+        ("timeout: \"5\"", &["--timeout=1h"], 1),
+        ("timeout: [1m]", &["--timeout=1h"], 1),
+        ("tests: true", &["--timeout=-1s"], 1),
+        ("tests: true", &["--timeout=5"], 3),
+        ("tests: true", &["--timeout= 5m"], 3),
+        ("issues-exit-code: 0", &[], 0),
+        ("issues-exit-code: 7", &[], 7),
+        ("issues-exit-code: \"0x7\"", &[], 7),
+        ("issues-exit-code: 300", &[], 44),
+        ("issues-exit-code: ~", &[], 1),
+        ("issues-exit-code: 7", &["--issues-exit-code=2"], 2),
+        ("issues-exit-code: 7", &["--issues-exit-code=1"], 1),
+    ];
+    for (run, flags, want) in cases {
+        std::fs::write(
+            dir.join(".golangci.yml"),
+            format!("version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\nrun:\n  {run}\n"),
+        )
+        .unwrap();
+        let out = Command::new(bin())
+            .args(["run", "--no-cache"])
+            .args(*flags)
+            .current_dir(dir)
+            .output()
+            .expect("spawn");
+        assert_eq!(
+            out.status.code(),
+            Some(*want),
+            "{run} {flags:?} stderr={}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if *want == 4 {
+            assert!(String::from_utf8_lossy(&out.stderr).contains("Timeout exceeded"));
+        }
+    }
 }
 
 #[test]
@@ -600,6 +626,82 @@ formatters:
     );
 }
 
+/// `[default]` is decoded over `[standard, default]` and two `default`s match
+/// every import equally well, for which gci deletes them all. guff reports what
+/// golangci-lint 2.16.0 does and shows it with `--diff`, but does not write it.
+#[test]
+fn gci_does_not_delete_the_imports_when_two_sections_tie() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cfg = tmp.path().join("c.yml");
+    std::fs::write(
+        &cfg,
+        "version: \"2\"\nlinters: { default: none }\nformatters:\n  enable: [gci]\n  \
+         settings: { gci: { sections: [default] } }\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    let src = "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nvar _ = fmt.Sprint(os.Args)\n";
+    let path = tmp.path().join("p.go");
+    std::fs::write(&path, src).unwrap();
+    let guff = |args: &[&str]| {
+        let out = Command::new(bin())
+            .current_dir(tmp.path())
+            .args(args)
+            .args(["-c", "c.yml"])
+            .output()
+            .expect("spawn guff");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), src, "{args:?}");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    let (code, out, _) = guff(&["run", "--no-cache"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("p.go:3:1: File is not properly formatted (gci)"), "{out}");
+
+    let (code, out, _) = guff(&["fmt", "--diff"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("+import ()"), "{out}");
+
+    // Not written, so not fixed either.
+    let (code, out, err) = guff(&["run", "--no-cache", "--fix"]);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("p.go:3:1: File is not properly formatted (gci)"), "{out}");
+    assert!(err.contains("the file is left as it is"), "{err}");
+
+    let (code, _, err) = guff(&["fmt"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("the file is left as it is"), "{err}");
+}
+
+/// A section that is not one ends the run before any file is formatted.
+#[test]
+fn gci_refuses_an_unknown_section() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("c.yml"),
+        "version: \"2\"\nlinters: { default: none }\nformatters:\n  enable: [gci]\n  \
+         settings: { gci: { sections: [foo] } }\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.path().join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(tmp.path().join("p.go"), "package p\n").unwrap();
+    for args in [&["run", "--no-cache"][..], &["fmt"]] {
+        let out = Command::new(bin())
+            .current_dir(tmp.path())
+            .args(args)
+            .args(["-c", "c.yml"])
+            .output()
+            .expect("spawn guff");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{args:?}: {err}");
+        assert!(err.contains("gci: creating formatter: invalid params: foo"), "{args:?}: {err}");
+    }
+}
+
 #[test]
 fn cli_fmt_gci_sections_from_config() {
     if Command::new("gci")
@@ -660,15 +762,6 @@ formatters:
 
 #[test]
 fn cli_fmt_golines_max_len_from_config() {
-    if Command::new("golines")
-        .arg("--version")
-        .output()
-        .map(|o| !o.status.success())
-        .unwrap_or(true)
-    {
-        eprintln!("skip: golines not on PATH");
-        return;
-    }
     let tmp = tempfile::TempDir::new().unwrap();
     let cfg = tmp.path().join(".golangci.yml");
     std::fs::write(
@@ -705,7 +798,7 @@ formatters:
     );
     let got = std::fs::read_to_string(&path).unwrap();
     assert!(
-        got.contains("foo(\n") || got.lines().count() > 5,
+        got.contains("foo(\n\t\taaaa"),
         "expected golines wrap from max-len: 60, got:\n{got}"
     );
 }
@@ -728,22 +821,25 @@ fn cli_fmt_diff_output_is_plain_without_tty() {
 }
 
 #[test]
-fn cli_fmt_swaggo_enable_is_accepted() {
-    // swaggo is now a known/implemented formatter; enabling it must not error.
-    // (If `swag` is not installed, the file is left unchanged and exit is 0.)
+fn cli_fmt_swaggo_needs_no_other_program() {
     let tmp = tempfile::TempDir::new().unwrap();
     let path = tmp.path().join("main.go");
-    std::fs::write(&path, "package main\n\nfunc main() {}\n").unwrap();
+    std::fs::write(&path, "package main\n\n// @title  x\n// @version 1\nfunc main() {}\n").unwrap();
 
     let out = Command::new(bin())
         .args(["fmt", "--no-config", "-E", "swaggo"])
         .arg(&path)
+        .env("PATH", tmp.path())
         .output()
         .expect("spawn guff fmt -E swaggo");
     assert!(
         out.status.success(),
         "swaggo enable should not error; stderr={}",
         String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "package main\n\n// @title\t\tx\n// @version\t1\nfunc main() {}\n"
     );
 }
 
@@ -1782,6 +1878,203 @@ go.mod:5: usage: godebug key=value\\n\"\n"),
     assert!(stdout.contains("(govet)"), "{stdout}");
 }
 
+/// A workspace that was linted, and then has a wrong line in `go.work.sum` or in
+/// the `go.sum` of any of its modules: the listing that was kept does not hold
+/// any longer. golangci-lint 2.16.0 ends with exit code 5 too. Which sums are
+/// wrong is in `guff-golist/tests/gosum.rs`.
+#[test]
+fn cli_run_notices_a_wrong_sum_in_a_workspace() {
+    const SUM: &str = "ex.com/d v1.0.0 h1:n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=\n\
+ex.com/d v1.0.0/go.mod h1:+XzRKL5DdaYRXTiVQo5Rl8f+QPr0NB6TY5CRyQnVbD0=\n";
+    let tmp = tempfile::TempDir::new().unwrap();
+    // The last two are for `go list` to read, whatever the route.
+    for (route, native, work, uses) in [
+        ("native", "1", "go.work", "./a\n\t./b"),
+        ("go list", "off", "go.work", "./a\n\t./b"),
+        ("quoted", "1", "go.work", "\"./a\"\n\t\"./b\""),
+        ("GOWORK", "1", "w/go.work", "../a\n\t../b"),
+    ] {
+        for (at, broken) in [
+            ("go.work.sum", SUM.replace("h1:n4", "h1:n5")),
+            ("a/go.sum", SUM.replace("h1:n4", "h1:n5")),
+            ("b/go.sum", SUM.replace("h1:+X", "h1:+Y")),
+            ("b/go.sum", format!("<<<<<<< HEAD\n{SUM}")),
+        ] {
+            let what = format!("{route}, {at}: {broken}");
+            let at = if at == "go.work.sum" { format!("{work}.sum") } else { at.to_string() };
+            let root = tempfile::TempDir::new_in(tmp.path()).unwrap();
+            let write = |path: &str, text: &str| {
+                let path = root.path().join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            };
+            for (path, text) in [
+                (work, format!("go 1.22\n\nuse (\n\t{uses}\n)\n").as_str()),
+                ("a/go.mod", "module ex.com/a\n\ngo 1.22\n\nrequire ex.com/d v1.0.0\n"),
+                ("a/a.go", "package a\n\nimport (\n\t\"os\"\n\n\t_ \"ex.com/d\"\n)\n\nfunc F() { os.Remove(\"x\") }\n"),
+                ("a/go.sum", SUM),
+                ("b/go.mod", "module ex.com/b\n\ngo 1.22\n"),
+                ("b/b.go", "package b\n"),
+                ("cache/ex.com/d@v1.0.0/d.go", "package d\n"),
+                ("cache/ex.com/d@v1.0.0/go.mod", "module ex.com/d\n"),
+                ("cache/cache/download/ex.com/d/@v/v1.0.0.info", "{\"Version\":\"v1.0.0\"}"),
+                ("cache/cache/download/ex.com/d/@v/v1.0.0.mod", "module ex.com/d\n"),
+                ("cache/cache/download/ex.com/d/@v/v1.0.0.ziphash", "h1:n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg="),
+            ] {
+                write(path, text);
+            }
+            let run = || {
+                let mut command = Command::new(bin());
+                command.env_remove("GOWORK");
+                if route == "GOWORK" {
+                    // The working directory has no link in it either (macOS's /var).
+                    let root = if cfg!(unix) { root.path().canonicalize().unwrap() } else { root.path().into() };
+                    command.env("GOWORK", root.join(work));
+                }
+                let out = command
+                    .args(["run", "--no-config", "./..."])
+                    .current_dir(root.path().join("a"))
+                    .env("GUFF_CACHE", root.path().join("guff-cache"))
+                    .env("GUFF_NATIVE_LIST", native)
+                    .env("GOMODCACHE", root.path().join("cache"))
+                    .env("GOPROXY", "off")
+                    .env("GONOSUMDB", "ex.com/*")
+                    .env_remove("GOFLAGS")
+                    .output()
+                    .expect("spawn guff run");
+                let text = [out.stdout, out.stderr].map(|o| String::from_utf8_lossy(&o).into_owned());
+                (out.status.code(), text.concat())
+            };
+            for _ in 0..2 {
+                let (code, text) = run();
+                assert_eq!(code, Some(1), "{what}\n{text}");
+                assert!(text.contains("(errcheck)"), "{what}\n{text}");
+            }
+            write(&at, &broken);
+            let (code, text) = run();
+            assert_eq!(code, Some(guff_lint::EXIT_NO_GO_FILES), "{what}\n{text}");
+            assert!(!text.contains("(errcheck)"), "{what}\n{text}");
+        }
+    }
+}
+
+/// `go.mod` and `go.work` files, and settings, that `go list` refuses before it
+/// looks at a package. golangci-lint 2.16.0 (go1.27.5) ends the run with exit 3
+/// and nothing on stdout, whichever linters are on; each `want` is what it
+/// prints after the prefix. guff's own listing used to read past them and lint
+/// as if nothing were wrong.
+///
+/// Two shapes depend on the linters: go/packages turns `no such file or
+/// directory` into a package error, exit 7, in a load that wants no types.
+#[test]
+fn cli_run_fails_when_go_does_not_load_the_module() {
+    const PREFIX: &str = "level=error msg=\"Running error: context loading failed: failed to load \
+packages: failed to load packages: failed to load with go/packages: err: exit status ";
+    const HEAD: &str = "module example.com/m\n\ngo 1.24\n";
+    const WORK: &str = "go 1.24\n\nuse .\n";
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a [(&'a str, &'a str)], &'a str);
+    let with = |more: &str| format!("{HEAD}\n{more}\n");
+    let (unknown, unclosed, block) = (with("frobnicate x"), with("retract [v1.0.0"), with("frobnicate (\n\tx\n)"));
+    let (twice, no_version, major) =
+        (with("go 1.23"), with("require example.com/gone"), with("require example.com/gone v2.0.0"));
+    let (replace, retract, tool) =
+        (with("replace example.com/gone => nodir"), with("retract v2.0.0"), with("tool"));
+    let duplicate = with("require example.com/gone v1.0.0\nrequire example.com/gone v1.1.0");
+    let (work_unknown, work_missing) = (format!("{WORK}\nfrob x\n"), format!("{WORK}use ./nodir\n"));
+    let cases: &[Case] = &[
+        ("unknown directive", &[("go.mod", &unknown)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: unknown directive: frobnicate\\n"),
+        ("unknown block", &[("go.mod", &block)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: unknown block type: frobnicate\\n"),
+        ("no module", &[("go.mod", "go 1.24\n")], &[],
+         "1: stderr: go: error reading go.mod: missing module declaration. To specify the module path:\\n\\t\
+go mod edit -module=example.com/mod\\n"),
+        ("go twice", &[("go.mod", &twice)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: repeated go statement\\n"),
+        ("go version", &[("go.mod", "module example.com/m\n\ngo 1.24.x\n")], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:3: invalid go version '1.24.x': must match format 1.23.0\\n"),
+        ("module path", &[("go.mod", "module example.com/m@v1\n\ngo 1.24\n")], &[],
+         "1: stderr: go: malformed module path \\\"example.com/m@v1\\\": invalid char '@'\\n"),
+        ("require", &[("go.mod", &no_version)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: usage: require module/path v1.2.3\\n"),
+        ("require major", &[("go.mod", &major)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: require example.com/gone: version \\\"v2.0.0\\\" \
+invalid: should be v0 or v1, not v2\\n"),
+        ("require twice", &[("go.mod", &duplicate)], &[],
+         "1: stderr: go: updates to go.mod needed; to update it:\\n\\tgo mod tidy\\n"),
+        ("replace", &[("go.mod", &replace)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: replacement module without version must be directory \
+path (rooted or starting with . or ..)\\n"),
+        ("retract", &[("go.mod", &unclosed)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: expected ',' after version\\n"),
+        ("retract major", &[("go.mod", &retract)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: retract example.com/m: version \\\"v2.0.0\\\" invalid: \
+should be v0 or v1, not v2\\n"),
+        ("tool", &[("go.mod", &tool)], &[],
+         "1: stderr: go: errors parsing go.mod:\\ngo.mod:5: tool directive expects exactly one argument\\n"),
+        ("go.work directive", &[("go.mod", HEAD), ("go.work", &work_unknown)], &[],
+         "1: stderr: go: errors parsing go.work:\\ngo.work:5: unknown directive: frob\\n"),
+        ("go.work's go.mod", &[("go.mod", &unknown), ("go.work", WORK)], &[],
+         "1: stderr: go: cannot load module . listed in go.work file: errors parsing go.mod:\\n\
+go.mod:5: unknown directive: frobnicate\\n"),
+        ("go.work too old", &[("go.mod", HEAD), ("go.work", "go 1.21\n\nuse .\n")], &[],
+         "1: stderr: go: module . listed in go.work file requires go >= 1.24, but go.work lists go 1.21; \
+to download and use go 1.24:\\n\\tgo work use\\n"),
+        ("GOFLAGS", &[("go.mod", HEAD)], &[("GOFLAGS", "bogus")],
+         "1: stderr: go: parsing $GOFLAGS: non-flag \\\"bogus\\\"\\n"),
+        ("GOFLAGS -mod", &[("go.mod", HEAD)], &[("GOFLAGS", "-mod=bogus")],
+         "1: stderr: -mod=bogus not supported (can be '', 'mod', 'readonly', or 'vendor')\\n"),
+        ("GOTOOLCHAIN", &[("go.mod", HEAD)], &[("GOTOOLCHAIN", "bogus")],
+         "1: stderr: go: invalid GOTOOLCHAIN \\\"bogus\\\"\\n"),
+        ("GO111MODULE", &[("go.mod", HEAD)], &[("GO111MODULE", "bogus")],
+         "1: stderr: go: unknown environment setting GO111MODULE=bogus\\n"),
+        // The rest is what `misspell` alone makes of it, below.
+        ("go.work's directory", &[("go.mod", HEAD), ("go.work", &work_missing)], &[],
+         "1: stderr: go: cannot load module nodir listed in go.work file: open nodir/go.mod: no such file or directory\\n"),
+    ];
+    // `go` prints the system's own words for a path whose directory is missing.
+    let system = |want: &str| {
+        if cfg!(windows) {
+            want.replace("no such file or directory", "The system cannot find the path specified.")
+        } else {
+            want.to_string()
+        }
+    };
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cache_dir = tmp.path().join("guff-cache");
+    let run = |dir: &std::path::Path, linter: &str, env: &[(&str, &str)]| {
+        let mut cmd = Command::new(bin());
+        cmd.args(["run", "--no-config", "--default=none", "-E", linter, "./..."]).current_dir(dir);
+        for var in ["GOFLAGS", "GOWORK", "GO111MODULE", "GOEXPERIMENT"] {
+            cmd.env_remove(var);
+        }
+        cmd.env("GUFF_CACHE", &cache_dir).env("GOTOOLCHAIN", "local").env("GOPROXY", "off");
+        let out = cmd.envs(env.iter().copied()).output().expect("spawn guff run");
+        let text = |b: &[u8]| slash(&String::from_utf8_lossy(b));
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    };
+    for (i, (name, files, env, want)) in cases.iter().enumerate() {
+        let dir = tmp.path().join(format!("m{i}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.go"), "package main\n\n// recieve\nfunc main() {}\n").unwrap();
+        // First a module that loads: its listing must not answer for the next.
+        std::fs::write(dir.join("go.mod"), HEAD).unwrap();
+        assert_eq!(run(&dir, "misspell", &[]).0, Some(1), "{name}: before");
+        for (file, text) in *files {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        let failure = (Some(guff_lint::EXIT_RUN_FAILURE), String::new(), format!("{PREFIX}{}\"\n", system(want)));
+        assert_eq!(run(&dir, "govet", env), failure, "{name}: govet");
+        if *name == "go.work's directory" {
+            let (code, _, stderr) = run(&dir, "misspell", env);
+            assert_eq!(code, Some(7), "{name}: misspell\n{stderr}");
+            assert!(stderr.starts_with("level=error msg=\"[linters_context] typechecking error: go: cannot load"), "{stderr}");
+        } else {
+            assert_eq!(run(&dir, "misspell", env), failure, "{name}: misspell");
+        }
+    }
+}
+
 /// A package that fails to list fails the roots that import it: golangci-lint
 /// type-checks each root with an importer returning the dependency's first
 /// error, and go/types prints `could not import P (…)` at the path literal,
@@ -1852,12 +2145,25 @@ func TestX(t *testing.T) { a.F() }\n"),
     let compile_both: &[(&str, &str)] = &[broken_a, broken_b, r_on_b];
     let compile_middle: &[(&str, &str)] =
         &[("a/a.go", "package a\n\nfunc F() int { return 1 }\n"), broken_b, r_on_b];
+    // `b` is no root and is not built either: what is wrong with it is not
+    // said on `r`. Five runs of golangci-lint out of five.
+    let unbuilt_body: &[(&str, &str)] = &[
+        broken_a,
+        ("b/b.go", "package b\n\nimport \"example.com/m/a\"\n\nfunc H() { a.F() }\n\nfunc own()\n"),
+        r_on_b,
+    ];
+    let unbuilt_directive: &[(&str, &str)] = &[
+        broken_a,
+        ("b/b.go", "//go:debug foo=1\npackage b\n\nimport \"example.com/m/a\"\n\nfunc H() { a.F() }\n"),
+        r_on_b,
+    ];
     const A_COMPILE: &str = "# example.com/m/a\na/a.go:3:23: cannot use \"s\" (untyped string constant) as \
 int value in return statement";
     const A_ERR: &str = "# example.com/m/a\na/a.go:1:1: invalid //go:debug: unknown //go:debug setting \"foo\"";
     let a_import = |file: &str, line: &str, src: &str, caret: &str| {
         format!("{file}:{line}: could not import example.com/m/a (-: {A_ERR}) (typecheck)\n{src}\n{caret}^\n")
     };
+    let a_alone = format!("a/a.go:1: : {A_COMPILE} (typecheck)\npackage a\n");
     // (name, files, patterns, want stdout)
     let cases: Vec<(&str, &[(&str, &str)], &[&str], String)> = vec![
         ("chain", chain, &["./r/..."], format!(
@@ -1893,6 +2199,9 @@ example.com/m/a (-: {A_COMPILE})) (typecheck)\nimport \"example.com/m/b\"\n     
         ("compile-middle", compile_middle, &["./r/..."], "r/r.go:3:8: could not import example.com/m/b \
 (-: # example.com/m/b\nb/b.go:5:34: cannot use 1 (untyped int constant) as string value in variable \
 declaration) (typecheck)\nimport \"example.com/m/b\"\n       ^\n".to_string()),
+        ("unbuilt-body", unbuilt_body, &["./a/...", "./r/..."], a_alone.clone()),
+        ("unbuilt-type", compile_both, &["./a/...", "./r/..."], a_alone.clone()),
+        ("unbuilt-directive", unbuilt_directive, &["./a/...", "./r/..."], a_alone),
     ];
     let lint = |module: &std::path::Path, config: &str, patterns: &[&str]| {
         std::fs::write(module.join(".golangci.yml"), config).unwrap();
@@ -1943,6 +2252,113 @@ declaration) (typecheck)\nimport \"example.com/m/b\"\n       ^\n".to_string()),
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(!stdout.contains("(typecheck)"), "{stdout}");
     assert!(stdout.contains("(revive)"), "{stdout}");
+}
+
+/// What imports a package made of test files only does not build, and says so
+/// where golangci-lint 2.16.0 does. The `./...` shapes are golden cases
+/// (`typecheck-import-test-only*`); these depend on which packages are named.
+/// Each answer is the same five times out of five upstream, but for `ring`,
+/// where it leaves out one of the two lines at times.
+#[cfg(unix)]
+#[test]
+fn cli_run_reports_an_import_of_a_package_with_tests_only() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    let write = |name: &str, files: &[(&str, &str)]| {
+        let module = root.join(name);
+        for (path, src) in files {
+            let path = module.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, src).unwrap();
+        }
+        std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.22\n").unwrap();
+        module
+    };
+    let main = write("main", &[
+        ("u/u_test.go", "package u\n"),
+        ("t/t_test.go", "package t\n\nimport _ \"example.com/m/u\"\n"),
+        ("r/r.go", "package r\n\nimport _ \"example.com/m/t\"\n"),
+        // No variant of `x` is built, so the package itself is the root.
+        ("x/x_test.go", "package x_test\n"),
+        ("v/v.go", "package v\n\nimport _ \"example.com/m/x\"\n"),
+        ("syn/s.go", "package syn\n\nimport _ \"example.com/m/u\"\n\nfunc F( {\n"),
+        ("onsyn/o.go", "package onsyn\n\nimport _ \"example.com/m/syn\"\n"),
+        ("synx/s.go", "package synx\n\nimport _ \"example.com/m/x\"\n\nfunc F( {\n"),
+        // The build of `sw` has the Go file SWIG writes; `swoff` has no such source left.
+        ("sw/sw.swig", "%module sw\n"),
+        ("sw/sw_test.go", "package sw_test\n"),
+        ("onsw/o.go", "package onsw\n\nimport _ \"example.com/m/sw\"\n"),
+        ("dbgsw/o.go", "//go:debug nosuch=1\npackage main\n\nimport _ \"example.com/m/sw\"\n\nfunc main() {}\n"),
+        ("swoff/sw.swigcxx", "//go:build ignore\n\n%module swoff\n"),
+        ("swoff/sw_test.go", "package swoff\n"),
+        ("onswoff/o.go", "package onswoff\n\nimport _ \"example.com/m/swoff\"\n"),
+    ]);
+    let ring = write("ring", &[
+        ("t/t_test.go", "package t\n\nimport _ \"example.com/m/a\"\n"),
+        ("a/a.go", "package a\n\nimport _ \"example.com/m/b\"\n"),
+        ("b/b.go", "package b\n\nimport _ \"example.com/m/t\"\n"),
+    ]);
+    let t = "could not import example.com/m/t (-: no non-test Go files in t) (typecheck)";
+    let r_on_t = format!("r/r.go:3:10: {t}");
+    let t_on_u = "t/t_test.go:3:10: could not import example.com/m/u (-: no non-test Go files in u) (typecheck)";
+    let v_on_x = "v/v.go:3:10: could not import example.com/m/x (-: no non-test Go files in x) (typecheck)";
+    let x_log = format!(
+        "level=error msg=\"[linters_context] typechecking error: no non-test Go files in {}/x\"\n",
+        main.display()
+    );
+    let b_on_t = format!("b/b.go:3:10: {t}");
+    let t_cycle = "t/t_test.go:1: : import cycle not allowed in test: import stack: [example.com/m/t \
+example.com/m/a example.com/m/b example.com/m/t] (typecheck)";
+    // (module, args, exit code, issue lines, stderr)
+    type Case<'a> = (&'a std::path::Path, &'a [&'a str], i32, Vec<&'a str>, &'a str);
+    let cases: Vec<Case> = vec![
+        (&main, &["./r"], 1, vec![&r_on_t], ""),
+        // `t [t.test]` fails too, and is not what `r` imports.
+        (&main, &["./r", "./t"], 1, vec![&r_on_t, t_on_u], ""),
+        (&main, &["./v"], 1, vec![v_on_x], ""),
+        (&main, &["--tests=false", "./v"], 1, vec![v_on_x], ""),
+        // As a root it has the error itself, and cancels what imports it.
+        (&main, &["./v", "./x"], 7, vec![], &x_log),
+        // Imported by nothing, it is not built.
+        (&main, &["./x"], 0, vec![], ""),
+        // Not type-checked: it does not parse.
+        (&main, &["./syn"], 1, vec!["syn/s.go:5:9: expected ')', found '{' (typecheck)"], ""),
+        (&main, &["./onsyn"], 1, vec!["onsyn/o.go:3:10: could not import example.com/m/syn (syn/s.go:5:9: \
+expected ')', found '{') (typecheck)"], ""),
+        // `x` cancels a root with an error of its own too.
+        (&main, &["./synx", "./x"], 7, vec![], &x_log),
+        (&main, &["./onsw"], 0, vec![], ""),
+        (&main, &["./onsw", "./sw"], 0, vec![], ""),
+        (&main, &["--tests=false", "./onsw", "./sw"], 0, vec![], ""),
+        (&main, &["./dbgsw"], 1, vec!["dbgsw/o.go:1:1: invalid //go:debug: unknown //go:debug setting \"nosuch\" \
+(typecheck)"], ""),
+        (&main, &["./onswoff"], 1, vec!["onswoff/o.go:3:10: could not import example.com/m/swoff (-: no non-test \
+Go files in swoff) (typecheck)"], ""),
+        (&ring, &["./..."], 1, vec![&b_on_t, t_cycle], ""),
+    ];
+    for (module, args, code, want, stderr_want) in &cases {
+        // The second run is answered from the cache.
+        for run in ["cold", "warm"] {
+            let out = Command::new(bin())
+                .args(["run", "--no-config", "--default=none", "-E", "govet"])
+                .args(*args)
+                .current_dir(module)
+                .env("PWD", module)
+                .env("GUFF_CACHE", root.join("guff-cache"))
+                // SWIG sources count with cgo only.
+                .env("CGO_ENABLED", "1")
+                .env_remove("GOWORK")
+                .env_remove("GOFLAGS")
+                .output()
+                .expect("spawn guff run");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let got: Vec<&str> = stdout.lines().filter(|l| l.ends_with("(typecheck)")).collect();
+            assert_eq!(&got, want, "{run} {args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+            assert_eq!(out.status.code(), Some(*code), "{run} {args:?}\nstdout:\n{stdout}\nstderr:\n{stderr}");
+            assert_eq!(&stderr, stderr_want, "{run} {args:?}");
+        }
+    }
 }
 
 /// A checkout reached through a symlink prints the paths golangci-lint does.
@@ -2989,5 +3405,152 @@ fn cli_run_warm_cache_keeps_nolint_unused_of_ill_typed_packages_as_cold() {
             stderr.contains(&format!("cache {want_hits}")),
             "{run}: want {want_hits}\nstderr:\n{stderr}"
         );
+    }
+}
+
+/// What gomodguard says depends on go.mod, which is no source file of any
+/// package: a change there alone must not be answered from the cache. A
+/// matcher that does not compile is a warning, and stops that linter only.
+#[test]
+fn cli_run_gomodguard_sees_go_mod_change_and_warns() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().join("m");
+    std::fs::create_dir_all(root.join("dep")).unwrap();
+    let go_mod = |version: &str| {
+        let text = format!(
+            "module example.com/m\n\ngo 1.24\n\nrequire example.com/dep {version}\n\nreplace example.com/dep => ./dep\n"
+        );
+        std::fs::write(root.join("go.mod"), text).unwrap();
+    };
+    std::fs::write(root.join("dep/go.mod"), "module example.com/dep\n\ngo 1.24\n").unwrap();
+    std::fs::write(root.join("dep/dep.go"), "package dep\n").unwrap();
+    std::fs::write(root.join("m.go"), "package m\n\nimport _ \"example.com/dep\"\n").unwrap();
+    let run = |entry: &str| {
+        let cfg = format!(
+            "version: \"2\"\nlinters:\n  default: none\n  enable: [gomodguard_v2]\n  settings:\n    gomodguard_v2:\n      blocked:\n        - {entry}\n"
+        );
+        std::fs::write(root.join(".golangci.yml"), cfg).unwrap();
+        let out = Command::new(bin())
+            .args(["run", "./..."])
+            .current_dir(&root)
+            .env("PWD", &root)
+            .env("GUFF_CACHE", tmp.path().join("guff-cache"))
+            .env_remove("GOWORK")
+            .env_remove("GOFLAGS")
+            .output()
+            .expect("spawn guff run");
+        (
+            String::from_utf8_lossy(&out.stdout).contains("m.go:3:8: import of package `example.com/dep` is blocked"),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let old = r#"{module: example.com/dep, version: "<1.5"}"#;
+    for (version, blocked) in [("v1.4.0", true), ("v1.4.0", true), ("v1.5.0", false), ("v1.4.0", true)] {
+        go_mod(version);
+        let (got, stderr) = run(old);
+        assert_eq!(got, blocked, "{version}\n{stderr}");
+    }
+    let (got, stderr) = run(r#"{module: "a(", match-type: regex}"#);
+    let warning = "level=warning msg=\"[linters_context] running gomodguard failed: failed compiling blocked matcher \
+                   for 'a(': error parsing regexp: missing closing ): `a(`: if you are not using go modules";
+    assert!(!got && stderr.contains(warning), "{stderr}");
+}
+
+/// A revive rule that refuses its configuration stops revive, not the run:
+/// golangci-lint logs `setup revive: …`, revive reports nothing, the other
+/// linters do, and with nothing reported the exit code is 7.
+#[test]
+fn cli_run_goes_on_without_a_misconfigured_revive() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let module = tmp.path().join("m");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::write(module.join("go.mod"), "module example.com/m\n\ngo 1.24\n").unwrap();
+    std::fs::write(
+        module.join("m.go"),
+        "package m\n\nfunc F(a, b, c int) error { return nil }\n\nfunc G() { F(1, 2, 3) }\n",
+    )
+    .unwrap();
+    let setup = "level=error msg=\"[linters_context] setup revive: cannot configure rule: \\\"argument-limit\\\": \
+invalid value passed as argument number to the \\\"argument-limit\\\" rule\"\n";
+    let errcheck = "m.go:5:13: Error return value is not checked (errcheck)";
+    let revive = "m.go:3:1: argument-limit: maximum number of arguments per function exceeded; max 2 but got 3 (revive)";
+    // (enabled linters, arguments, extra flags, exit code, stderr, findings)
+    let cases: &[(&str, &str, &[&str], i32, &str, &[&str])] = &[
+        ("revive", "['2']", &[], 7, setup, &[]),
+        ("revive, errcheck", "['2']", &[], 1, setup, &[errcheck]),
+        ("revive, errcheck", "['2']", &["--issues-exit-code", "0"], 7, setup, &[errcheck]),
+        ("revive, errcheck", "[2]", &[], 1, "", &[revive, errcheck]),
+        // A linter that is not enabled is not set up.
+        ("errcheck", "['2']", &[], 1, "", &[errcheck]),
+    ];
+    let cache = tmp.path().join("cache");
+    for (enable, arguments, flags, code, stderr, findings) in cases {
+        std::fs::write(
+            module.join(".golangci.yml"),
+            format!(
+                "version: \"2\"\nlinters:\n  default: none\n  enable: [{enable}]\n  settings:\n    revive:\n      rules:\n        - {{name: argument-limit, arguments: {arguments}}}\n"
+            ),
+        )
+        .unwrap();
+        // The second run answers from the cache and says the same.
+        for run in ["cold", "warm"] {
+            let out = Command::new(env!("CARGO_BIN_EXE_guff"))
+                .arg("run")
+                .args(*flags)
+                .env("GUFF_CACHE", &cache)
+                .env("XDG_CACHE_HOME", &cache)
+                .current_dir(&module)
+                .output()
+                .unwrap();
+            let what = format!("{enable} {arguments} {flags:?} {run}");
+            assert_eq!(out.status.code(), Some(*code), "{what}");
+            assert_eq!(String::from_utf8_lossy(&out.stderr), *stderr, "{what}");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let mut got: Vec<_> = stdout.lines().filter(|l| l.starts_with("m.go:")).collect();
+            let mut want = findings.to_vec();
+            got.sort_unstable();
+            want.sort_unstable();
+            assert_eq!(got, want, "{what}");
+        }
+    }
+}
+
+/// `.go` arguments of a cgo package: `go list` calls it `command-line-arguments`,
+/// which is not a name to ask it about. A healthy one is linted; one cgo fails on
+/// has a raw `import "C"`, as golangci-lint drops errors that name that package.
+#[cfg(unix)]
+#[test]
+fn cli_run_lints_cgo_files_given_as_arguments() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(root.join("go.mod"), "module example.com/m\n\ngo 1.22\n").unwrap();
+    std::fs::write(
+        root.join(".golangci.yml"),
+        "version: \"2\"\nlinters:\n  default: none\n  enable: [errcheck]\n",
+    )
+    .unwrap();
+    let source = |name: &str| {
+        format!(
+            "package p\n\n// static int f(void) {{ return 1; }}\nimport \"C\"\n\nimport \"os\"\n\n\
+func E() int {{\n\tos.Remove(\"x\")\n\treturn int(C.{name}())\n}}\n"
+        )
+    };
+    // The second time from the caches.
+    for (name, want) in [
+        ("f", "p.go:9:11: Error return value of `os.Remove` is not checked (errcheck)"),
+        ("missing_zz", "p.go:4:8: could not import C (cgo preprocessing failed) (typecheck)"),
+    ] {
+        std::fs::write(root.join("p.go"), source(name)).unwrap();
+        for _ in 0..2 {
+            let out = Command::new(env!("CARGO_BIN_EXE_guff"))
+                .args(["run", "./p.go"])
+                .current_dir(&root)
+                .env("GUFF_CACHE", root.join("guff-cache"))
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let issues: Vec<&str> = stdout.lines().filter(|l| l.starts_with("p.go:")).collect();
+            assert_eq!(issues, [want], "{stdout}\n{}", String::from_utf8_lossy(&out.stderr));
+        }
     }
 }

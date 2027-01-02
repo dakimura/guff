@@ -17,7 +17,6 @@
 //!   ([`BinFloat`]), at [`PREC`] bits of mantissa precision.
 
 use std::fmt;
-use std::sync::Arc;
 
 use dashu::base::{BitTest, UnsignedAbs};
 use dashu::float::round::mode::HalfEven;
@@ -26,6 +25,7 @@ use dashu::integer::IBig;
 use dashu::rational::RBig;
 use serde::{Deserialize, Serialize};
 
+use crate::string_val::StringVal;
 use crate::helpers::{
     fbig_signum, ibig_signum, is_zero as fbig_is_zero, make_int as helpers_make_int, rbig_signum,
 };
@@ -72,7 +72,7 @@ pub enum Value {
     /// `String` would force `\xff` to become U+00FF (two bytes in UTF-8) and
     /// silently make guff disagree with Go about the value, its length, and
     /// its identity as a map key or switch case.
-    String(Arc<Vec<u8>>),
+    String(StringVal),
     Int64(i64),
     Int(IBig),
     Rat(RBig),
@@ -116,15 +116,13 @@ pub fn make_bool(b: bool) -> Value {
 
 /// Returns the [`Kind::String`] value for `s`.
 ///
-/// Equivalent to `constant.MakeString(s)`. The Go implementation uses a lazy
-/// concatenation tree to keep `BinaryOp(Add, ...)` of strings cheap; for now
-/// we eagerly own the string and revisit if profiling demands it.
+/// Equivalent to `constant.MakeString(s)`.
 ///
 /// Takes Rust text, so the result is always valid UTF-8. Constants that can
 /// hold arbitrary bytes — anything decoded from a Go literal — must go through
 /// [`make_string_bytes`].
 pub fn make_string<S: Into<String>>(s: S) -> Value {
-    Value::String(Arc::new(s.into().into_bytes()))
+    Value::String(s.into().into_bytes().into())
 }
 
 /// Returns the [`Kind::String`] value for the byte string `b`.
@@ -133,7 +131,7 @@ pub fn make_string<S: Into<String>>(s: S) -> Value {
 /// faithful constructor; the escapes `\xff`, `\377` and a `\u` surrogate half
 /// all produce bytes that are not valid UTF-8.
 pub fn make_string_bytes<B: Into<Vec<u8>>>(b: B) -> Value {
-    Value::String(Arc::new(b.into()))
+    Value::String(b.into().into())
 }
 
 /// Returns the [`Kind::Int`] value for `x`.
@@ -240,7 +238,7 @@ pub fn bool_val(x: &Value) -> bool {
 /// Panics if `x` is not String or Unknown.
 pub fn string_val(x: &Value) -> Vec<u8> {
     match x {
-        Value::String(s) => (**s).clone(),
+        Value::String(s) => s.as_bytes().to_vec(),
         Value::Unknown => Vec::new(),
         other => panic!("{:?} not a String", other),
     }
@@ -250,7 +248,7 @@ pub fn string_val(x: &Value) -> Vec<u8> {
 /// [`Kind::Unknown`]. Unknown produces 0.
 ///
 /// Equivalent to `constant.StringLen` (go1.27). Unlike [`string_val`] it does
-/// not copy the bytes.
+/// not build a lazy concatenation or copy the bytes.
 ///
 /// # Panics
 /// Panics if `x` is not String or Unknown.
@@ -405,7 +403,7 @@ pub enum ValRepr {
 pub fn val(x: &Value) -> ValRepr {
     match x {
         Value::Bool(b) => ValRepr::Bool(*b),
-        Value::String(s) => ValRepr::String((**s).clone()),
+        Value::String(s) => ValRepr::String(s.as_bytes().to_vec()),
         Value::Int64(v) => ValRepr::Int64(*v),
         Value::Int(v) => ValRepr::Int(v.clone()),
         Value::Rat(v) => ValRepr::Rat(v.clone()),
@@ -495,7 +493,7 @@ impl fmt::Display for Value {
         match self {
             Value::Unknown => f.write_str("unknown"),
             Value::Bool(b) => write!(f, "{}", b),
-            Value::String(s) => write!(f, "{}", quote_shortened(s)),
+            Value::String(s) => write!(f, "{}", quote_shortened(s.as_bytes())),
             Value::Int64(v) => write!(f, "{}", v),
             Value::Int(v) => write!(f, "{}", v),
             Value::Rat(v) => {
@@ -553,7 +551,7 @@ impl Value {
         match self {
             Value::Unknown => self.to_string(),
             Value::Bool(_) => self.to_string(),
-            Value::String(s) => quote(s),
+            Value::String(s) => quote(s.as_bytes()),
             Value::Int64(_) | Value::Int(_) => self.to_string(),
             Value::Rat(v) => v.to_string(),
             Value::Float(v) => float_text_p(v),

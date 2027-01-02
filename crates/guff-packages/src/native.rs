@@ -9,7 +9,7 @@
 //! Default is on once warm disk cache + full `-test` variants land (C-3c).
 //! `GUFF_NATIVE_LIST=off` restores the previous `go list`-first path.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use guff_golist::{
@@ -161,7 +161,12 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
             "export data requested (dep_source off); only `go list -export` produces it",
         ));
     }
-    if let Some(cached) = crate::native_cache::try_load(cfg, patterns, true) {
+    // Also before it: what a setting makes of the listing, the cache does not know.
+    let go_env = guff_golist::goenv::GoEnv::load(Path::new(&guff_build::DEFAULT.goroot));
+    let dir = if cfg.dir.as_os_str().is_empty() { PathBuf::from(".") } else { cfg.dir.clone() };
+    let env_mod_flag = guff_golist::goenv::check(&go_env, &dir)?;
+    let slot = crate::native_cache::slot(cfg, patterns);
+    if let Some(cached) = slot.as_ref().and_then(|s| crate::native_cache::try_load(cfg, s, true)) {
         if crate::debug::enabled() {
             eprintln!(
                 "guff:   native list cache hit ({} pkgs)",
@@ -170,9 +175,12 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
         }
         return Ok(cached);
     }
-    let list_cfg = list_config_from(cfg)?;
+    let mut list_cfg = list_config_from(cfg)?;
+    list_cfg.mod_flag = list_cfg.mod_flag.or(env_mod_flag);
+    let started = std::time::SystemTime::now();
     let t0 = std::time::Instant::now();
-    let resp = list_packages(&list_cfg, patterns)?;
+    let mut resp = list_packages(&list_cfg, patterns)?;
+    let rejected = std::mem::take(&mut resp.rejected);
     let response = to_driver_response(cfg, resp);
     if crate::debug::enabled() {
         eprintln!(
@@ -181,7 +189,9 @@ fn load_native(cfg: &Config, patterns: &[String]) -> Result<DriverResponse, Bail
             response.packages.len()
         );
     }
-    crate::native_cache::store(cfg, patterns, &response);
+    if let Some(slot) = &slot {
+        crate::native_cache::store(cfg, slot, &response, rejected, started);
+    }
     Ok(response)
 }
 
@@ -274,6 +284,8 @@ fn to_package(p: ListPackage, interner: &mut crate::package::DepInterner) -> Pac
         module: p.module.map(to_module),
         for_test: p.for_test,
         has_cgo: p.has_cgo,
+        uses_swig: p.uses_swig,
+        cgo_files: p.cgo_files,
         // `go list`'s converter joins patterns onto the package dir
         // (`abs_join`), odd as that is for a glob; match it so the two routes
         // are comparable under `GUFF_NATIVE_LIST=verify`.
@@ -310,19 +322,12 @@ fn to_module(m: ListModule) -> Module {
     }
 }
 
-/// Native graphs keep stdlib on the source path (C-3d). Cgo packages get real
-/// `CompiledGoFiles` (including GOCACHE `_cgo_*.go`) via a scoped
-/// `go list -compiled=true` — same second call as C-3a, only for packages with
-/// `has_cgo`. Non-cgo repos never invoke `go`.
-fn attach_hybrid_exports(
-    cfg: &Config,
-    mut response: DriverResponse,
-) -> Result<DriverResponse, LoadError> {
-    if !cfg.dep_source {
-        return Ok(response);
-    }
-    let mut want: Vec<String> = response
-        .packages
+/// The import paths [`attach_hybrid_exports`] asks `go list -compiled` about.
+///
+/// Also what the seed speculation has to peek at (`peek_native_cached_graph`):
+/// its graph only counts when it is the one this run ends up with.
+pub(crate) fn cgo_query_paths(cfg: &Config, roots: &[String], packages: &[Arc<Package>]) -> Vec<String> {
+    let mut want: Vec<String> = packages
         .iter()
         .filter(|p| p.has_cgo && p.errors.is_empty() && !p.id.contains(' '))
         .map(|p| {
@@ -336,6 +341,22 @@ fn attach_hybrid_exports(
         .collect();
     want.sort();
     want.dedup();
+    crate::cgo_api::drop_unneeded(cfg, &mut want, roots, packages);
+    want
+}
+
+/// Native graphs keep stdlib on the source path (C-3d). Cgo packages get real
+/// `CompiledGoFiles` (including GOCACHE `_cgo_*.go`) via a scoped
+/// `go list -compiled=true` — same second call as C-3a, only for packages with
+/// `has_cgo` that need it ([`crate::cgo_api`]). Other repos never invoke `go`.
+fn attach_hybrid_exports(
+    cfg: &Config,
+    mut response: DriverResponse,
+) -> Result<DriverResponse, LoadError> {
+    if !cfg.dep_source {
+        return Ok(response);
+    }
+    let want = cgo_query_paths(cfg, &response.roots, &response.packages);
     if want.is_empty() {
         return Ok(response);
     }
@@ -456,6 +477,11 @@ pub fn diff_responses(native: &DriverResponse, golist: &DriverResponse) -> Vec<S
                     (nm.path.as_str(), nm.main),
                     (gm.path.as_str(), gm.main)
                 ));
+            }
+            // Which copy it is: a published module or the directory beside it.
+            // (The native lister leaves out a vendored module's.)
+            (Some(nm), Some(gm)) if !nm.dir.as_os_str().is_empty() && nm.dir != gm.dir => {
+                diffs.push(format!("{id}: module dir {:?} vs {:?}", nm.dir, gm.dir));
             }
             (None, Some(gm)) if !gm.path.is_empty() && !is_stdlib_id(id) => {
                 diffs.push(format!("{id}: module missing in native (golist {})", gm.path));

@@ -11,12 +11,11 @@ use guff::ast::{BasicLit, CallExpr, Expr, StructType};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
-use regex::Regex;
 
 use crate::config::rule_option_matches;
 use crate::failure::Failure;
 use crate::settings::RuleArgument;
-use crate::util::basic_lit_string_value;
+use crate::util::{basic_lit_string_value, go_regex, GoRegex};
 
 const RULE: &str = "add-constant";
 const DEFAULT_STR_LIT_LIMIT: i64 = 2;
@@ -27,7 +26,7 @@ struct Config {
     allow_floats: HashSet<String>,
     allow_strs: HashSet<String>,
     str_lit_limit: i64,
-    ignore_funcs: Vec<Regex>,
+    ignore_funcs: Vec<GoRegex>,
 }
 
 /// Upstream `Configure`. Every list is empty by default — not even `0` or `1`
@@ -76,7 +75,7 @@ fn configure(pass: &Pass<'_>) -> Config {
                 if exclude.is_empty() {
                     continue;
                 }
-                if let Ok(re) = Regex::new(exclude) {
+                if let Some(re) = go_regex(exclude) {
                     cfg.ignore_funcs.push(re);
                 }
             }

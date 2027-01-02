@@ -1,11 +1,13 @@
 //! Persistent format-check cache (PERF_TASKS Task 1 warm path).
 //!
-//! Stores per-file results of `format(src) == src` (plus first differing lines)
-//! under `${GUFF_CACHE}/fmt_check/v2/`, keyed by
-//! `sha256(formatter \\0 options_fp \\0 content_sha256)`.
-//! When two or more formatters run, the check uses one combined record per
-//! source file for the whole set instead ([`FormatCheckCache::get_multi`]), so
-//! a warm run opens one entry per file rather than one per formatter.
+//! Stores, per source file and for the whole set of formatters of a run, the
+//! results of `format(src) == src` (plus the first differing lines) under
+//! `${GUFF_CACHE}/fmt_check/<schema>/`, keyed by the formatters' names, their
+//! options and the sha256 of the source.
+//!
+//! goimports also reads other files. Where it did, the record under that key
+//! only says so ([`FormatRecord::More`]), and the answer is under a key that
+//! covers those files as well (`crate::context`).
 //!
 //! On a warm `GUFF_CACHE`, check mode skips `gofumpt -l` / `gci list` / …
 //! entirely when every file hits. Findings stay byte-identical to a cold miss
@@ -13,7 +15,7 @@
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
@@ -22,7 +24,20 @@ use sha2::{Digest, Sha256};
 /// formatter, its options and the source, not the binary that wrote it.
 ///
 /// v2: lines come from the anchored diff (`crate::godiff`), not Myers.
-pub const FMT_CHECK_SCHEMA: &str = "v2";
+/// v3: gci formats the files whose imports it leaves alone.
+/// v4: goimports, gci and gofumpt format as many times as upstream does.
+/// v5: goimports moves import comments as upstream does.
+/// v6: goimports answers more files when there is no binary to ask.
+/// v7: answers made from more than the source are keyed by the rest, too.
+/// v8: goimports knows the names of the packages that go.mod requires.
+/// v9: swaggo is native, and reports the lines upstream does.
+/// v10: golines is native.
+/// v11: goimports knows when no package has the name that is missing.
+/// v12: goimports asks the other files in the order of their names.
+/// v13: goimports knows the modules of a workspace.
+/// v14: goimports leaves out the files whose build constraint went unread.
+/// v15: goimports goes by the module of the working directory in others, too.
+pub const FMT_CHECK_SCHEMA: &str = "v15";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -44,6 +59,15 @@ pub enum CachedCheck {
     Lines(Vec<i64>),
 }
 
+/// What the cache knows about a key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FormatRecord {
+    /// One result per formatter of the set.
+    Done(Vec<CachedCheck>),
+    /// What the key covers does not decide the answer.
+    More,
+}
+
 /// Disk-backed format-check cache.
 #[derive(Debug, Clone)]
 pub struct FormatCheckCache {
@@ -51,74 +75,33 @@ pub struct FormatCheckCache {
 }
 
 impl FormatCheckCache {
-    /// `${cache_dir}/fmt_check/v2`. Creates the directory if needed.
+    /// `${cache_dir}/fmt_check/<schema>`. Creates the directory if needed.
     pub fn open(cache_dir: impl Into<PathBuf>) -> io::Result<Self> {
         let root = cache_dir.into().join("fmt_check").join(FMT_CHECK_SCHEMA);
         fs::create_dir_all(&root)?;
         Ok(Self { root })
     }
 
-    /// Look up a prior result. Corrupted / unreadable entries are treated as miss.
-    pub fn get(
-        &self,
-        formatter: &str,
-        options_fp: &str,
-        content_hash: &str,
-    ) -> Option<CachedCheck> {
-        let path = self.entry_path(formatter, options_fp, content_hash);
-        let bytes = fs::read(&path).ok()?;
-        parse_record(&bytes)
+    /// Look up the record [`put`](Self::put) wrote for this exact formatter set
+    /// (names, options and order) and key. One open per file however many
+    /// formatters there are (PERF V9-67). `None` on a miss, on a record for a
+    /// different number of formatters, or on a torn one.
+    pub fn get(&self, fingerprints: &[(&str, String)], key: &str) -> Option<FormatRecord> {
+        let bytes = fs::read(self.entry_path(fingerprints, key)).ok()?;
+        parse_record(&bytes, fingerprints.len())
     }
 
-    /// Store a result. Failures are ignored (cache is best-effort).
-    pub fn put(
-        &self,
-        formatter: &str,
-        options_fp: &str,
-        content_hash: &str,
-        value: &CachedCheck,
-    ) {
-        let path = self.entry_path(formatter, options_fp, content_hash);
+    /// Store a record. Failures are ignored (cache is best-effort).
+    pub fn put(&self, fingerprints: &[(&str, String)], key: &str, record: &FormatRecord) {
+        let path = self.entry_path(fingerprints, key);
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let _ = fs::write(&path, encode_record(value));
+        let _ = fs::write(&path, encode_record(record, fingerprints.len()));
     }
 
-    /// Look up the combined record [`put_multi`](Self::put_multi) wrote for
-    /// this exact formatter set (names, options and order) and source. One
-    /// open per file instead of one per formatter (PERF V9-67). `None` on miss,
-    /// on a record for a different number of formatters, or on a torn record.
-    pub fn get_multi(
-        &self,
-        fingerprints: &[(&str, String)],
-        content_hash: &str,
-    ) -> Option<Vec<CachedCheck>> {
-        let path = self.multi_entry_path(fingerprints, content_hash);
-        let bytes = fs::read(&path).ok()?;
-        parse_multi_record(&bytes, fingerprints.len())
-    }
-
-    /// Store one record holding every formatter's result for this source, in
-    /// `fingerprints` order. Failures are ignored (cache is best-effort).
-    pub fn put_multi(
-        &self,
-        fingerprints: &[(&str, String)],
-        content_hash: &str,
-        values: &[CachedCheck],
-    ) {
-        debug_assert_eq!(fingerprints.len(), values.len());
-        let path = self.multi_entry_path(fingerprints, content_hash);
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = fs::write(&path, encode_multi_record(values));
-    }
-
-    fn multi_entry_path(&self, fingerprints: &[(&str, String)], content_hash: &str) -> PathBuf {
+    fn entry_path(&self, fingerprints: &[(&str, String)], key: &str) -> PathBuf {
         let mut h = Sha256::new();
-        // A leading NUL keeps these keys disjoint from the per-formatter ones,
-        // whose input starts with a (non-empty) formatter name.
         h.update(b"\0multi\0");
         h.update((fingerprints.len() as u64).to_le_bytes());
         for (name, fp) in fingerprints {
@@ -127,18 +110,7 @@ impl FormatCheckCache {
             h.update(fp.as_bytes());
             h.update([0]);
         }
-        h.update(content_hash.as_bytes());
-        let dig = hex_encode(h.finalize());
-        self.root.join(&dig[..2]).join(&dig[2..])
-    }
-
-    fn entry_path(&self, formatter: &str, options_fp: &str, content_hash: &str) -> PathBuf {
-        let mut h = Sha256::new();
-        h.update(formatter.as_bytes());
-        h.update([0]);
-        h.update(options_fp.as_bytes());
-        h.update([0]);
-        h.update(content_hash.as_bytes());
+        h.update(key.as_bytes());
         let dig = hex_encode(h.finalize());
         // Two-level fanout to keep directories shallow.
         self.root.join(&dig[..2]).join(&dig[2..])
@@ -158,8 +130,8 @@ impl FormatCheckCache {
 pub struct FormatCheckPack {
     path: PathBuf,
     width: usize,
-    loaded: std::collections::HashMap<String, Vec<CachedCheck>>,
-    used: std::sync::Mutex<Vec<(String, Vec<CachedCheck>)>>,
+    loaded: std::collections::HashMap<String, FormatRecord>,
+    used: std::sync::Mutex<Vec<(String, FormatRecord)>>,
     missed: std::sync::atomic::AtomicBool,
 }
 
@@ -199,26 +171,24 @@ impl FormatCheckCache {
 }
 
 impl FormatCheckPack {
-    /// The results stored for a source with this content hash, noting them
-    /// as used by this run.
-    pub fn get(&self, content_hash: &str) -> Option<Vec<CachedCheck>> {
-        let vals = self.loaded.get(content_hash)?.clone();
+    /// The record stored under this key, noting it as used by this run.
+    pub fn get(&self, key: &str) -> Option<FormatRecord> {
+        let record = self.loaded.get(key)?.clone();
         self.used
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push((content_hash.to_string(), vals.clone()));
-        Some(vals)
+            .push((key.to_string(), record.clone()));
+        Some(record)
     }
 
-    /// Note the results this run found elsewhere (a per-file record or the
-    /// formatters themselves) for a source the pack lacked.
-    pub fn add(&self, content_hash: &str, vals: Vec<CachedCheck>) {
-        debug_assert_eq!(vals.len(), self.width);
+    /// Note a record this run found elsewhere (on its own or from the
+    /// formatters themselves) for a key the pack lacked.
+    pub fn add(&self, key: &str, record: FormatRecord) {
         self.missed.store(true, std::sync::atomic::Ordering::Relaxed);
         self.used
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push((content_hash.to_string(), vals));
+            .push((key.to_string(), record));
     }
 
     /// Rewrite the pack when this run needed a source it lacked. Entries
@@ -231,7 +201,7 @@ impl FormatCheckPack {
             return;
         }
         let used = self.used.into_inner().unwrap_or_else(|e| e.into_inner());
-        let mut entries: std::collections::BTreeMap<String, Vec<CachedCheck>> =
+        let mut entries: std::collections::BTreeMap<String, FormatRecord> =
             used.into_iter().collect();
         let keep_old = self.loaded.len() <= 2 * entries.len() + 64;
         if keep_old {
@@ -259,25 +229,22 @@ impl FormatCheckPack {
     }
 }
 
-/// `PACK <n>`, then one line per source: its content hash and, tab-separated,
-/// each formatter's result (`OK`, or `LINES` and the line numbers), then
-/// `END`.
-fn encode_pack(entries: &std::collections::BTreeMap<String, Vec<CachedCheck>>, width: usize) -> Vec<u8> {
+/// `PACK <n>`, then one line per record: its key and, tab-separated, each
+/// formatter's result (`OK`, or `LINES` and the line numbers) or one `MORE`,
+/// then `END`.
+fn encode_pack(entries: &std::collections::BTreeMap<String, FormatRecord>, width: usize) -> Vec<u8> {
     let mut out = format!("PACK {width}\n").into_bytes();
-    for (hash, vals) in entries {
-        out.extend_from_slice(hash.as_bytes());
-        for v in vals {
-            out.push(b'\t');
-            match v {
-                CachedCheck::Clean => out.extend_from_slice(b"OK"),
-                CachedCheck::Lines(lines) => {
-                    out.extend_from_slice(b"LINES");
-                    for line in lines {
-                        out.push(b' ');
-                        out.extend_from_slice(line.to_string().as_bytes());
-                    }
+    for (key, record) in entries {
+        out.extend_from_slice(key.as_bytes());
+        match record {
+            FormatRecord::Done(vals) => {
+                debug_assert_eq!(vals.len(), width);
+                for v in vals {
+                    out.push(b'\t');
+                    encode_check(v, &mut out);
                 }
             }
+            FormatRecord::More => out.extend_from_slice(b"\tMORE"),
         }
         out.push(b'\n');
     }
@@ -288,7 +255,7 @@ fn encode_pack(entries: &std::collections::BTreeMap<String, Vec<CachedCheck>>, w
 fn parse_pack(
     bytes: &[u8],
     want: usize,
-) -> Option<std::collections::HashMap<String, Vec<CachedCheck>>> {
+) -> Option<std::collections::HashMap<String, FormatRecord>> {
     let text = std::str::from_utf8(bytes).ok()?;
     let body = text.strip_suffix("END\n")?;
     let mut lines = body.split_terminator('\n');
@@ -298,26 +265,17 @@ fn parse_pack(
     }
     let mut out = std::collections::HashMap::new();
     for line in lines {
-        let mut fields = line.split('\t');
-        let hash = fields.next()?;
-        let mut vals = Vec::with_capacity(n);
-        for field in fields {
-            if field == "OK" {
-                vals.push(CachedCheck::Clean);
-            } else if let Some(rest) = field.strip_prefix("LINES") {
-                let mut v = Vec::new();
-                for tok in rest.split(' ').filter(|t| !t.is_empty()) {
-                    v.push(tok.parse().ok()?);
-                }
-                vals.push(CachedCheck::Lines(v));
-            } else {
+        let (key, results) = line.split_once('\t')?;
+        let record = if results == "MORE" {
+            FormatRecord::More
+        } else {
+            let vals = results.split('\t').map(parse_check).collect::<Option<Vec<_>>>()?;
+            if vals.len() != n {
                 return None;
             }
-        }
-        if vals.len() != n {
-            return None;
-        }
-        out.insert(hash.to_string(), vals);
+            FormatRecord::Done(vals)
+        };
+        out.insert(key.to_string(), record);
     }
     Some(out)
 }
@@ -329,87 +287,61 @@ pub fn content_hash(src: &[u8]) -> String {
     hex_encode(h.finalize())
 }
 
-fn encode_record(v: &CachedCheck) -> Vec<u8> {
+/// `OK`, or `LINES` and the space-separated line numbers.
+fn encode_check(v: &CachedCheck, out: &mut Vec<u8>) {
     match v {
-        CachedCheck::Clean => b"OK\n".to_vec(),
+        CachedCheck::Clean => out.extend_from_slice(b"OK"),
         CachedCheck::Lines(lines) => {
-            let mut out = Vec::from(&b"LINES\n"[..]);
+            out.extend_from_slice(b"LINES");
             for line in lines {
+                out.push(b' ');
                 out.extend_from_slice(line.to_string().as_bytes());
+            }
+        }
+    }
+}
+
+fn parse_check(text: &str) -> Option<CachedCheck> {
+    if text == "OK" {
+        return Some(CachedCheck::Clean);
+    }
+    let numbers = text.strip_prefix("LINES")?;
+    let lines: Result<Vec<i64>, _> =
+        numbers.split(' ').filter(|t| !t.is_empty()).map(str::parse).collect();
+    Some(CachedCheck::Lines(lines.ok()?))
+}
+
+/// `MULTI <n>`, then one line per formatter ([`encode_check`]) or one `MORE`,
+/// then `END`. The trailer makes a record cut short by a concurrent writer
+/// read as a miss instead of as fewer findings.
+fn encode_record(record: &FormatRecord, width: usize) -> Vec<u8> {
+    let mut out = format!("MULTI {width}\n").into_bytes();
+    match record {
+        FormatRecord::Done(vals) => {
+            debug_assert_eq!(vals.len(), width);
+            for v in vals {
+                encode_check(v, &mut out);
                 out.push(b'\n');
             }
-            out
         }
-    }
-}
-
-fn parse_record(bytes: &[u8]) -> Option<CachedCheck> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    let mut lines = text.lines();
-    match lines.next()? {
-        "OK" => Some(CachedCheck::Clean),
-        "LINES" => {
-            let mut v = Vec::new();
-            for l in lines {
-                if l.is_empty() {
-                    continue;
-                }
-                v.push(l.parse().ok()?);
-            }
-            Some(CachedCheck::Lines(v))
-        }
-        _ => None,
-    }
-}
-
-/// `MULTI <n>`, then one line per formatter (`OK`, or `LINES` followed by the
-/// space-separated line numbers), then `END`. The trailer makes a record cut
-/// short by a concurrent writer read as a miss instead of as fewer findings.
-fn encode_multi_record(values: &[CachedCheck]) -> Vec<u8> {
-    let mut out = format!("MULTI {}\n", values.len()).into_bytes();
-    for v in values {
-        match v {
-            CachedCheck::Clean => out.extend_from_slice(b"OK"),
-            CachedCheck::Lines(lines) => {
-                out.extend_from_slice(b"LINES");
-                for line in lines {
-                    out.push(b' ');
-                    out.extend_from_slice(line.to_string().as_bytes());
-                }
-            }
-        }
-        out.push(b'\n');
+        FormatRecord::More => out.extend_from_slice(b"MORE\n"),
     }
     out.extend_from_slice(b"END\n");
     out
 }
 
-fn parse_multi_record(bytes: &[u8], want: usize) -> Option<Vec<CachedCheck>> {
+fn parse_record(bytes: &[u8], want: usize) -> Option<FormatRecord> {
     let text = std::str::from_utf8(bytes).ok()?;
-    let mut lines = text.split('\n');
-    let n: usize = lines.next()?.strip_prefix("MULTI ")?.parse().ok()?;
+    let (head, body) = text.strip_suffix("END\n")?.split_once('\n')?;
+    let n: usize = head.strip_prefix("MULTI ")?.parse().ok()?;
     if n != want {
         return None;
     }
-    let mut out = Vec::with_capacity(n);
-    for _ in 0..n {
-        let line = lines.next()?;
-        if line == "OK" {
-            out.push(CachedCheck::Clean);
-        } else if let Some(rest) = line.strip_prefix("LINES") {
-            let mut v = Vec::new();
-            for tok in rest.split(' ').filter(|t| !t.is_empty()) {
-                v.push(tok.parse().ok()?);
-            }
-            out.push(CachedCheck::Lines(v));
-        } else {
-            return None;
-        }
+    if body == "MORE\n" {
+        return Some(FormatRecord::More);
     }
-    if lines.next()? != "END" || lines.next()? != "" || lines.next().is_some() {
-        return None;
-    }
-    Some(out)
+    let vals = body.split_terminator('\n').map(parse_check).collect::<Option<Vec<_>>>()?;
+    (vals.len() == n).then_some(FormatRecord::Done(vals))
 }
 
 /// Resolve `${GUFF_CACHE}` (same precedence as issue/seed caches). `off` / empty → None.
@@ -441,34 +373,56 @@ pub fn fingerprint_parts(parts: &[(&str, &str)]) -> String {
     hex_encode(h.finalize())
 }
 
+/// Identifies the external tool `name` (looked up in `PATH` as spawning it
+/// does, which passes over what is not executable) for a cache key: its answers change when it is installed, replaced or
+/// removed.
+pub(crate) fn tool_id(name: &str) -> String {
+    let found = if Path::new(name).components().count() > 1 {
+        fs::metadata(name).ok().filter(is_executable)
+    } else {
+        let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        std::env::var_os("PATH").and_then(|path| {
+            std::env::split_paths(&path)
+                .filter_map(|dir| fs::metadata(dir.join(&file)).ok())
+                .find(is_executable)
+        })
+    };
+    let Some(meta) = found else {
+        return "none".into();
+    };
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    format!("{} {modified}", meta.len())
+}
+
+#[cfg(unix)]
+fn is_executable(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.is_file() && meta.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(meta: &fs::Metadata) -> bool {
+    meta.is_file()
+}
+
+/// The part of a formatter's fingerprint that says what formats: the native
+/// port, or the tool that `GUFF_NATIVE_FMT=0` asks for.
+pub(crate) fn native_or_tool(native: bool, tool: &str) -> String {
+    if native {
+        "1".into()
+    } else {
+        tool_id(tool)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
-
-    #[test]
-    fn roundtrip_clean_and_lines() {
-        let tmp = tempdir().unwrap();
-        let cache = FormatCheckCache::open(tmp.path()).unwrap();
-        let ch = content_hash(b"package p\n");
-        cache.put("gofumpt", "fp1", &ch, &CachedCheck::Clean);
-        assert_eq!(
-            cache.get("gofumpt", "fp1", &ch),
-            Some(CachedCheck::Clean)
-        );
-        cache.put(
-            "gofumpt",
-            "fp1",
-            &ch,
-            &CachedCheck::Lines(vec![3, 7]),
-        );
-        assert_eq!(
-            cache.get("gofumpt", "fp1", &ch),
-            Some(CachedCheck::Lines(vec![3, 7]))
-        );
-        // Different options → miss
-        assert!(cache.get("gofumpt", "fp2", &ch).is_none());
-    }
 
     fn fps(parts: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
         parts.iter().map(|(n, f)| (*n, f.to_string())).collect()
@@ -480,34 +434,28 @@ mod tests {
         let cache = FormatCheckCache::open(tmp.path()).unwrap();
         let ch = content_hash(b"package p\n");
         let set = fps(&[("gci", "a"), ("gofumpt", "b"), ("goimports", "c")]);
-        assert!(cache.get_multi(&set, &ch).is_none());
+        assert!(cache.get(&set, &ch).is_none());
         let vals = vec![
             CachedCheck::Clean,
             CachedCheck::Lines(vec![3, 7]),
             CachedCheck::Lines(vec![]),
         ];
-        cache.put_multi(&set, &ch, &vals);
-        assert_eq!(cache.get_multi(&set, &ch), Some(vals.clone()));
+        cache.put(&set, &ch, &FormatRecord::Done(vals.clone()));
+        assert_eq!(cache.get(&set, &ch), Some(FormatRecord::Done(vals)));
 
         // Any change to the set, its options, its order or the source → miss.
         let other_src = content_hash(b"package q\n");
-        assert!(cache.get_multi(&set, &other_src).is_none());
+        assert!(cache.get(&set, &other_src).is_none());
         let opts = fps(&[("gci", "a"), ("gofumpt", "B"), ("goimports", "c")]);
-        assert!(cache.get_multi(&opts, &ch).is_none());
+        assert!(cache.get(&opts, &ch).is_none());
         let order = fps(&[("gofumpt", "b"), ("gci", "a"), ("goimports", "c")]);
-        assert!(cache.get_multi(&order, &ch).is_none());
+        assert!(cache.get(&order, &ch).is_none());
         let fewer = fps(&[("gci", "a"), ("gofumpt", "b")]);
-        assert!(cache.get_multi(&fewer, &ch).is_none());
+        assert!(cache.get(&fewer, &ch).is_none());
 
-        // The combined record does not answer per-formatter lookups, and the
-        // per-formatter records do not answer a one-formatter multi lookup.
-        assert!(cache.get("gci", "a", &ch).is_none());
-        cache.put("gci", "a", &ch, &CachedCheck::Lines(vec![9]));
-        let one = fps(&[("gci", "a")]);
-        assert!(cache.get_multi(&one, &ch).is_none());
-        cache.put_multi(&one, &ch, &[CachedCheck::Clean]);
-        assert_eq!(cache.get_multi(&one, &ch), Some(vec![CachedCheck::Clean]));
-        assert_eq!(cache.get("gci", "a", &ch), Some(CachedCheck::Lines(vec![9])));
+        // That the answer is elsewhere is a record like any other.
+        cache.put(&set, &ch, &FormatRecord::More);
+        assert_eq!(cache.get(&set, &ch), Some(FormatRecord::More));
     }
 
     #[test]
@@ -516,17 +464,21 @@ mod tests {
         let cache = FormatCheckCache::open(tmp.path()).unwrap();
         let set = fps(&[("gci", "a"), ("gofumpt", "b")]);
         let h = |i: usize| content_hash(format!("package p{i}\n").as_bytes());
-        let vals = |i: usize| vec![CachedCheck::Clean, CachedCheck::Lines(vec![i as i64, 9])];
+        let vals =
+            |i: usize| FormatRecord::Done(vec![CachedCheck::Clean, CachedCheck::Lines(vec![i as i64, 9])]);
+        let second = || FormatRecord::Done(vec![CachedCheck::Lines(vec![]), CachedCheck::Clean]);
 
         // Empty at first; what a run adds is there for the next one.
         let pack = cache.pack(&set);
         assert!(pack.get(&h(1)).is_none());
         pack.add(&h(1), vals(1));
-        pack.add(&h(2), vec![CachedCheck::Lines(vec![]), CachedCheck::Clean]);
+        pack.add(&h(2), second());
+        pack.add(&h(5), FormatRecord::More);
         pack.finish();
         let pack = cache.pack(&set);
         assert_eq!(pack.get(&h(1)), Some(vals(1)));
-        assert_eq!(pack.get(&h(2)), Some(vec![CachedCheck::Lines(vec![]), CachedCheck::Clean]));
+        assert_eq!(pack.get(&h(2)), Some(second()));
+        assert_eq!(pack.get(&h(5)), Some(FormatRecord::More));
         let path = pack.path.clone();
         let written = fs::read(&path).unwrap();
         // A run that only hit does not rewrite it.
@@ -576,21 +528,46 @@ mod tests {
 
     #[test]
     fn multi_record_rejects_torn_and_foreign_bytes() {
-        let vals = vec![CachedCheck::Lines(vec![1, 22, 333]), CachedCheck::Clean];
-        let rec = encode_multi_record(&vals);
+        let done = |vals: &[CachedCheck]| Some(FormatRecord::Done(vals.to_vec()));
+        let vals = [CachedCheck::Lines(vec![1, 22, 333]), CachedCheck::Clean];
+        let rec = encode_record(&FormatRecord::Done(vals.to_vec()), 2);
         assert_eq!(rec, b"MULTI 2\nLINES 1 22 333\nOK\nEND\n".to_vec());
-        assert_eq!(parse_multi_record(&rec, 2), Some(vals));
+        assert_eq!(parse_record(&rec, 2), done(&vals));
+        let more = encode_record(&FormatRecord::More, 2);
+        assert_eq!(more, b"MULTI 2\nMORE\nEND\n".to_vec());
+        assert_eq!(parse_record(&more, 2), Some(FormatRecord::More));
         // Every strict prefix is a miss, never a shorter answer.
-        for cut in 0..rec.len() {
-            assert_eq!(parse_multi_record(&rec[..cut], 2), None, "cut at {cut}");
+        for rec in [&rec, &more] {
+            for cut in 0..rec.len() {
+                assert_eq!(parse_record(&rec[..cut], 2), None, "cut at {cut}");
+            }
+            assert_eq!(parse_record(rec, 3), None);
         }
-        assert_eq!(parse_multi_record(&rec, 3), None);
-        assert_eq!(parse_multi_record(b"OK\n", 1), None);
-        assert_eq!(parse_multi_record(b"MULTI 1\nLINES x\nEND\n", 1), None);
-        assert_eq!(parse_multi_record(b"MULTI 1\nOK\nEND\nOK\n", 1), None);
-        assert_eq!(
-            parse_multi_record(b"MULTI 1\nLINES\nEND\n", 1),
-            Some(vec![CachedCheck::Lines(vec![])])
-        );
+        assert_eq!(parse_record(b"OK\n", 1), None);
+        assert_eq!(parse_record(b"MULTI 1\nLINES x\nEND\n", 1), None);
+        assert_eq!(parse_record(b"MULTI 1\nOK\nEND\nOK\n", 1), None);
+        assert_eq!(parse_record(b"MULTI 1\nOK\nEND\nEND\n", 1), None);
+        assert_eq!(parse_record(b"MULTI 1\nLINES\nEND\n", 1), done(&[CachedCheck::Lines(vec![])]));
+    }
+
+    #[test]
+    fn a_tool_is_told_from_its_replacement_and_its_absence() {
+        let tmp = tempdir().unwrap();
+        let tool = tmp.path().join("tool");
+        let name = tool.to_str().unwrap();
+        assert_eq!(tool_id(name), "none");
+        fs::write(&tool, "one").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(tool_id(name), "none");
+            fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let one = tool_id(name);
+        assert_ne!(one, "none");
+        assert_eq!(tool_id(name), one);
+        fs::write(&tool, "other").unwrap();
+        assert_ne!(tool_id(name), one);
+        assert_eq!(tool_id("guff-no-such-tool"), "none");
     }
 }

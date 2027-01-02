@@ -1,0 +1,19 @@
+# Golden case: the `vendor/` of `go work vendor`. The packages of every module of
+# the workspace come from it, and not from the directory the `replace` names:
+# the vendored `F` returns an error, that of `./d` does not. `b` is a module of
+# the workspace, and so read where it is.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

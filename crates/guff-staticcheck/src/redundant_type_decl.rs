@@ -335,7 +335,7 @@ pub(crate) fn check_gen_decl(
         // the type: with `import t "time"`, `var d t.Duration` reports
         // `t.Duration`, and a local type reports its bare name. Verified
         // against golangci-lint 2.12.2.
-        let typ_s = render_expr(ty_expr);
+        let typ_s = render_expr(pass, ty_expr);
         pending.push((
             ty_expr.pos().0 as u32,
             ty_expr.end().0 as u32,

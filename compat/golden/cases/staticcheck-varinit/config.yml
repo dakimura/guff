@@ -1,0 +1,25 @@
+# Golden case: every staticcheck check inside the initializers of package
+# variables — `var cmd = &cobra.Command{Run: func(…) {…}}`, a table of test
+# functions, Ginkgo's `var _ = Describe("…", func() {…})`. honnef's `buildir`
+# lists the functions go/ir created, the package initializer among them;
+# go/analysis' `buildssa` lists declarations and never sees these.
+#
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - all
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

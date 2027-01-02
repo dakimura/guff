@@ -4,7 +4,7 @@ use guff::ast::ValueSpec;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
-use crate::failure::Failure;
+use crate::failure::{node_end, Failure};
 use crate::util::is_duration_type;
 
 const TIME_SUFFIXES: &[&str] = &[
@@ -95,11 +95,13 @@ fn check_spec(pass: &Pass<'_>, spec: &ValueSpec, failures: &mut Vec<Failure>) {
         );
         failures.push(Failure {
             rule: "time-naming",
-            pos: name.name_pos.0 as u32,
+            // Upstream's node is the whole spec, whichever of its names it is.
+            pos: spec.names[0].name_pos.0 as u32,
             message: format!(
                 "var {} is of type {}; don't use unit-specific suffix {:?}",
                 name.name, type_str, suffix
             ),
+            end: node_end(NodeRef::ValueSpec(spec)),
             ..Failure::default()
         });
     }

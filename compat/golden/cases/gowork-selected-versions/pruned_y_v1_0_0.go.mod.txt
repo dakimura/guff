@@ -1,0 +1,5 @@
+module example.com/pruned/y
+
+go 1.22
+
+require example.com/pruned/z v1.0.0

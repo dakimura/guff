@@ -360,12 +360,7 @@ fn nillable(types: &TypeArena, t: TypeId) -> bool {
         return all_terms(types, t, &mut |term| nillable(types, term));
     }
     match types.get(t.underlying(types)) {
-        // guff-ssa keeps the comparison operand of `x != nil` untyped where
-        // honnef's IR converts it to x's (nillable) type first.
-        TypeData::Basic(b) => matches!(
-            b.kind(),
-            guff_types::BasicKind::UnsafePointer | guff_types::BasicKind::UntypedNil
-        ),
+        TypeData::Basic(b) => b.kind() == guff_types::BasicKind::UnsafePointer,
         TypeData::Pointer(_)
         | TypeData::Slice(_)
         | TypeData::Chan(_)
@@ -999,9 +994,11 @@ impl Nil<'_, '_> {
                     let check_bound = |b: Option<Value>| -> bool {
                         let Some(Value::Const(k)) = b else { return false };
                         match &prog.constants.get(k).val {
-                            // `kv, ok := constant.Int64Val(k.Value); !ok || kv != 0`.
+                            // `kv, ok := constant.Int64Val(k.Value); !ok || kv != 0`,
+                            // which panics on the `Float` that `s[(1.0):]` holds.
                             Some(val) => {
-                                let (n, ok) = guff_constant::int64_val(val);
+                                let (n, ok) =
+                                    guff_constant::int64_val(&guff_constant::to_int(val.clone()));
                                 !ok || n != 0
                             }
                             None => false,
@@ -1250,7 +1247,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // files (`src_funcs_with_methods` is sorted by name). Literals and
         // other object-less functions bail out at once and are skipped.
         let mut decls: Vec<FuncId> = ir
-            .src_funcs_with_methods()
+            .ir_src_funcs()
             .iter()
             .copied()
             .filter(|&f| ir.prog.functions.get(f).object.is_some())

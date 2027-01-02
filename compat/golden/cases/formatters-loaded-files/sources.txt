@@ -1,0 +1,16 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+_u/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+_u/broken.go  crates/guff-fmt/tests/testdata/loaded/broken.go
+gen/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+gen/deep/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+nested/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+nested/go.mod  crates/guff-fmt/tests/testdata/loaded/nested.mod
+node_modules/n/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+ok/_x.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+ok/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+ok/a_test.go  crates/guff-fmt/tests/testdata/loaded/unformatted_test.go
+ok/constrained.go  crates/guff-fmt/tests/testdata/loaded/constrained.go
+ok/gen/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+ok/skipped/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go
+ok/testdata/a.go  crates/guff-fmt/tests/testdata/loaded/unformatted.go

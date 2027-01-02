@@ -1,0 +1,41 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors-objects-go120
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors-objects-go120/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+lines/lines.go:1:1:revive:warning:package-comments: package comment is detached; there should be no blank lines between it and the package statement
+lines/lines.go:11:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for i := range ...`
+lines/lines.go:15:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for i := range ...`
+lines/lines.go:18:17:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+objects/objects.go:13:18:revive:warning:unused-parameter: parameter 'x' seems to be unused, consider removing or renaming it as _
+objects/objects.go:20:23:revive:warning:unused-parameter: parameter 'x' seems to be unused, consider removing or renaming it as _
+objects/objects.go:33:2:revive:warning:modifies-value-receiver: suspicious assignment to a by-value method receiver
+objects/objects.go:46:34:revive:warning:modifies-value-receiver: suspicious assignment to a by-value method receiver
+objects/objects.go:50:2:revive:warning:unhandled-error: Unhandled error in call to function interface.Close
+objects/objects.go:51:2:revive:warning:unhandled-error: Unhandled error in call to function objects.closer.Close
+objects/objects.go:60:19:revive:warning:datarace: potential datarace: return value out is captured (by-reference) in goroutine
+objects/objects.go:60:24:revive:warning:datarace: datarace: range value len is captured (by-reference) in goroutine
+objects/objects.go:60:56:revive:warning:datarace: datarace: range value x is captured (by-reference) in goroutine
+objects/objects.go:60:62:revive:warning:datarace: datarace: range value x is captured (by-reference) in goroutine
+objects/objects.go:60:65:revive:warning:datarace: datarace: range value nil is captured (by-reference) in goroutine
+objects/objects.go:62:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for _ = range ...`
+objects/objects.go:65:9:revive:warning:range: should omit 2nd value from range; this loop is equivalent to `for i := range ...`
+objects/objects.go:66:19:revive:warning:datarace: datarace: range value i is captured (by-reference) in goroutine
+objects/objects.go:66:19:revive:warning:range-val-in-closure: loop variable i captured by func literal
+objects/objects.go:66:34:revive:warning:datarace: potential datarace: return value n is captured (by-reference) in goroutine
+objects/objects.go:66:45:revive:warning:datarace: potential datarace: return value out is captured (by-reference) in goroutine
+objects/objects.go:69:19:revive:warning:datarace: datarace: range value elsewhere is captured (by-reference) in goroutine
+objects/objects.go:69:30:revive:warning:datarace: datarace: range value fromOther is captured (by-reference) in goroutine
+objects/objects.go:75:19:revive:warning:range-val-in-closure: loop variable other captured by func literal
+objects/objects.go:79:23:revive:warning:datarace: datarace: range value x is captured (by-reference) in goroutine
+objects/objects.go:79:42:revive:warning:datarace: datarace: range value x is captured (by-reference) in goroutine
+objects/objects.go:89:20:revive:warning:datarace: datarace: range value v is captured (by-reference) in goroutine
+objects/objects.go:89:20:revive:warning:range-val-in-closure: loop variable v captured by func literal
+objects/objects.go:98:30:revive:warning:unused-parameter: parameter 'b' seems to be unused, consider removing or renaming it as _
+objects/objects.go:101:14:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 101 and 103)
+objects/objects.go:106:7:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 108 and 110)
+objects/objects_test.go:9:26:revive:warning:deep-exit: calls to os.Exit only in main() or init() functions
+objects/objects_test.go:10:26:revive:warning:deep-exit: calls to os.Exit only in main() or init() functions

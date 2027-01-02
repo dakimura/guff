@@ -1,0 +1,9 @@
+/*
+license
+*/
+
+//go:build never
+
+package a
+
+var V = 3

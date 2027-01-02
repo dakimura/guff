@@ -1,0 +1,7 @@
+# <dest>  <repo-relative source>
+dot/a.go  compat/golden/cases/goimports-lacking-symbol/dot_a.go.txt
+absent/a.go  compat/golden/cases/goimports-lacking-symbol/absent_a.go.txt
+taken/a.go  compat/golden/cases/goimports-lacking-symbol/taken_a.go.txt
+lacks/a.go  compat/golden/cases/goimports-lacking-symbol/lacks_a.go.txt
+edited/a.go  compat/golden/cases/goimports-lacking-symbol/edited_a.go.txt
+finds/a.go  compat/golden/cases/goimports-lacking-symbol/finds_a.go.txt

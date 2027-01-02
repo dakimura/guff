@@ -210,9 +210,9 @@ func okLoopCarriedWhile(n int, out []int) []int {
 
 // A local that is *free* in a func literal: the store looks dead in the
 // enclosing function's NaiveForm SSA because only the closure reads it. This
-// is the shape the capture guard exists for (traefik's `bodySize = …` read by
-// `for range bodySize` inside `next`), and narrowing the guard to free
-// variables must keep all four arms silent.
+// is traefik's `bodySize = …`, read by `for range bodySize` inside `next`. The
+// variable is on the heap, so not among `Function.Locals`, and all four arms
+// must stay silent.
 func okFreeInLit(n int) func() int {
 	size := 0
 	size = n

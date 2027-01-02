@@ -1,0 +1,30 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-stringsbuilder-uses
+# Produced by running golangci-lint on compat/golden/cases/modernize-stringsbuilder-uses/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+uses/uses.go:16:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:26:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:38:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:48:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:58:12:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:68:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:122:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:130:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:153:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:166:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:232:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:237:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:242:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:302:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:310:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:369:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:378:21:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:416:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:462:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:480:3:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:491:4:modernize::stringsbuilder: using string += string in a loop is inefficient
+uses/uses.go:505:4:modernize::stringsbuilder: using string += string in a loop is inefficient

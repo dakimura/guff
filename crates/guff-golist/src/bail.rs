@@ -37,13 +37,17 @@ pub enum BailReason {
     GoWork,
     /// `vendor/` directory present without usable `modules.txt`.
     Vendor,
+    /// `go.sum` has no checksum of a module that packages come from, or another
+    /// one than the module cache.
+    GoSum,
     /// `exclude` / `retract` in go.mod (conservative).
     ExcludeOrRetract,
     /// Unsupported pattern (only `.` / `./...` / abs / main-module paths).
     UnsupportedPattern,
     /// Formerly used when `Config.tests` was unsupported; kept for ABI stability.
     Tests,
-    /// Build flags other than `-tags=...` (and a `-mod=` that matches the default).
+    /// Build flags other than `-tags=...`, `-mod=readonly` and a `-mod=vendor`
+    /// that is the default.
     UnsupportedBuildFlags,
     /// A required module is not extracted under GOMODCACHE (never download).
     ModuleNotInCache,
@@ -74,6 +78,17 @@ pub enum BailReason {
     /// all Go files in <dir>` — what golangci-lint ends the run on (exit 5)
     /// or logs (exit 7) — so it is left to `go list`.
     NoGoFilesInNamedDir,
+    /// A directory `go/build` finds an error in: `found packages a (x.go) and
+    /// b (y.go) in <dir>`, or a file whose package clause or imports do not
+    /// parse. `go list -e` lists it with that as its `Error`, and golangci-lint
+    /// reports it (`typecheck`).
+    PackageError,
+    /// A setting of the `go` command (`GOFLAGS`, `GOWORK`, …) that changes
+    /// what it lists, or makes it refuse to.
+    Environment,
+    /// The module asks for a toolchain that is neither the one at GOROOT nor
+    /// in the module cache, or `GOTOOLCHAIN` names none.
+    Toolchain,
     /// Filesystem / parse error while listing.
     Io,
 }

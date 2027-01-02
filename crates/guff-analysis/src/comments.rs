@@ -179,30 +179,34 @@ pub fn scanned_file_comments(pass: &Pass<'_>, file: &File) -> Option<Vec<Comment
     Some(out)
 }
 
+/// The source text of `[pos, end)`, two positions of the analysis `FileSet`
+/// in one file. `None` when the file cannot be located or read.
+pub fn source_between(pass: &Pass<'_>, pos: Pos, end: Pos) -> Option<Vec<u8>> {
+    if !pos.is_valid() || end < pos {
+        return None;
+    }
+    let file = pass.fset().file(pos)?;
+    let base = std::path::Path::new(file.name()).file_name()?;
+    let (index, path) = pass
+        .pkg()
+        .compiled_go_files
+        .iter()
+        .enumerate()
+        .find(|(_, p)| p.file_name() == Some(base))?;
+    let from = usize::try_from(file.offset(pos)).ok()?;
+    let to = from + usize::try_from(end.0 - pos.0).ok()?;
+    match pass.pkg().source_bytes(index) {
+        Some(src) => src.get(from..to).map(<[u8]>::to_vec),
+        None => std::fs::read(path).ok()?.get(from..to).map(<[u8]>::to_vec),
+    }
+}
+
 /// The comment groups of `file`, positioned in the analysis `FileSet`.
 ///
-/// Returns an empty vector when the file cannot be located or reparsed; every
-/// caller then behaves as if the file carried no comments.
+/// [`scanned_file_comments`], with an empty vector when the file cannot be
+/// located or read; every caller then behaves as if the file carried no
+/// comments. This used to parse the whole file again, objects resolved and
+/// all, to read nothing but the comments (PERF_TASKS_V9 §V9-153).
 pub fn file_comments(pass: &Pass<'_>, file: &File) -> Vec<CommentGroup> {
-    let Some(r) = reparse_with_comments(pass, file) else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(r.file.comments.len());
-    for group in &r.file.comments {
-        let mut list = Vec::with_capacity(group.list.len());
-        for c in &group.list {
-            let offset = r.from.offset(c.slash);
-            if offset < 0 || offset > r.to.size() {
-                continue;
-            }
-            list.push(Comment {
-                slash: r.to.pos(offset),
-                text: c.text.clone(),
-            });
-        }
-        if !list.is_empty() {
-            out.push(CommentGroup { list });
-        }
-    }
-    out
+    scanned_file_comments(pass, file).unwrap_or_default()
 }

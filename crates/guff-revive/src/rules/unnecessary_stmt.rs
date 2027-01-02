@@ -102,9 +102,6 @@ fn check_switch_body(body: &BlockStmt, failures: &mut Vec<Failure>) {
 }
 
 fn check_case_clause(c: &CaseClause, failures: &mut Vec<Failure>) {
-    if c.list.len() > 1 {
-        return;
-    }
     let Some(last) = c.body.last() else {
         return;
     };

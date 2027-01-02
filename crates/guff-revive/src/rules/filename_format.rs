@@ -1,20 +1,17 @@
 //! `filename-format` — enforce source filename conventions.
 
-use std::path::Path;
-use std::sync::OnceLock;
-
 use guff_analysis::Pass;
-use regex::Regex;
 
 use crate::failure::Failure;
 
-fn default_format() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[_A-Za-z0-9][_A-Za-z0-9-]*\.go$").expect("valid regex"))
-}
+const DEFAULT_FORMAT: &str = r"^[_A-Za-z0-9][_A-Za-z0-9-]*\.go$";
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
-    let format = default_format();
+    // `Configure`: one regular expression, searched for in the base name.
+    let pattern = crate::config::rule_arg_string(pass, "filename-format", 0);
+    let Some(format) = crate::util::go_regex(pattern.as_deref().unwrap_or(DEFAULT_FORMAT)) else {
+        return Vec::new();
+    };
     let mut failures = Vec::new();
     let pkg = pass.pkg();
     for (i, file) in pass.files().iter().enumerate() {
@@ -48,10 +45,7 @@ fn non_ascii_message(filename: &str) -> String {
         if ch.is_ascii() {
             continue;
         }
-        out.push_str(&format!(" Non ASCII character {ch} ({:#x}) found.", ch as u32));
+        out.push_str(&format!(" Non ASCII character {ch} (U+{:04X}) found.", ch as u32));
     }
     out
 }
-
-#[allow(unused_imports)]
-use std::path::Path as _;

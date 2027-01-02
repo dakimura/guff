@@ -1,11 +1,11 @@
 //! `range-val-in-closure` — warn when loop variables are captured by goroutine/defer closures.
 
-use guff::ast::{AssignStmt, Expr, ForStmt, FuncLit, GoStmt, Ident, IncDecStmt, RangeStmt, Stmt};
-use guff::walk::{self, NodeRef};
+use guff::ast::{Expr, File, ForStmt, Stmt};
+use guff::walk::{self, expr_ref, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{go_version_at_least, unparen};
+use crate::util::{go_version_at_least, parser_obj};
 
 /// Upstream bails out on `file.Pkg.IsAtLeastGoVersion(lint.Go122)`: since Go
 /// 1.22 each iteration gets its own copy of the loop variable, so capturing it
@@ -14,13 +14,15 @@ pub fn applies(pass: &Pass<'_>) -> bool {
     !go_version_at_least(pass, 1, 22)
 }
 
-pub struct Checker {
+pub struct Checker<'a> {
+    pass: &'a Pass<'a>,
     failures: Vec<Failure>,
 }
 
-impl Checker {
-    pub fn new() -> Self {
+impl<'a> Checker<'a> {
+    pub fn new(pass: &'a Pass<'a>) -> Self {
         Self {
+            pass,
             failures: Vec::new(),
         }
     }
@@ -28,14 +30,42 @@ impl Checker {
     pub fn visit(&mut self, n: NodeRef<'_>) {
         match n {
             NodeRef::RangeStmt(r) => {
-                check_loop(r.body.list.last(), loop_vars_from_range(r), &mut self.failures)
+                let vars = [&r.key, &r.value].into_iter().flatten().collect();
+                self.check_loop(r.body.list.last(), vars);
             }
             NodeRef::ForStmt(f) => {
-                let vars = loop_vars_from_for(f);
-                check_loop(f.body.list.last(), vars, &mut self.failures);
+                self.check_loop(f.body.list.last(), post_vars(f));
             }
             _ => {}
         }
+    }
+
+    fn check_loop(&mut self, last: Option<&Stmt>, vars: Vec<&Expr>) {
+        let call = match last {
+            Some(Stmt::GoStmt(g)) => &g.call,
+            Some(Stmt::DeferStmt(d)) => &d.call,
+            _ => return,
+        };
+        let Expr::FuncLit(lit) = &*call.fun else {
+            return;
+        };
+        let pos = lit.body.lbrace.0;
+        let mut files = self.pass.files().iter();
+        let Some(file) = files.find(|f| (f.file_start.0..f.file_end.0).contains(&pos)) else {
+            return;
+        };
+        let vars: Vec<i64> = vars
+            .into_iter()
+            .filter_map(|e| match e {
+                Expr::Ident(id) => parser_obj(self.pass, file, id),
+                _ => None,
+            })
+            .collect();
+        if vars.is_empty() {
+            return;
+        }
+        let body = NodeRef::BlockStmt(&lit.body);
+        inspect_body(self.pass, file, body, &vars, &mut self.failures);
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
@@ -47,7 +77,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     if !applies(pass) {
         return Vec::new();
     }
-    let mut c = Checker::new();
+    let mut c = Checker::new(pass);
     for file in pass.files() {
         walk::inspect(NodeRef::File(file), |n| {
             if let Some(n) = n {
@@ -59,71 +89,42 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     c.into_failures()
 }
 
-fn loop_vars_from_range(r: &RangeStmt) -> Vec<String> {
-    let mut vars = Vec::new();
-    if let Some(Expr::Ident(id)) = r.key.as_ref().map(|e| unparen(e)) {
-        if id.name != "_" {
-            vars.push(id.name.clone());
-        }
+/// The variables a `for` loop's post statement changes.
+fn post_vars(f: &ForStmt) -> Vec<&Expr> {
+    match f.post.as_deref() {
+        Some(Stmt::AssignStmt(a)) => a.lhs.iter().collect(),
+        Some(Stmt::IncDecStmt(i)) => vec![&i.x],
+        _ => Vec::new(),
     }
-    if let Some(Expr::Ident(id)) = r.value.as_ref().map(|e| unparen(e)) {
-        if id.name != "_" {
-            vars.push(id.name.clone());
-        }
-    }
-    vars
 }
 
-fn loop_vars_from_for(f: &ForStmt) -> Vec<String> {
-    let mut vars = Vec::new();
-    if let Some(post) = &f.post {
-        match post.as_ref() {
-            Stmt::AssignStmt(a) => {
-                for lhs in &a.lhs {
-                    if let Expr::Ident(id) = unparen(lhs) {
-                        vars.push(id.name.clone());
-                    }
-                }
+/// `id.Obj` is what upstream compares, so a shadowing declaration or a field
+/// of the same name is not the loop variable.
+fn inspect_body(
+    pass: &Pass<'_>,
+    file: &File,
+    node: NodeRef<'_>,
+    vars: &[i64],
+    failures: &mut Vec<Failure>,
+) {
+    walk::inspect(node, |n| {
+        match n {
+            // The key of a composite literal's element is not checked.
+            Some(NodeRef::KeyValueExpr(kv)) => {
+                inspect_body(pass, file, expr_ref(&kv.value), vars, failures);
+                return false;
             }
-            Stmt::IncDecStmt(i) => {
-                if let Expr::Ident(id) = unparen(&i.x) {
-                    vars.push(id.name.clone());
-                }
+            Some(NodeRef::Ident(id))
+                if parser_obj(pass, file, id).is_some_and(|o| vars.contains(&o)) =>
+            {
+                failures.push(Failure {
+                    rule: "range-val-in-closure",
+                    pos: id.name_pos.0 as u32,
+                    message: format!("loop variable {} captured by func literal", id.name),
+                    ..Failure::default()
+                });
             }
             _ => {}
-        }
-    }
-    vars
-}
-
-fn check_loop(last: Option<&Stmt>, vars: Vec<String>, failures: &mut Vec<Failure>) {
-    if vars.is_empty() {
-        return;
-    }
-    let Some(last) = last else {
-        return;
-    };
-    let call = match last {
-        Stmt::GoStmt(g) => &g.call,
-        Stmt::DeferStmt(d) => &d.call,
-        _ => return,
-    };
-    let Expr::FuncLit(lit) = unparen(&call.fun) else {
-        return;
-    };
-    let body = &lit.body;
-    walk::inspect(NodeRef::BlockStmt(body), |n| {
-        let Some(NodeRef::Ident(Ident { name, name_pos, .. })) = n else {
-            return true;
-        };
-        if name != "_" && vars.iter().any(|v| v == name) {
-            failures.push(Failure {
-                rule: "range-val-in-closure",
-                pos: name_pos.0 as u32,
-                message: format!("loop variable {name} captured by func literal"),
-                ..Failure::default()
-            });
-            return false;
         }
         true
     });

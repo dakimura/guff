@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-embed-syntaxonly-testfile
+# Produced by running golangci-lint on compat/golden/cases/typecheck-embed-syntaxonly-testfile/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+ui/embed_test.go:8:12:typecheck::pattern tdist/*: no matching files found

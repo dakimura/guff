@@ -14,6 +14,7 @@ use guff_analysis::{
     TextEdit,
 };
 
+use crate::astutil::{call, ident, selector, unparen};
 use crate::render::render_node;
 
 static PAT: OnceLock<Pattern> = OnceLock::new();
@@ -28,17 +29,14 @@ fn errorf_edit(pass: &Pass<'_>, node: NodeRef<'_>) -> Option<TextEdit> {
     let NodeRef::CallExpr(outer) = node else {
         return None;
     };
-    let Expr::CallExpr(sprintf) = outer.args.first()? else {
+    let Expr::CallExpr(sprintf) = unparen(outer.args.first()?) else {
         return None;
     };
-    let mut args = Vec::with_capacity(sprintf.args.len());
-    for a in &sprintf.args {
-        args.push(render_node(pass, a)?);
-    }
+    let errorf = call(selector(ident("fmt"), "Errorf"), sprintf.args.clone());
     Some(TextEdit {
         pos: outer.pos().0 as u32,
         end: outer.end().0 as u32,
-        new_text: format!("fmt.Errorf({})", args.join(", ")),
+        new_text: render_node(pass, &errorf)?,
         empty_non_nil: false,
     })
 }

@@ -159,10 +159,11 @@ fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr, pending: &mut Vec<(u32, Stri
             // — the *whole* BinaryExpr through `format.Node`, which is
             // go/printer. Rebuilding it as "{x} {op} {y}" agrees on `d *
             // time.Second` and diverges wherever go/printer's precedence rule
-            // drops the blanks.
+            // drops the blanks. Its `FileSet` is a new one, so an operand
+            // broken over two lines is quoted on one.
             format!(
                 "Multiplication of durations: `{}`",
-                code::node_text(pass, &Expr::BinaryExpr(expr.clone())).unwrap_or_default()
+                code::node_text_unlined(&Expr::BinaryExpr(expr.clone())).unwrap_or_default()
             ),
         ));
     }

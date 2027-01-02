@@ -580,7 +580,9 @@ pub(crate) fn sort_methods(
     object_arena: &ObjectArena,
     package_arena: &PackageArena,
 ) {
-    methods.sort_by(|a, b| crate::object::cmp(object_arena, package_arena, *a, *b));
+    // Go's sort is not stable, which shows when an interface declares a method
+    // twice: which of the two is the duplicate depends on it.
+    guff::gosort::sort_func(methods, |a, b| crate::object::cmp(object_arena, package_arena, *a, *b));
 }
 
 // Helper on Union (kept here to avoid bloating union.rs with internal

@@ -259,7 +259,7 @@ testdata 列は fixture にする上流ファイル（`—` は無し）。
 | 19 | internal/cache position.go / toRelativePath | substrate | issues cache を相対パス化 | guff-runner/src/cache.rs | not-applicable | S | position_test.go, cache_test.go |
 | 20 | cache DefaultDir（error を返す） | behavior | 相対パス cache で run が fatal、`cache status` の off | guff-runner/src/cache.rs:77, guff-lint/src/lib.rs:820, cli.rs:1022 | **done (PR 14y)** | S | — |
 | 21 | gocheckcompilerdirectives v1.3.0→v1.4.0 | behavior | `//go:fix` を既知に（mods.txt / diffs に無かった） | guff-style/src/gocheckcompilerdirectives.rs:33 | already-matches | S | checkcompilerdirectives/testdata/code.go |
-| 22 | go.mod（mods.txt に無い依存） | other | sourcegraph/go-diff v0.9.0（revgrep の extended header 書き直し）と go 1.26 toolchain の影響が未検証 | guff-lint diff.rs（new-from-patch / new-from-rev） | unsure | M | — |
+| 22 | go.mod（mods.txt に無い依存） | other | sourcegraph/go-diff v0.9.0（revgrep の extended header 書き直し）と go 1.26 toolchain の影響が未検証 | guff-lint diff.rs（new-from-patch / new-from-rev） | n/a | M | 2026-12-27: revgrep v0.8.0 は go-diff を使わず自前でパッチを読む。diff.rs はその移植 |
 
 ### golangci-golinters
 
@@ -408,7 +408,7 @@ testdata 列は fixture にする上流ファイル（`—` は無し）。
 | 17 | sa4010.go | behavior | Sigma / DebugRef を外す | sa4010.rs | unsure | M | CheckIneffectiveAppend.go |
 | 18 | sa6001.go | behavior | MapLookup が 1 つ以上必要 | sa6001.rs | already-matches | S | — |
 | 19 | sa6002.go MaybePointerLike | behavior | term の無い type-set 制約（comparable 等）を pointer-like に | guff-analysis/src/callcheck.rs:721 | already-matches | S | — |
-| 20 | sa5009.go MaybePointerLike | behavior | 同上 | sa5009.rs（型照合なし） | not-applicable | S | — |
+| 20 | sa5009.go MaybePointerLike | behavior | 同上 | sa5009.rs（型照合は 2026-12-29 に v0.8.2 から移植） | done | S | golden `staticcheck-sa5009` |
 | 21 | sa4023.go | behavior | nilness Outer/Inner、IsTrivial | sa4023.rs（Call 枝なし） | not-applicable | L | CheckTypedNilInterface*.go, 28241.go |
 | 22 | sa5012.go | behavior | 全 Return を支配 | sa5012.rs（簡略移植） | not-applicable | M | — |
 | 23 | sa4008.go | behavior | Phi なら常に非報告（2.14 は報告が増える） | sa4008.rs | already-matches | S | — |
@@ -723,7 +723,7 @@ PR 12 以降は ratchet が動かない（golden に形が無い）ので、fixt
 9. **fieldalignment の size class 表**は golangci-lint を建てた Go runtime の表に依存する。どの Go の sizeclasses を転記するか（1. と同じ問い）。
 10. **revive の未知 rule 名**: 上流 2.12.2 はエラー。guff は無視。新 rule を実装するまでのつなぎに警告かエラーを出すか。
 11. **revive unhandled-error の「ホスト依存」**: `callee_is_local` は importer 盲目のホストに較正されている。COMPAT-HARDENING §6 の再較正（同一パッケージ + stdlib）をやるなら、`fmt.Fprintf(&buf)` の例外が同時に要る。
-12. **sourcegraph/go-diff v0.9.0** が rename / mode 変更 / binary を含む patch での new-from-patch の行対応を変えるか。guff の diff.rs で実測が要る。
+12. **sourcegraph/go-diff v0.9.0** が rename / mode 変更 / binary を含む patch での new-from-patch の行対応を変えるか。guff の diff.rs で実測が要る。→ 2026-12-27 解消: revgrep v0.8.0 は go-diff を使わない。
 13. **G407 は 2.14.0 の jsonschema の gosec-rules enum に無い**（G406 の次が G408）が、実行時は既定で有効。guff の設定検証はスキーマではなくコードに合わせる（includes / excludes に G407 を受理する）。
 14. **goconst `exclude-types` を明示したとき viper が既定 [Call] を置換するか**を実機で確認（台帳はコードから「置換」と読んだ）。
 15. **gofumpt `extra-rules` の deprecation 警告文言と挙動の食い違い**（警告は group-params だけを案内、コードは 3 規則全部）。警告は文言どおり転記、挙動はコードに合わせる、で良いか。

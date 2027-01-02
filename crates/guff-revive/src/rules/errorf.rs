@@ -5,7 +5,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{is_pkg_dot_name, type_of};
+use crate::util::{is_pkg_dot_name, render_node, type_of};
 
 pub struct Checker<'a> {
     pass: &'a Pass<'a>,
@@ -50,7 +50,6 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr, failures: &mut Vec<Failure>) {
     }
     let is_errors_new = is_pkg_dot_name(&call.fun, "errors", "New");
     let mut prefix = "fmt".to_string();
-    let mut render_target = "errors.New".to_string();
     // Plain matches, not `unparen`: upstream writes `ce.Fun.(*ast.SelectorExpr)`
     // and `arg.(*ast.CallExpr)`, so `errors.New((fmt.Sprintf(…)))` is a shape it
     // stays silent on. See the note in range_val_address.rs — same class, found
@@ -63,21 +62,7 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr, failures: &mut Vec<Failure>) {
                     // Upstream: `w.file.Render(se.X)` — the source text, not
                     // the identifier, so a receiver that is not a bare name
                     // still renders as written instead of the fixed word "t".
-                    prefix = {
-                        let mut buf: Vec<u8> = Vec::new();
-                        match guff::printer::fprint(
-                            &mut buf,
-                            pass.fset(),
-                            guff::printer::PrintNode::Expr(&sel.x),
-                        )
-                        .ok()
-                        .and_then(|_| String::from_utf8(buf).ok())
-                        {
-                            Some(text) => text,
-                            None => "t".into(),
-                        }
-                    };
-                    render_target = format!("{prefix}.Error");
+                    prefix = render_node(pass, &sel.x);
                     true
                 } else {
                     false
@@ -107,8 +92,12 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr, failures: &mut Vec<Failure>) {
     // would be more correct and less faithful, and `.` matching one character
     // cannot change the answer for a real package name.
     //
+    // The selector is `file.Render(se)`, so one broken after its dot puts the
+    // break in the message and in the pattern.
+    //
     // No match means no fix, which is upstream's behaviour too: a call split
     // across lines reports and rewrites nothing.
+    let render_target = render_node(pass, &call.fun);
     let replacement_line = crate::util::src_line_at(pass, inner.fun.pos().0 as u32).and_then(|line| {
         let pattern = format!(r"^(.*){render_target}\(fmt\.Sprintf\((.*)\)\)(.*)$");
         let re = regex::Regex::new(&pattern).ok()?;

@@ -7,7 +7,7 @@
 //! DEFERRED (see DEVELOPMENT.md R13/R14): package `overrides` (radix tree),
 //! `extended-rules` ExtraInitialisms / InitialismOverrides, SuggestedFix.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 use guff::ast::{Expr, Field, StructType};
@@ -238,7 +238,7 @@ fn get_field_name(field: &Field) -> Option<String> {
 fn analyze_struct(
     st: &StructType,
     opts: &TagliatelleOptions,
-    rules: &HashMap<String, String>,
+    rules: &[(&str, &str)],
     reports: &mut Vec<(u32, String)>,
 ) {
     if st.fields.list.is_empty() {
@@ -258,7 +258,7 @@ fn analyze_struct(
             continue;
         };
 
-        for (key, conv_name) in rules {
+        for &(key, conv_name) in rules {
             if conv_name.is_empty() {
                 continue;
             }
@@ -272,7 +272,7 @@ fn analyze_struct(
                 continue;
             }
             // v0.8.0: json/v2's `embed` has no name of its own to lint.
-            if *key == "json" && flags.iter().any(|f| f == "embed") {
+            if key == "json" && flags.iter().any(|f| f == "embed") {
                 continue;
             }
             if flags.iter().any(|f| f == "inline") {
@@ -325,10 +325,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     for k in opts.extended_rules.keys() {
         rules.remove(k);
     }
-    // Apply extended-rules as simple case converters (ExtraInitialisms DEFERRED).
-    for (k, case_name) in &opts.extended_rules {
-        rules.insert(k.clone(), case_name.clone());
-    }
+    // Every finding of a field is on its tag's line, and `uniq-by-line` keeps
+    // the first. Upstream goes through `extended-rules` before `rules`; each is
+    // a map, taken in key order here. An extended rule is applied as its simple
+    // case converter (ExtraInitialisms DEFERRED).
+    let extended: BTreeMap<_, _> = opts.extended_rules.iter().collect();
+    let simple: BTreeMap<_, _> = rules.iter().collect();
+    let rules: Vec<(&str, &str)> =
+        extended.into_iter().chain(simple).map(|(k, v)| (k.as_str(), v.as_str())).collect();
 
     if rules.is_empty() {
         return Ok(None);

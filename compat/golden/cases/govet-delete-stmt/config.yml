@@ -1,0 +1,24 @@
+# Golden case: what goes with a statement x/tools' refactor.DeleteStmt deletes
+# (the line, the comments next to it, or neither), seen through govet assign and
+# unreachable. The edits are in the fix tier. panics.go: which `panic` ends a
+# block.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - assign
+        - unreachable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use crate::bail::{Bail, BailReason};
 use crate::modcache::ModCache;
 use crate::modmeta::{self, ModMetaKey, ModMetaSession};
-use crate::resolve::{resolve_import, ResolvedModule};
+use crate::resolve::{Rejected, ResolvedModule, Resolver};
 use crate::vendor::{load_vendor_index, VendorIndex};
 use crate::workspace::{load_workspace, Workspace};
 
@@ -27,11 +27,12 @@ pub struct ListConfig {
     /// Override GOROOT (tests). `None` → `Context` default.
     pub goroot: Option<PathBuf>,
     /// `-mod=<mode>` (`run.modules-download-mode`). Only listed where it
-    /// means what this lister already does — see [`check_mod_flag`].
+    /// means what this lister already does — see [`vendor_for_mod_flag`].
     pub mod_flag: Option<String>,
     /// golangci-lint's load asks for export data, so `go list -export`
-    /// compiles each root and its compile errors become package errors
-    /// (`missing function body`, see `funcbody`).
+    /// compiles what it lists and compile errors become package errors
+    /// (`missing function body`, see `funcbody`), and resolves the
+    /// `//go:embed` patterns of the files that are not tests.
     pub upstream_export_data: bool,
 }
 
@@ -71,6 +72,12 @@ pub struct ListPackage {
     pub for_test: String,
     /// True when the package has `CgoFiles` (needs `go list -compiled` for real CompiledGoFiles).
     pub has_cgo: bool,
+    /// See [`guff_build::Package::uses_swig`]. Told of the plain package without
+    /// Go files; one with some may come from [`crate::modmeta`], which has no
+    /// record of it.
+    pub uses_swig: bool,
+    /// `CgoFiles`, absolute; also at the end of the package's own `go_files`.
+    pub cgo_files: Vec<PathBuf>,
     /// `EmbedPatterns`: the sorted `//go:embed` patterns of this variant.
     pub embed_patterns: Vec<String>,
     /// `EmbedFiles`: what they resolved to, relative to `dir` and slash-separated.
@@ -109,6 +116,8 @@ pub struct ListResponse {
     pub packages: Vec<ListPackage>,
     pub compiler: String,
     pub arch: String,
+    /// Directories that would change the listing by becoming packages.
+    pub rejected: Vec<Rejected>,
 }
 
 /// Lists packages for `patterns`, or [`Bail`] when the request is out of scope.
@@ -124,6 +133,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     })?;
 
     let workspace = load_workspace(&src_dir, &module_root)?;
+    workspace.check_replaces()?;
     let active = workspace.module_containing(&src_dir).ok_or_else(|| {
         Bail::new(
             BailReason::GoWork,
@@ -137,23 +147,14 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     let module_root = active.dir.clone();
     let mod_file = active.mod_file.clone();
 
-    // Repo vendor/: parse modules.txt. Workspace mode (go.work) ignores module
-    // vendor directories, matching cmd/go.
-    let vendor = if workspace.root.join("go.work").is_file() {
-        None
-    } else {
-        load_vendor_index(&module_root)?
-    };
-    check_mod_flag(
-        cfg.mod_flag.as_deref(),
-        workspace.root.join("go.work").is_file(),
-        &module_root,
-        vendor.is_some(),
-    )?;
+    let vendor = vendor_for_mod_flag(cfg.mod_flag.as_deref(), &workspace)?;
 
     // Version / exclude gates apply to the active module (the one we list from).
     // Other workspace modules are only used for path resolution.
     check_mod_file(&mod_file)?;
+    if workspace.modules.iter().any(|m| m.mod_file.ignores.unsupported) {
+        return Err(Bail::new(BailReason::Io, "an `ignore` entry of go.mod only `go list` reads"));
+    }
 
     let cache = match &cfg.gomodcache {
         Some(p) => ModCache::with_root(p.clone()),
@@ -177,6 +178,14 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     }
     let goroot = PathBuf::from(&ctxt.goroot);
     let goroot_ver = modmeta::goroot_version(&goroot);
+    // Without a version to go by, whether the files are read is `go`'s to say.
+    let local = crate::resolve::toolchain_version(&goroot)
+        .ok_or_else(|| Bail::new(BailReason::Toolchain, format!("no version in {}", goroot.display())))?;
+    let go_env = crate::goenv::GoEnv::load(&goroot);
+    crate::modcheck::check(&workspace, &go_env, &local, guff_build::host_platform())?;
+    if let Some(vendor) = &vendor {
+        vendor.check_consistency(&workspace, &local)?;
+    }
     check_mod_godebugs(&goroot, &goroot_ver, &workspace)?;
     let linker_deps = linker_deps(&ctxt.goos, &ctxt.goarch, ctxt.cgo_enabled);
     let godebug = GodebugCheck {
@@ -185,12 +194,14 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         table: std::sync::OnceLock::new(),
     };
     let modmeta_session = ModMetaSession::new();
+    let resolver = Resolver::new(&workspace, &cache, &goroot, vendor.as_ref())?;
 
     let (root_dirs, named_dirs) = expand_patterns(
         &ctxt,
         &src_dir,
         &module_root,
         &mod_file,
+        &workspace,
         patterns,
     )?;
 
@@ -206,7 +217,20 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     let mut direct_imports: FxHashMap<String, Vec<String>> = FxHashMap::default();
 
     for dir in &root_dirs {
+        if workspace.modules.iter().any(|m| dir.starts_with(m.dir.join("vendor"))) {
+            return Err(Bail::new(
+                BailReason::UnsupportedPattern,
+                format!("{} goes by the path it is vendored under", dir.display()),
+            ));
+        }
         let (pkg_path, module) = package_identity(dir, &workspace)?;
+        // Being in the main module does not make it the only one to have it.
+        if resolver.resolve(&pkg_path, false)?.0 != *dir {
+            return Err(Bail::new(
+                BailReason::UnresolvedImport,
+                format!("{pkg_path} is not only in {}", dir.display()),
+            ));
+        }
         if !seen.insert(pkg_path.clone()) {
             continue;
         }
@@ -225,6 +249,9 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         Some(v) if v.trim().parse::<u8>().unwrap_or(1).max(1) >= 2
     );
     let mut bfs_levels: Vec<(usize, u128, u128)> = Vec::new();
+    // What `...` reached and found no buildable file in: no root, but `go list`
+    // has it as a dependency of what imports it. `None`: see [`is_excluded`].
+    let mut left_out: FxHashMap<String, Option<ListPackage>> = FxHashMap::default();
     while !queue.is_empty() {
         let batch: Vec<(String, PathBuf, ResolvedModule, bool)> = queue.drain(..).collect();
         let level_width = batch.len();
@@ -235,6 +262,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 let key = ModMetaKey {
                     module_path: &module.path,
                     module_version: &module.version,
+                    module_dir: &module.dir,
                     pkg_path,
                     goos: &ctxt.goos,
                     goarch: &ctxt.goarch,
@@ -247,35 +275,18 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                 };
                 // Test files are only attached to `P [P.test]` for pattern roots.
                 let include_tests = cfg.tests && *is_root;
-                let mut result = modmeta_session.import_dir(&ctxt, dir, &key, include_tests);
-                // `go list` without `-test` still lists a matched directory
-                // whose only buildable files are `*_test.go` — as a package
-                // with no GoFiles and no error (go/build's NoGoError counts
-                // test files too). The scan above skipped tests unopened, so
-                // it called such a directory empty and the root vanished
-                // (caddy's `caddytest/integration` under `tests: false`).
-                // Rescan with tests only for that case: the test files must
-                // still pass the build constraints, and nothing but the
-                // package's existence is used — `cfg.tests` is off, so no
-                // test variant is built from them.
-                if *is_root
-                    && !include_tests
-                    && matches!(result, Err(guff_build::BuildError::NoGo(_)))
-                {
-                    if let Ok(mut p) = ctxt.import_dir_with(dir, true) {
-                        p.test_go_files.clear();
-                        p.xtest_go_files.clear();
-                        p.test_imports.clear();
-                        p.xtest_imports.clear();
-                        p.test_embed_patterns.clear();
-                        p.xtest_embed_patterns.clear();
-                        result = Ok(p);
-                    }
-                }
-                // Only roots are compiled where it shows: a dependency's
-                // compile error is compiler text on the importer's
-                // `could not import`, which guff does not phrase.
-                let body_scan = if cfg.upstream_export_data && *is_root {
+                let result = if *is_root && !cfg.tests {
+                    // `go list` without `-test` reads the test files all the
+                    // same: one that is broken is the package's error, and a
+                    // directory with nothing else is a package without
+                    // GoFiles (caddy's `caddytest/integration`).
+                    ctxt.scan_dir(dir, true).map(without_tests)
+                } else {
+                    modmeta_session.import_dir(&ctxt, dir, &key, include_tests)
+                };
+                // `-export` compiles the dependencies too, and one that fails
+                // is `could not import` on the root that imports it.
+                let body_scan = if cfg.upstream_export_data && GodebugCheck::checks(*is_root, module) {
                     result
                         .as_ref()
                         .ok()
@@ -297,50 +308,61 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
                     // buildable files (build tags / empty) are not roots.
                     // A directory named outright is: `go list -e` lists it
                     // with the error, which only `go list` words.
+                    if is_root && named_dirs.contains(&dir) {
+                        return Err(Bail::new(
+                            BailReason::NoGoFilesInNamedDir,
+                            format!("{}: {e}", dir.display()),
+                        ));
+                    }
+                    // `MatchDirs` leaves out only what has no Go file. Any
+                    // other error (`found packages a and b`) is reported on
+                    // the package, or on what imports it.
+                    let guff_build::BuildError::NoGo(e) = e else {
+                        return Err(Bail::new(
+                            BailReason::PackageError,
+                            format!("{}: {e}", dir.display()),
+                        ));
+                    };
                     if is_root {
-                        if named_dirs.contains(&dir) {
-                            return Err(Bail::new(
-                                BailReason::NoGoFilesInNamedDir,
-                                format!("{}: {e}", dir.display()),
-                            ));
-                        }
+                        let pkg = is_excluded(&e).then(|| excluded_package(pkg_path.clone(), &module, e));
+                        left_out.insert(pkg_path, pkg);
                         continue;
                     }
-                    packages.insert(
-                        pkg_path.clone(),
-                        ListPackage {
-                            id: pkg_path.clone(),
-                            name: String::new(),
-                            pkg_path: pkg_path.clone(),
-                            dir: dir.clone(),
-                            go_files: Vec::new(),
-                            compiled_go_files: Vec::new(),
-                            ignored_files: Vec::new(),
-                            imports: Vec::new(),
-                            deps: Vec::new(),
-                            module: Some(to_list_module(&module)),
-                            standard: module.standard,
-                            dep_only: true,
-                            for_test: String::new(),
-                            has_cgo: false,
-                            embed_patterns: Vec::new(),
-                            embed_files: Vec::new(),
-                            errors: Vec::new(),
-                        },
-                    );
-                    let _ = e;
-                    continue;
+                    // A dependency's test files were passed over. With one
+                    // that is not excluded it is a package without an error,
+                    // which only fails to build. (Unless it is a command:
+                    // `is a program, not an importable package`.)
+                    match ctxt.scan_dir(&dir, true) {
+                        Ok(p)
+                            if p.name != "main"
+                                && headers_are_plain(&p.dir, &p.ignored_go_files) =>
+                        {
+                            without_tests(p)
+                        }
+                        Err(guff_build::BuildError::NoGo(e))
+                            if is_excluded(&e) && headers_are_plain(&e.dir, &e.ignored_go_files) =>
+                        {
+                            direct_imports.insert(pkg_path.clone(), Vec::new());
+                            packages.insert(pkg_path.clone(), excluded_package(pkg_path, &module, e));
+                            continue;
+                        }
+                        _ => return Err(imported_without_files(&pkg_path)),
+                    }
                 }
             };
+
+            if !build_pkg.invalid_go_files.is_empty() {
+                return Err(Bail::new(
+                    BailReason::PackageError,
+                    format!("{}: {}", dir.display(), build_pkg.invalid_go_files.join(" ")),
+                ));
+            }
 
             // ... rest of package processing continues below via helper
             process_listed_package(
                 cfg,
                 &src_dir,
-                &workspace,
-                &cache,
-                &goroot,
-                vendor.as_ref(),
+                &resolver,
                 &mut response,
                 &mut seen,
                 &mut queue,
@@ -385,6 +407,25 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         );
     }
 
+    if !left_out.is_empty() {
+        let imported: FxHashSet<String> =
+            direct_imports.values().flatten().filter(|id| left_out.contains_key(*id)).cloned().collect();
+        for id in imported {
+            let Some(pkg) = left_out.remove(&id).flatten().filter(|p| files_are_plain(&p.ignored_files)) else {
+                return Err(imported_without_files(&id));
+            };
+            direct_imports.insert(id.clone(), Vec::new());
+            packages.insert(id, pkg);
+        }
+    }
+
+    if let Some((importer, path)) = refused_import(&packages) {
+        return Err(Bail::new(
+            BailReason::PackageError,
+            format!("{importer} may not import {path}"),
+        ));
+    }
+
     // Packages that import the package-under-test (or another for-test variant)
     // must be recompiled as `Q [P.test]` — matching cmd/go list -test.
     let fortest_start = bfs_debug.then(std::time::Instant::now);
@@ -399,10 +440,7 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     // prometheus `./...` — the largest single-threaded stretch left in it.
     let deps_start = bfs_debug.then(std::time::Instant::now);
     let ids: Vec<String> = packages.keys().cloned().collect();
-    let computed: Vec<(Vec<String>, bool)> = ids
-        .par_iter()
-        .map(|id| transitive_deps(id, &direct_imports))
-        .collect();
+    let computed = transitive_deps(&ids, &direct_imports);
     // An import cycle is an error only `cmd/go` can phrase: which package
     // carries it and the `ImportStack` it prints depend on the order its
     // loader walked the graph (`reusePackage` in load/pkg.go, and
@@ -426,13 +464,14 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
         }
     }
     let deps_nanos = deps_start.map(|s| s.elapsed().as_nanos()).unwrap_or(0);
-    withdraw_build_errors(&mut packages);
+    withdraw_build_errors(&mut packages, cfg.upstream_export_data);
 
     let finish_start = bfs_debug.then(std::time::Instant::now);
     let mut pkgs: Vec<ListPackage> = packages.into_values().collect();
     pkgs.sort_by(|a, b| a.id.cmp(&b.id));
     response.roots.sort();
     response.packages = pkgs;
+    response.rejected = resolver.into_rejected();
     modmeta_session.flush();
     if bfs_debug {
         eprintln!(
@@ -445,6 +484,148 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
     Ok(response)
 }
 
+/// Whether file names and build constraints are all there is to it. Of a file
+/// that only cgo being off leaves out, `go list` looks at more: a malformed
+/// `#cgo` line is its error, and nothing can import a `package main`.
+fn is_excluded(e: &guff_build::NoGoError) -> bool {
+    !e.ignored_go_files.is_empty() && e.name.is_empty()
+}
+
+/// [`files_are_plain`] for the files called `names` in `dir`.
+fn headers_are_plain(dir: &Path, names: &[String]) -> bool {
+    files_are_plain(&abs_join(dir, names))
+}
+
+/// Whether nothing is wrong with the package clause and the imports of these
+/// excluded files. `cmd/go`'s module index reads them before it looks at any
+/// constraint, and an error there is the package's (`expected 'package', found
+/// 'EOF'`), in place of `build constraints exclude all Go files`.
+fn files_are_plain(files: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .all(|f| std::fs::read(f).is_ok_and(|content| guff_build::go_source::header_is_plain(&content)))
+}
+
+/// A package all of whose files are excluded, as `go list -e` lists it where
+/// something imports it. `setLoadPackageDataError` gives a `NoGoError` no
+/// position: the import is not what is at fault.
+fn excluded_package(pkg_path: String, module: &ResolvedModule, e: guff_build::NoGoError) -> ListPackage {
+    ListPackage {
+        id: pkg_path.clone(),
+        name: String::new(),
+        pkg_path,
+        go_files: Vec::new(),
+        compiled_go_files: Vec::new(),
+        ignored_files: abs_join(&e.dir, &e.ignored_go_files),
+        imports: Vec::new(),
+        deps: Vec::new(),
+        module: (!module.standard).then(|| to_list_module(module)),
+        standard: module.standard,
+        dep_only: true,
+        for_test: String::new(),
+        has_cgo: false,
+        uses_swig: false,
+        cgo_files: Vec::new(),
+        embed_patterns: Vec::new(),
+        embed_files: Vec::new(),
+        errors: vec![ListError {
+            pos: String::new(),
+            msg: format!("build constraints exclude all Go files in {}", e.dir.display()),
+            from_build: false,
+        }],
+        dir: e.dir,
+    }
+}
+
+/// An import `cmd/go` refuses although the package is there, and who has it:
+/// what `loadImport` (load/pkg.go) checks after loading a package
+/// (`disallowInternal`, `disallowVendor`, `is a program, not an importable
+/// package`). Which error a package ends up with depends on the order of its
+/// imports and on the other errors in it, so it is left to `go list` to word.
+///
+/// To be called before [`emit_fortest_dep_variants`]: up to there `for_test` is
+/// the directory's own package, which is what imports for the external test.
+fn refused_import(packages: &FxHashMap<String, ListPackage>) -> Option<(String, String)> {
+    packages
+        .par_iter()
+        // GOROOT's own imports are in order. Without a file, but with imports:
+        // the testmain, which may import `testing/internal/testdeps`.
+        .filter(|(_, pkg)| !pkg.standard && !pkg.go_files.is_empty())
+        .find_map_any(|(id, pkg)| {
+            let importer = if pkg.for_test.is_empty() { &pkg.pkg_path } else { &pkg.for_test };
+            let (path, _) = pkg.imports.iter().find(|(path, dep)| {
+                // Only GOROOT writes such an import another way.
+                path.starts_with("vendor/")
+                    || path.contains("/vendor/")
+                    || packages.get(dep).is_some_and(|dep| {
+                        (dep.name == "main" && dep.dir != pkg.dir)
+                            || !may_import_internal(importer, &pkg.dir, dep)
+                    })
+            })?;
+            Some((id.clone(), path.clone()))
+        })
+}
+
+/// `disallowInternal`, for an importer outside the standard library.
+fn may_import_internal(importer: &str, importer_dir: &Path, dep: &ListPackage) -> bool {
+    let Some(at) = find_internal(&dep.pkg_path) else {
+        return true;
+    };
+    // A package that did not load has its own error, and that one counts.
+    if dep.errors.iter().any(|e| !e.from_build) {
+        return true;
+    }
+    if !dep.standard {
+        let parent = dep.pkg_path[..at].trim_end_matches('/');
+        return parent.is_empty() || path_prefix_match(importer, parent);
+    }
+    // The standard library has no module: the directories decide. The rules for
+    // `crypto/internal/fips140` are about importers in GOROOT.
+    let depth = dep.pkg_path[at..].split('/').count();
+    let Some(parent) = dep.dir.ancestors().nth(depth) else {
+        return true;
+    };
+    importer_dir.starts_with(parent)
+        || match (importer_dir.canonicalize(), parent.canonicalize()) {
+            (Ok(dir), Ok(parent)) => dir.starts_with(parent),
+            _ => false,
+        }
+}
+
+/// Where the last `internal` element of an import path starts (`findInternal`).
+fn find_internal(path: &str) -> Option<usize> {
+    if path.ends_with("/internal") {
+        return Some(path.len() - "internal".len());
+    }
+    if let Some(i) = path.rfind("/internal/") {
+        return Some(i + 1);
+    }
+    (path == "internal" || path.starts_with("internal/")).then_some(0)
+}
+
+/// For `go list` to word: `no required module provides package p`, `no Go
+/// files in p`, or what [`is_excluded`] does not cover.
+fn imported_without_files(pkg_path: &str) -> Bail {
+    Bail::new(
+        BailReason::PackageError,
+        format!("{pkg_path} is imported and has no buildable Go file"),
+    )
+}
+
+/// `pkg` as `go list` without `-test` has it.
+fn without_tests(mut pkg: guff_build::Package) -> guff_build::Package {
+    for name in pkg.test_go_files.drain(..).chain(pkg.xtest_go_files.drain(..)) {
+        guff_build::source_stash::discard(&pkg.dir.join(name));
+    }
+    pkg.test_imports.clear();
+    pkg.xtest_imports.clear();
+    pkg.test_embed_patterns.clear();
+    pkg.xtest_embed_patterns.clear();
+    pkg.test_debug_directives.clear();
+    pkg.xtest_debug_directives.clear();
+    pkg
+}
+
 /// `LinkerDeps` in cmd/go's load/pkg.go: the packages the linker adds to
 /// every command it links, for the GOOS/GOARCH the listing is for. `Err`
 /// carries `externalLinkingReason`'s answer when the target must link
@@ -452,8 +633,8 @@ pub fn list_packages(cfg: &ListConfig, patterns: &[String]) -> Result<ListRespon
 ///
 /// Only the reasons a plain `go list` can hit are modelled. `-race`, `-msan`,
 /// `-asan`, `-cover`, `-buildmode`, `-linkshared` and `-ldflags` are build
-/// flags, which the native lister refuses up front (`UnsupportedBuildFlags`);
-/// the same flags arriving through `GOFLAGS` are not seen by it at all.
+/// flags, which the native lister refuses up front (`UnsupportedBuildFlags`),
+/// in `GOFLAGS` too ([`crate::goenv::check`]).
 fn linker_deps(goos: &str, goarch: &str, cgo_enabled: bool) -> Result<Vec<&'static str>, String> {
     let mut deps = vec!["runtime"];
     // `platform.MustLinkExternal(goos, goarch, false)`.
@@ -501,10 +682,7 @@ fn linker_deps(goos: &str, goarch: &str, cgo_enabled: bool) -> Result<Vec<&'stat
 fn process_listed_package(
     cfg: &ListConfig,
     src_dir: &Path,
-    workspace: &Workspace,
-    cache: &ModCache,
-    goroot: &Path,
-    vendor: Option<&VendorIndex>,
+    resolver: &Resolver<'_>,
     response: &mut ListResponse,
     mut seen: &mut FxHashSet<String>,
     mut queue: &mut VecDeque<(String, PathBuf, ResolvedModule, bool)>,
@@ -523,9 +701,10 @@ fn process_listed_package(
             body_scan?.error(files, variant, &short_path(&build_pkg.dir, src_dir), desc)
         };
         let go_files = abs_join(&build_pkg.dir, &build_pkg.go_files);
+        let cgo_files = abs_join(&build_pkg.dir, &build_pkg.cgo_files);
         // Match go list's Package.GoFiles which merges CgoFiles into GoFiles.
         let mut go_files_with_cgo = go_files.clone();
-        go_files_with_cgo.extend(abs_join(&build_pkg.dir, &build_pkg.cgo_files));
+        go_files_with_cgo.extend(cgo_files.iter().cloned());
         let has_cgo = !build_pkg.cgo_files.is_empty();
         // Plain package stays production-only. Test files go on `P [P.test]`.
         let compiled = go_files_with_cgo.clone();
@@ -547,21 +726,17 @@ fn process_listed_package(
                 ensure_unsafe(&mut packages, &mut seen);
                 continue;
             }
-            let (dep_dir, dep_mod) = resolve_import(
-                import_path,
-                &workspace,
-                &cache,
-                &goroot,
-                module.standard,
-                vendor,
-            )?;
-            let dep_id = dep_mod.pkg_id.clone();
+            let dep = resolver.resolve(import_path, module.standard)?;
+            if module.main {
+                dep.1.check_direct(import_path)?;
+            }
+            let dep_id = dep.1.pkg_id.clone();
             import_list.push((import_path.clone(), dep_id.clone()));
             direct_ids.push(dep_id.clone());
 
             if (is_root || cfg.need_deps) && !seen.contains(&dep_id) {
                 if seen.insert(dep_id.clone()) {
-                    queue.push_back((dep_id, dep_dir, dep_mod, false));
+                    queue.push_back((dep_id, dep.0.clone(), dep.1.clone(), false));
                 }
             }
         }
@@ -615,17 +790,15 @@ fn process_listed_package(
         }
         let mut implicit_ids: Vec<String> = Vec::new();
         for dep in implicit {
-            if let Ok((dep_dir, dep_mod)) =
-                resolve_import(dep, &workspace, &cache, &goroot, false, vendor)
-            {
-                let dep_id = dep_mod.pkg_id.clone();
+            if let Ok(resolved) = resolver.resolve(dep, false) {
+                let dep_id = resolved.1.pkg_id.clone();
                 if implicit_ids.contains(&dep_id) {
                     continue;
                 }
                 // Deps only — do not add to import_list / Imports map.
                 implicit_ids.push(dep_id.clone());
                 if (is_root || cfg.need_deps) && seen.insert(dep_id.clone()) {
-                    queue.push_back((dep_id, dep_dir, dep_mod, false));
+                    queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
                 }
             }
         }
@@ -644,13 +817,34 @@ fn process_listed_package(
         // golangci-lint reports as `typecheck`. The three variants each resolve
         // their own pattern set, and `ptest` inherits the production error when
         // there is one (`if ptest.Error == nil { ptest.Error = ptestErr }`).
-        let (prod_patterns, prod_files, prod_embed_error) =
+        //
+        // Without `-export`, and with no embed field in `-json=`, `go list`
+        // sets `PackageOpts.SuppressEmbedFiles`: the production patterns are
+        // not resolved, so they have no files and no error. The test variants'
+        // are resolved below whatever the options (`TestPackagesAndErrors`).
+        let (prod_patterns, mut prod_files, mut prod_embed_error) =
             resolve_embeds(&build_pkg.dir, &build_pkg.embed_patterns, src_dir);
+        if !cfg.upstream_export_data {
+            prod_files.clear();
+            prod_embed_error = None;
+        }
+        // Of the loader's checks the last one: it stands where no other does.
+        let prod_load_error = prod_embed_error.or_else(|| {
+            let (language, files) = build_pkg.misplaced_sources.as_ref().filter(|_| !module.standard)?;
+            Some(ListError {
+                pos: String::new(),
+                msg: format!(
+                    "{language} source files not allowed when not using cgo or SWIG: {}",
+                    files.join(" ")
+                ),
+                from_build: false,
+            })
+        });
         // An invalid `//go:debug` fails the *build* action, which `go list`
         // only reaches for a package that loaded cleanly (`if p.Error != nil
         // { return nil, p.Error }` comes first). Each test variant is built
         // on its own, so it gets its own error rather than this one.
-        let prod_error = prod_embed_error.clone().or_else(|| {
+        let prod_error = prod_load_error.clone().or_else(|| {
             godebug.error(
                 GodebugCheck::checks(is_root, &module),
                 &build_pkg.debug_directives,
@@ -678,6 +872,8 @@ fn process_listed_package(
                 dep_only: !is_root,
                 for_test: String::new(),
                 has_cgo,
+                uses_swig: build_pkg.uses_swig,
+                cgo_files: cgo_files.clone(),
                 embed_patterns: prod_patterns.clone(),
                 embed_files: prod_files.clone(),
                 errors: prod_error.clone().into_iter().collect(),
@@ -704,8 +900,12 @@ fn process_listed_package(
                 let has_ptest = has_internal || build_pkg.name == "main";
 
                 if has_ptest {
-                    let mut internal_files = go_files_with_cgo.clone();
+                    // The test files join `GoFiles`, and go/packages puts
+                    // `CgoFiles` after those: an error without a position is
+                    // shown on the first file.
+                    let mut internal_files = go_files.clone();
                     internal_files.extend(abs_join(&build_pkg.dir, &build_pkg.test_go_files));
+                    internal_files.extend(cgo_files.iter().cloned());
                     let mut internal_imps = build_pkg.imports.clone();
                     for imp in &build_pkg.test_imports {
                         if !internal_imps.iter().any(|i| i == imp) {
@@ -714,10 +914,7 @@ fn process_listed_package(
                     }
                     let (pairs, directs) = resolve_import_paths(
                         &internal_imps,
-                        &workspace,
-                        &cache,
-                        &goroot,
-                        vendor,
+                        resolver,
                         module.standard,
                         cfg.need_deps,
                         &mut packages,
@@ -768,13 +965,15 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: pkg_path.clone(),
                             has_cgo,
+                            uses_swig: false,
+                            cgo_files: cgo_files.clone(),
                             // `*ptest = *p` copies EmbedPatterns verbatim; only
                             // the file list gains the test patterns' output.
                             embed_patterns: prod_patterns.clone(),
                             embed_files: ptest_files,
                             // `ptest.Internal.Build.Directives` is the
                             // production list followed by `TestDirectives`.
-                            errors: prod_embed_error
+                            errors: prod_load_error
                                 .clone()
                                 .or(test_error)
                                 .or_else(|| {
@@ -812,10 +1011,7 @@ fn process_listed_package(
                     let rewrite = [(pkg_path.as_str(), p_target.as_str())];
                     let (mut pairs, mut directs) = resolve_import_paths(
                         &build_pkg.xtest_imports,
-                        &workspace,
-                        &cache,
-                        &goroot,
-                        vendor,
+                        resolver,
                         false,
                         cfg.need_deps,
                         &mut packages,
@@ -855,6 +1051,8 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: pkg_path.clone(),
                             has_cgo: false,
+                            uses_swig: false,
+                            cgo_files: Vec::new(),
                             // `pxtest` is built fresh: no EmbedPatterns, only
                             // XTestEmbedFiles and its own error.
                             embed_patterns: Vec::new(),
@@ -917,25 +1115,21 @@ fn process_listed_package(
                         }
                     };
                     for dep in tm_linker {
-                        if let Ok((dep_dir, dep_mod)) =
-                            resolve_import(dep, &workspace, &cache, &goroot, false, vendor)
-                        {
-                            let dep_id = dep_mod.pkg_id.clone();
+                        if let Ok(resolved) = resolver.resolve(dep, false) {
+                            let dep_id = resolved.1.pkg_id.clone();
                             tm_direct.push(dep_id.clone());
                             if cfg.need_deps && seen.insert(dep_id.clone()) {
-                                queue.push_back((dep_id, dep_dir, dep_mod, false));
+                                queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
                             }
                         }
                     }
                     for std in ["testing", "os", "reflect", "testing/internal/testdeps"] {
-                        if let Ok((dep_dir, dep_mod)) =
-                            resolve_import(std, &workspace, &cache, &goroot, false, vendor)
-                        {
-                            let dep_id = dep_mod.pkg_id.clone();
+                        if let Ok(resolved) = resolver.resolve(std, false) {
+                            let dep_id = resolved.1.pkg_id.clone();
                             tm_imports.push((std.to_string(), dep_id.clone()));
                             tm_direct.push(dep_id.clone());
                             if cfg.need_deps && seen.insert(dep_id.clone()) {
-                                queue.push_back((dep_id, dep_dir, dep_mod, false));
+                                queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
                             }
                         }
                     }
@@ -960,6 +1154,8 @@ fn process_listed_package(
                             dep_only: false,
                             for_test: String::new(),
                             has_cgo: false,
+                            uses_swig: false,
+                            cgo_files: Vec::new(),
                             embed_patterns: Vec::new(),
                             embed_files: Vec::new(),
                             errors: Vec::new(),
@@ -981,128 +1177,210 @@ fn process_listed_package(
 /// cmd/go recompiles any non-stdlib package in the test binary's link set that
 /// imports `P` (or another for-test variant) so it sees `P [P.test]`. Those
 /// packages are DepOnly and carry `ForTest=P`.
+///
+/// Most packages under test are imported by nothing their test binary links,
+/// so each `P` starts from its importers: the packages that reach `P` through
+/// their imports are walked first, and the walk down from the tests stays
+/// inside that set. It misses nothing, because every package on a path from
+/// the tests to an importer of `P` reaches `P` as well. (Standard packages are
+/// left out of the graph: they are never recompiled, and import only each
+/// other.) One `P` never reads what another one adds, so they run in parallel.
 fn emit_fortest_dep_variants(
     packages: &mut FxHashMap<String, ListPackage>,
     direct_imports: &mut FxHashMap<String, Vec<String>>,
 ) {
     // Primary test packages: ForTest set, not DepOnly (P [P.test] / P_test [P.test]).
-    let mut by_fortest: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    let mut by_fortest: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
     for pkg in packages.values() {
         if !pkg.for_test.is_empty() && !pkg.dep_only {
-            by_fortest
-                .entry(pkg.for_test.clone())
-                .or_default()
-                .push(pkg.id.clone());
+            by_fortest.entry(&pkg.for_test).or_default().push(&pkg.id);
+        }
+    }
+    // Only when an internal test variant exists does cmd/go recompile
+    // dependents against `P [P.test]`. Xtest-only links plain `P`.
+    by_fortest.retain(|p, _| packages.contains_key(&format!("{p} [{p}.test]")));
+    if by_fortest.is_empty() {
+        return;
+    }
+
+    let graph = RecompileGraph::new(packages, direct_imports, by_fortest.keys().copied());
+    let by_fortest: Vec<(&str, Vec<&str>)> = by_fortest.into_iter().collect();
+    let rebuilt: Vec<Vec<(ListPackage, Vec<String>)>> = by_fortest
+        .par_iter()
+        .map_init(
+            || vec![Mark::Unseen; graph.names.len()],
+            |marks, (p, primary_ids)| {
+                fortest_packages(p, primary_ids, &graph, marks, packages, direct_imports)
+            },
+        )
+        .collect();
+    for (pkg, directs) in rebuilt.into_iter().flatten() {
+        direct_imports.insert(pkg.id.clone(), directs);
+        packages.insert(pkg.id.clone(), pkg);
+    }
+}
+
+/// The packages `cmd/go` may recompile for a test binary (non-stdlib, not
+/// themselves a test variant) and the packages under test, with the imports
+/// between them. The testmains are in it too, and harmless: nothing links one.
+/// They are not left out by name, because a directory may be called `x.test`.
+struct RecompileGraph<'a> {
+    names: Vec<&'a str>,
+    index: FxHashMap<&'a str, u32>,
+    /// Who imports a node, by import path or by resolved id.
+    importers: Vec<Vec<u32>>,
+    /// What a node links directly.
+    directs: Vec<Vec<u32>>,
+}
+
+/// How far the walks for one package under test got with a node.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    Unseen,
+    /// Reaches the package under test.
+    Importer,
+    /// ... and is linked into its test binary.
+    Linked,
+}
+
+impl<'a> RecompileGraph<'a> {
+    fn new(
+        packages: &'a FxHashMap<String, ListPackage>,
+        direct_imports: &'a FxHashMap<String, Vec<String>>,
+        under_test: impl Iterator<Item = &'a str>,
+    ) -> Self {
+        let mut names: Vec<&str> = packages
+            .iter()
+            .filter(|(id, pkg)| !pkg.standard && !id.contains(' '))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        let recompilable = names.len();
+        let mut index: FxHashMap<&str, u32> =
+            names.iter().enumerate().map(|(i, id)| (*id, i as u32)).collect();
+        for p in under_test {
+            index.entry(p).or_insert_with(|| {
+                names.push(p);
+                names.len() as u32 - 1
+            });
+        }
+
+        let mut importers: Vec<Vec<u32>> = vec![Vec::new(); names.len()];
+        let mut directs: Vec<Vec<u32>> = vec![Vec::new(); names.len()];
+        for (q, id) in names[..recompilable].iter().enumerate() {
+            for (src, dep) in &packages[*id].imports {
+                let by_path = index.get(src.as_str());
+                let by_id = index.get(plain_package_id(dep));
+                for target in by_path.into_iter().chain(by_id.filter(|t| Some(*t) != by_path)) {
+                    importers[*target as usize].push(q as u32);
+                }
+            }
+            directs[q] = direct_imports
+                .get(*id)
+                .into_iter()
+                .flatten()
+                .filter_map(|dep| index.get(plain_package_id(dep)).copied())
+                .collect();
+        }
+        Self { names, index, importers, directs }
+    }
+}
+
+/// The packages of `P`'s test binary whose imports change: the test packages
+/// themselves and a new `Q [P.test]` for every importer of `P` it links, each
+/// with its rebuilt direct imports. `marks` is all `Unseen` on entry and exit.
+fn fortest_packages(
+    p: &str,
+    primary_ids: &[&str],
+    graph: &RecompileGraph,
+    marks: &mut [Mark],
+    packages: &FxHashMap<String, ListPackage>,
+    direct_imports: &FxHashMap<String, Vec<String>>,
+) -> Vec<(ListPackage, Vec<String>)> {
+    let test_bin = format!("{p}.test");
+    let under_test = graph.index[p];
+
+    // Everything that reaches `P`, `P` included.
+    let mut reaching: Vec<u32> = vec![under_test];
+    marks[under_test as usize] = Mark::Importer;
+    let mut next = 0;
+    while let Some(&node) = reaching.get(next) {
+        next += 1;
+        for &q in &graph.importers[node as usize] {
+            if marks[q as usize] == Mark::Unseen {
+                marks[q as usize] = Mark::Importer;
+                reaching.push(q);
+            }
         }
     }
 
-    for (p, primary_ids) in by_fortest {
-        let test_bin = format!("{p}.test");
-        let p_variant = format!("{p} [{test_bin}]");
-        // Only when an internal test variant exists does cmd/go recompile
-        // dependents against `P [P.test]`. Xtest-only links plain `P`.
-        if !packages.contains_key(&p_variant) {
+    // The part of it the test packages and the testmain link.
+    let mut linked: Vec<u32> = Vec::new();
+    if reaching.len() > 1 {
+        let link = |node: u32, marks: &mut [Mark], linked: &mut Vec<u32>| {
+            if marks[node as usize] == Mark::Importer {
+                marks[node as usize] = Mark::Linked;
+                linked.push(node);
+            }
+        };
+        for id in primary_ids.iter().copied().chain([test_bin.as_str()]) {
+            for dep in direct_imports.get(id).into_iter().flatten() {
+                // A dep with a variant's id is another of `primary_ids`, and
+                // is not in the graph: `P_test [P.test]` is not a package
+                // that lives in a directory `P_test`.
+                if let Some(&node) = graph.index.get(dep.as_str()) {
+                    link(node, marks, &mut linked);
+                }
+            }
+        }
+        let mut next = 0;
+        while let Some(&node) = linked.get(next) {
+            next += 1;
+            for &dep in &graph.directs[node as usize] {
+                link(dep, marks, &mut linked);
+            }
+        }
+    }
+    for node in reaching {
+        marks[node as usize] = Mark::Unseen;
+    }
+
+    // plain import path → variant id for this test binary
+    let mut var_map: FxHashMap<&str, String> = FxHashMap::default();
+    var_map.insert(p, format!("{p} [{test_bin}]"));
+    for &node in linked.iter().filter(|n| **n != under_test) {
+        let q = graph.names[node as usize];
+        var_map.insert(q, format!("{q} [{test_bin}]"));
+    }
+
+    let rebuild = |id: &str, mut pkg: ListPackage| {
+        let implicit = implicit_directs(direct_imports.get(id), &pkg.imports);
+        remap_imports_with_var_map(&mut pkg.imports, &var_map);
+        let mut directs: Vec<String> = pkg.imports.iter().map(|(_, id)| id.clone()).collect();
+        directs.extend(implicit);
+        (pkg, directs)
+    };
+    let mut out: Vec<(ListPackage, Vec<String>)> =
+        primary_ids.iter().map(|id| rebuild(id, packages[*id].clone())).collect();
+    for (q, q_var) in &var_map {
+        // `P`'s own variant is a primary, and so is the `P_test [P.test]` that
+        // a dependency named `P_test` would be given.
+        if packages.contains_key(q_var) {
             continue;
         }
-
-        // plain import path → variant id for this test binary
-        let mut var_map: FxHashMap<String, String> = FxHashMap::default();
-        var_map.insert(p.clone(), p_variant.clone());
-
-        // Reachable plain package ids from the test packages (+ testmain).
-        let mut reachable: FxHashSet<String> = FxHashSet::default();
-        let mut stack: Vec<String> = primary_ids.clone();
-        let testmain = format!("{p}.test");
-        if packages.contains_key(&testmain) {
-            stack.push(testmain);
-        }
-        while let Some(id) = stack.pop() {
-            let Some(deps) = direct_imports.get(&id) else {
-                continue;
-            };
-            for dep in deps {
-                let plain = plain_package_id(dep);
-                if plain == "unsafe" || plain == "C" {
-                    continue;
-                }
-                if reachable.insert(plain.clone()) {
-                    // Continue walking via the plain package's imports.
-                    stack.push(plain);
-                }
+        let mut pkg = packages[*q].clone();
+        pkg.id = q_var.clone();
+        pkg.pkg_path = q.to_string();
+        pkg.for_test = p.to_string();
+        pkg.dep_only = true;
+        // It is built once more, and fails under its own name.
+        for e in pkg.errors.iter_mut().filter(|e| e.from_build) {
+            if let Some(rest) = e.msg.strip_prefix(&format!("# {q}\n")) {
+                e.msg = format!("# {q_var}\n{rest}");
             }
         }
-
-        // Fixed-point: any reachable non-stdlib package that imports a shadowed
-        // path gets a `Q [P.test]` variant.
-        let mut changed = true;
-        while changed {
-            changed = false;
-            let candidates: Vec<String> = reachable.iter().cloned().collect();
-            for q in candidates {
-                if var_map.contains_key(&q) {
-                    continue;
-                }
-                let Some(qpkg) = packages.get(&q) else {
-                    continue;
-                };
-                if qpkg.standard {
-                    continue;
-                }
-                // Skip other packages' test variants / testmains.
-                if q.contains(' ') || q.ends_with(".test") {
-                    continue;
-                }
-                let imports_shadowed = qpkg.imports.iter().any(|(src, id)| {
-                    var_map.contains_key(src)
-                        || var_map.contains_key(&plain_package_id(id))
-                        || var_map.values().any(|v| v == id)
-                });
-                if !imports_shadowed {
-                    continue;
-                }
-
-                let q_var = format!("{q} [{test_bin}]");
-                if packages.contains_key(&q_var) {
-                    var_map.insert(q.clone(), q_var);
-                    continue;
-                }
-
-                let mut new_pkg = qpkg.clone();
-                new_pkg.id = q_var.clone();
-                new_pkg.pkg_path = q.clone();
-                new_pkg.for_test = p.clone();
-                new_pkg.dep_only = true;
-                // Remap imports onto variants we already know; a second pass
-                // below finishes remapping once the fixed point settles.
-                let implicit = implicit_directs(direct_imports.get(&q), &qpkg.imports);
-                remap_imports_with_var_map(&mut new_pkg.imports, &var_map);
-                let mut directs: Vec<String> = new_pkg.imports.iter().map(|(_, id)| id.clone()).collect();
-                directs.extend(implicit);
-                direct_imports.insert(q_var.clone(), directs);
-                packages.insert(q_var.clone(), new_pkg);
-                var_map.insert(q, q_var);
-                changed = true;
-            }
-        }
-
-        // Final remap: every package whose id ends with ` [P.test]` (including
-        // primaries) should import via var_map.
-        let suffix = format!(" [{test_bin}]");
-        let ids: Vec<String> = packages.keys().cloned().collect();
-        for id in ids {
-            if !id.ends_with(&suffix) {
-                continue;
-            }
-            let Some(pkg) = packages.get_mut(&id) else {
-                continue;
-            };
-            let implicit = implicit_directs(direct_imports.get(&id), &pkg.imports);
-            remap_imports_with_var_map(&mut pkg.imports, &var_map);
-            let mut directs: Vec<String> = pkg.imports.iter().map(|(_, tid)| tid.clone()).collect();
-            directs.extend(implicit);
-            direct_imports.insert(id, directs);
-        }
+        out.push(rebuild(q, pkg));
     }
+    out
 }
 
 /// The direct deps of a package that no import names: cgo's `runtime/cgo` /
@@ -1122,55 +1400,48 @@ fn implicit_directs(directs: Option<&Vec<String>>, imports: &[(String, String)])
         .collect()
 }
 
-fn plain_package_id(id: &str) -> String {
-    match id.find(' ') {
-        Some(i) => id[..i].to_string(),
-        None => id.to_string(),
-    }
+fn plain_package_id(id: &str) -> &str {
+    id.split_once(' ').map_or(id, |(plain, _)| plain)
 }
 
 fn remap_imports_with_var_map(
     imports: &mut Vec<(String, String)>,
-    var_map: &FxHashMap<String, String>,
+    var_map: &FxHashMap<&str, String>,
 ) {
     for (src, id) in imports.iter_mut() {
-        if let Some(v) = var_map.get(src) {
+        if let Some(v) = var_map.get(src.as_str()) {
             *id = v.clone();
             continue;
         }
-        let plain = plain_package_id(id);
-        if let Some(v) = var_map.get(&plain) {
+        if let Some(v) = var_map.get(plain_package_id(id)) {
             *id = v.clone();
         }
     }
 }
 
-/// `-mod=<mode>` is listed natively only where it changes nothing: `vendor`
-/// when this lister already resolves from `vendor/`, and `readonly` in a
-/// module with no `vendor/` directory (cmd/go's default there). `-mod=mod`
-/// may rewrite go.mod, `-mod=vendor` without a vendor index and `-mod=readonly`
-/// next to one pick a different copy of the dependencies (or fail), and
-/// workspace mode has its own vendor rules — `go list` answers those.
-fn check_mod_flag(
-    mod_flag: Option<&str>,
-    workspace_mode: bool,
-    module_root: &Path,
-    vendored: bool,
-) -> Result<(), Bail> {
-    let same_as_default = match mod_flag {
-        None => true,
-        Some(_) if workspace_mode => false,
-        Some("vendor") => vendored,
-        Some("readonly") => !vendored && !module_root.join("vendor").exists(),
-        Some(_) => false,
-    };
-    if same_as_default {
-        Ok(())
-    } else {
-        Err(Bail::new(
-            BailReason::UnsupportedBuildFlags,
-            format!("-mod={} differs from the default here", mod_flag.unwrap_or("")),
-        ))
+/// The `vendor/` to list from under `-mod=<mode>` (`setDefaultBuildMod`), `None`
+/// for the module cache: `readonly` has that read whether or not there is a
+/// `vendor/`, and nothing of a `vendor/` is looked at then.
+///
+/// Bails for `mod`, which may rewrite go.mod and in a workspace is an error, and
+/// for `vendor` where that is not the default: `go list` answers those. Also for
+/// `readonly` in a workspace with a `vendor/`: nobody has had a use for its sums
+/// there, and what none of the files has is for the checksum database (see
+/// [`crate::gosum`]).
+fn vendor_for_mod_flag(mod_flag: Option<&str>, workspace: &Workspace) -> Result<Option<VendorIndex>, Bail> {
+    if mod_flag == Some("readonly") {
+        if workspace.has_go_work() && workspace.root.join("vendor").exists() {
+            return Err(Bail::new(BailReason::UnsupportedBuildFlags, "-mod=readonly in a vendored workspace"));
+        }
+        return Ok(None);
+    }
+    let vendor = load_vendor_index(workspace)?;
+    match mod_flag {
+        None => Ok(vendor),
+        Some("vendor") if vendor.is_some() => Ok(vendor),
+        Some(mode) => {
+            Err(Bail::new(BailReason::UnsupportedBuildFlags, format!("-mod={mode} differs from the default here")))
+        }
     }
 }
 
@@ -1224,17 +1495,13 @@ fn pattern_supported(pattern: &str) -> bool {
 ///
 /// In workspace mode `CheckGodebug` runs on `go.work`'s entries only, but
 /// every `use`d module's `go.mod` is still parsed, so its entries must at
-/// least be well-formed. `GOWORK` (unread by this lister) can switch the
-/// mode or the file; when it is set, any entry at all bails.
+/// least be well-formed.
 fn check_mod_godebugs(goroot: &Path, goroot_ver: &str, workspace: &Workspace) -> Result<(), Bail> {
     let module_entries = || workspace.modules.iter().flat_map(|m| m.mod_file.godebugs.iter());
     if workspace.godebugs.is_empty() && module_entries().next().is_none() {
         return Ok(());
     }
     let bail = |entry: &str| Err(Bail::new(BailReason::InvalidGodebug, format!("godebug {entry}")));
-    if std::env::var_os("GOWORK").is_some_and(|v| !v.is_empty()) {
-        return bail("(GOWORK is set)");
-    }
     if let Some(entry) = module_entries().find(|e| crate::godebug::mod_entry_syntax(e).is_none()) {
         return bail(entry);
     }
@@ -1264,7 +1531,7 @@ fn check_mod_file(mod_file: &ModFile) -> Result<(), Bail> {
 }
 
 /// Compares Go minor versions like `1.22` / `1.22.3`.
-fn go_version_less(a: &str, b: &str) -> bool {
+pub(crate) fn go_version_less(a: &str, b: &str) -> bool {
     parse_go_minor(a) < parse_go_minor(b)
 }
 
@@ -1306,6 +1573,7 @@ fn package_identity(dir: &Path, workspace: &Workspace) -> Result<(String, Resolv
             go_version: wm.mod_file.go_version.clone().unwrap_or_default(),
             standard: false,
             pkg_id: pkg_path,
+            implicit: false,
         },
     ))
 }
@@ -1343,6 +1611,8 @@ fn ensure_unsafe(packages: &mut FxHashMap<String, ListPackage>, seen: &mut FxHas
             dep_only: true,
             for_test: String::new(),
             has_cgo: false,
+            uses_swig: false,
+            cgo_files: Vec::new(),
             embed_patterns: Vec::new(),
             embed_files: Vec::new(),
             errors: Vec::new(),
@@ -1356,10 +1626,7 @@ fn ensure_unsafe(packages: &mut FxHashMap<String, ListPackage>, seen: &mut FxHas
 /// external tests import `P [P.test]` instead of plain `P`).
 fn resolve_import_paths(
     imports: &[String],
-    workspace: &Workspace,
-    cache: &ModCache,
-    goroot: &Path,
-    vendor: Option<&VendorIndex>,
+    resolver: &Resolver<'_>,
     from_stdlib: bool,
     need_deps: bool,
     packages: &mut FxHashMap<String, ListPackage>,
@@ -1386,13 +1653,14 @@ fn resolve_import_paths(
             ensure_unsafe(packages, seen);
             continue;
         }
-        let (dep_dir, dep_mod) =
-            resolve_import(import_path, workspace, cache, goroot, from_stdlib, vendor)?;
-        let dep_id = dep_mod.pkg_id.clone();
+        let resolved = resolver.resolve(import_path, from_stdlib)?;
+        // The files of a root, which is a main module's.
+        resolved.1.check_direct(import_path)?;
+        let dep_id = resolved.1.pkg_id.clone();
         import_list.push((import_path.clone(), dep_id.clone()));
         direct_ids.push(dep_id.clone());
         if need_deps && seen.insert(dep_id.clone()) {
-            queue.push_back((dep_id, dep_dir, dep_mod, false));
+            queue.push_back((dep_id, resolved.0.clone(), resolved.1.clone(), false));
         }
     }
     import_list.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1407,6 +1675,7 @@ fn expand_patterns(
     src_dir: &Path,
     module_root: &Path,
     mod_file: &ModFile,
+    workspace: &Workspace,
     patterns: &[String],
 ) -> Result<(Vec<PathBuf>, FxHashSet<PathBuf>), Bail> {
     // Directories named without `...`: one with no buildable file is still
@@ -1423,19 +1692,27 @@ fn expand_patterns(
         // run from `backend/svc`, it is that directory's packages, not the
         // module's. Only the bare `...` means everything in the main module.
         if pattern == "./..." {
-            walk_packages(ctxt, src_dir, &mut dirs)?;
+            walk_packages(ctxt, src_dir, workspace, &mut dirs)?;
             continue;
         }
         if pattern == "..." {
-            walk_packages(ctxt, module_root, &mut dirs)?;
+            walk_packages(ctxt, module_root, workspace, &mut dirs)?;
             continue;
         }
         if let Some(prefix) = pattern.strip_suffix("/...") {
             let dir = resolve_pattern_dir(src_dir, module_root, mod_file, prefix)?;
-            walk_packages(ctxt, &dir, &mut dirs)?;
+            check_in_main_module(&dir, workspace)?;
+            // The walk's rule for names holds for where it starts too, as the
+            // pattern spells it: `./_x/...` is nothing, `./...` in `_x` is not.
+            let start = guff_build::clean_path(Path::new(prefix));
+            if start.file_name().and_then(|s| s.to_str()).is_some_and(is_unmatched_dir_name) {
+                continue;
+            }
+            walk_packages(ctxt, &dir, workspace, &mut dirs)?;
             continue;
         }
         let dir = resolve_pattern_dir(src_dir, module_root, mod_file, pattern)?;
+        check_in_main_module(&dir, workspace)?;
         named.insert(dir.clone());
         dirs.push(dir);
     }
@@ -1509,8 +1786,37 @@ fn path_prefix_match(import_path: &str, module_path: &str) -> bool {
             && import_path.as_bytes().get(module_path.len()) == Some(&b'/'))
 }
 
-fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<(), Bail> {
+/// Refuse a directory whose nearest `go.mod` is not a main module's: `go list`
+/// says `main module (m) does not contain package m/nested`, or for a pattern
+/// `directory prefix nested does not contain main module`.
+fn check_in_main_module(dir: &Path, workspace: &Workspace) -> Result<(), Bail> {
+    let own = workspace.module_containing(dir).map(|m| m.dir.as_path());
+    let nested = dir
+        .ancestors()
+        .take_while(|d| Some(*d) != own)
+        .find(|d| own.is_none() || d.join("go.mod").is_file());
+    match nested {
+        None => Ok(()),
+        Some(_) => Err(Bail::new(
+            BailReason::UnsupportedPattern,
+            format!("{} is outside the main modules", dir.display()),
+        )),
+    }
+}
+
+/// `search.MatchDirs`: `...` does not descend into a directory with this name.
+fn is_unmatched_dir_name(name: &str) -> bool {
+    name.starts_with('.') || name.starts_with('_') || name == "testdata"
+}
+
+fn walk_packages(
+    ctxt: &Context,
+    root: &Path,
+    workspace: &Workspace,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), Bail> {
     let _ = ctxt; // build tags applied later in import_dir
+    let module = workspace.module_containing(root);
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         if let Some(name) = dir.file_name().and_then(|s| s.to_str()) {
@@ -1521,13 +1827,15 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
             // `go list ./examples/_templates/` resolves happily when named, and
             // `./...` never reaches — was linted, with nothing upstream to
             // compare against (pyroscope, 3 goconst findings).
-            if (name == "vendor"
-                || name == "testdata"
-                || name == "node_modules"
-                || name.starts_with('.')
-                || name.starts_with('_'))
-                && dir != root
-            {
+            //
+            // Not `node_modules`: `go list` has no rule for it, and go.mod's
+            // `ignore` directive is there for those who want one.
+            if (name == "vendor" || is_unmatched_dir_name(name)) && dir != root {
+                continue;
+            }
+        }
+        if let Some(m) = module {
+            if dir.strip_prefix(&m.dir).is_ok_and(|rel| m.mod_file.ignores.should_ignore(rel)) {
                 continue;
             }
         }
@@ -1536,14 +1844,12 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
         if dir != root && dir.join("go.mod").is_file() {
             continue;
         }
-        // Cheap gate: any `.go` name. Full import_dir (build tags / NoGo) runs
-        // once in the main loop — do not scan every directory twice.
-        if dir_has_go_file(&dir) {
-            out.push(dir.clone());
-        }
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
+        // Cheap gate: any `.go` name. Full import_dir (build tags / NoGo) runs
+        // once in the main loop — do not scan every directory twice.
+        let mut has_go_file = false;
         for entry in entries.flatten() {
             // `fsys.WalkDir` in `modload.matchPackages` does not follow a
             // symlinked directory below the walk root (it warns `ignoring
@@ -1552,21 +1858,15 @@ fn walk_packages(ctxt: &Context, root: &Path, out: &mut Vec<PathBuf>) -> Result<
             // `Path::is_dir` would follow it.
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
                 stack.push(entry.path());
+            } else {
+                has_go_file |= entry.file_name().to_string_lossy().ends_with(".go");
             }
+        }
+        if has_go_file {
+            out.push(dir);
         }
     }
     Ok(())
-}
-
-fn dir_has_go_file(dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
-    };
-    entries.flatten().any(|e| {
-        e.file_name()
-            .to_string_lossy()
-            .ends_with(".go")
-    })
 }
 
 fn abs_join(dir: &Path, files: &[String]) -> Vec<PathBuf> {
@@ -1582,31 +1882,68 @@ fn abs_dir(dir: &Path) -> Result<PathBuf, Bail> {
     guff_build::abs_path(dir).map_err(|e| Bail::new(BailReason::Io, e.to_string()))
 }
 
-/// The transitive imports of `id`, sorted, and whether `id` is among them
-/// (an import cycle through `id`, a self-import included).
-fn transitive_deps(id: &str, direct: &FxHashMap<String, Vec<String>>) -> (Vec<String>, bool) {
-    let mut out = Vec::new();
-    let mut seen = FxHashSet::default();
-    let mut cyclic = false;
-    let mut stack: Vec<String> = direct.get(id).cloned().unwrap_or_default();
-    while let Some(dep) = stack.pop() {
-        if dep == id {
-            cyclic = true;
-            continue;
-        }
-        if dep == "C" {
-            continue;
-        }
-        if !seen.insert(dep.clone()) {
-            continue;
-        }
-        out.push(dep.clone());
-        if let Some(next) = direct.get(&dep) {
-            stack.extend(next.iter().cloned());
-        }
-    }
-    out.sort();
-    (out, cyclic)
+/// For each of `ids`, its transitive imports, sorted, and whether it is among
+/// them itself (an import cycle through it, a self-import included).
+///
+/// The walks run over numbers handed out in name order, so the set of visited
+/// ones is a bitmap that reads back sorted.
+fn transitive_deps(
+    ids: &[String],
+    direct: &FxHashMap<String, Vec<String>>,
+) -> Vec<(Vec<String>, bool)> {
+    let mut names: Vec<&str> = direct
+        .iter()
+        .flat_map(|(id, deps)| std::iter::once(id).chain(deps))
+        .map(String::as_str)
+        .filter(|name| *name != "C")
+        .collect::<FxHashSet<&str>>()
+        .into_iter()
+        .collect();
+    names.par_sort_unstable();
+    let index: FxHashMap<&str, u32> =
+        names.iter().enumerate().map(|(i, name)| (*name, i as u32)).collect();
+    let edges: Vec<Vec<u32>> = names
+        .par_iter()
+        .map(|name| {
+            let deps = direct.get(*name).into_iter().flatten();
+            deps.filter_map(|dep| index.get(dep.as_str()).copied()).collect()
+        })
+        .collect();
+
+    ids.par_iter()
+        .map_init(
+            || (vec![0u64; names.len().div_ceil(64)], Vec::<u32>::new()),
+            |(seen, stack), id| {
+                let Some(&start) = index.get(id.as_str()) else {
+                    return (Vec::new(), false);
+                };
+                let mut cyclic = false;
+                let mut count = 0;
+                stack.extend(&edges[start as usize]);
+                while let Some(dep) = stack.pop() {
+                    if dep == start {
+                        cyclic = true;
+                        continue;
+                    }
+                    let (word, bit) = (dep as usize / 64, 1u64 << (dep % 64));
+                    if seen[word] & bit != 0 {
+                        continue;
+                    }
+                    seen[word] |= bit;
+                    count += 1;
+                    stack.extend(&edges[dep as usize]);
+                }
+                let mut out = Vec::with_capacity(count);
+                for (word, bits) in seen.iter_mut().enumerate() {
+                    while *bits != 0 {
+                        out.push(names[word * 64 + bits.trailing_zeros() as usize].to_string());
+                        *bits &= *bits - 1;
+                    }
+                }
+                (out, cyclic)
+            },
+        )
+        .collect()
 }
 
 /// The `//go:debug` check of `cmd/go`'s build action, with its table read
@@ -1663,13 +2000,9 @@ impl GodebugCheck<'_> {
     }
 }
 
-/// `(*Builder).Do` runs an action only when none of its dependencies failed
-/// (`a.Failed == nil`), and a failure propagates to every action it triggers.
-/// So a package whose (transitive) import has an error never reaches
-/// `checkDirectives`: its own invalid `//go:debug` goes unreported. `deps`
-/// includes the test variants an xtest imports, so a failing `P` or
-/// `P [P.test]` also silences `P_test [P.test]`.
-fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
+/// Drop the build errors of the packages whose build is
+/// [not reached](crate::build_errors::unreached).
+fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>, export: bool) {
     if !packages
         .values()
         .any(|p| p.errors.iter().any(|e| e.from_build))
@@ -1678,11 +2011,15 @@ fn withdraw_build_errors(packages: &mut FxHashMap<String, ListPackage>) {
     }
     let failed: FxHashSet<String> = packages
         .values()
-        .filter(|p| !p.errors.is_empty())
+        // What is imported and has only test files fails to build: `no non-test
+        // Go files in p`. Only `-export` builds it. SWIG makes Go files.
+        .filter(|p| !p.errors.is_empty() || (export && p.go_files.is_empty() && !p.uses_swig && p.id != "unsafe"))
         .map(|p| p.id.clone())
         .collect();
     for pkg in packages.values_mut() {
-        if pkg.errors.iter().any(|e| e.from_build) && pkg.deps.iter().any(|d| failed.contains(d)) {
+        if pkg.errors.iter().any(|e| e.from_build)
+            && crate::build_errors::unreached(pkg.deps.iter().map(String::as_str), &failed)
+        {
             pkg.errors.retain(|e| !e.from_build);
         }
     }
@@ -1808,35 +2145,5 @@ mod linker_deps_tests {
         );
         // android/arm64 links internally (PIE supported internally).
         assert_eq!(linker_deps("android", "arm64", false), Ok(vec!["runtime"]));
-    }
-}
-
-#[cfg(test)]
-mod mod_flag_tests {
-    use super::check_mod_flag;
-
-    #[test]
-    fn only_the_mode_cmd_go_would_pick_anyway_is_listed_natively() {
-        let root = std::env::temp_dir().join(format!("guff-mod-flag-{}", std::process::id()));
-        let bare = root.join("bare");
-        let with_vendor = root.join("with-vendor");
-        std::fs::create_dir_all(&bare).unwrap();
-        std::fs::create_dir_all(with_vendor.join("vendor")).unwrap();
-
-        assert!(check_mod_flag(None, false, &bare, false).is_ok());
-        assert!(check_mod_flag(None, true, &bare, false).is_ok());
-        // Default without vendor/ is readonly; with a vendor index, vendor.
-        assert!(check_mod_flag(Some("readonly"), false, &bare, false).is_ok());
-        assert!(check_mod_flag(Some("vendor"), false, &with_vendor, true).is_ok());
-        // Anything that picks another copy, may write go.mod, or fails.
-        assert!(check_mod_flag(Some("readonly"), false, &with_vendor, true).is_err());
-        // A vendor/ dir that yielded no index (e.g. outside the active module).
-        assert!(check_mod_flag(Some("readonly"), false, &with_vendor, false).is_err());
-        assert!(check_mod_flag(Some("vendor"), false, &bare, false).is_err());
-        assert!(check_mod_flag(Some("mod"), false, &bare, false).is_err());
-        assert!(check_mod_flag(Some("readonly"), true, &bare, false).is_err());
-        assert!(check_mod_flag(Some("vendor"), true, &with_vendor, true).is_err());
-
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -1,0 +1,4 @@
+version: "2"
+run:
+  go: abc
+  relative-path-mode: nosuch

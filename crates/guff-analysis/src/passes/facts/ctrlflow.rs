@@ -17,22 +17,16 @@
 //!
 //! # What this pass is, and is not
 //!
-//! It computes the same predicate, but as a structural walk of the statement
-//! tree rather than a `go/cfg` port: [`Flow`] carries "is a `return`/`defer`
-//! reachable here" and "does control reach the next statement", and
-//! [`Ctx::call_may_return`] is upstream's `callMayReturn`. The two agree on
-//! every shape that decides whether a *function* is no-return; they can differ
-//! where `goto` reaches a `return` that no structural path does, which is
-//! recorded in the DEFERRED list below rather than papered over.
+//! The predicate is upstream's: [`crate::cfg`] is the `go/cfg` port, and
+//! [`Ctx::call_may_return`] is `callMayReturn`. `buildir` hands the result to
+//! guff's SSA builder; `lostcancel` and `spancheck` read it through
+//! [`CtrlFlowResult::call_may_return`] as the `mayReturn` of their own graphs.
+//! No graph is kept: only the answers are.
 //!
-//! guff's SSA builder does not consume this yet (`guff_ssa::emit::emit_call`
-//! still carries its DEFERRED note). The one consumer today is `unparam`, which
-//! reads it to stop counting uses, call sites and returns that upstream's IR
-//! never reaches. Wiring it into `Program` is the general form and belongs with
-//! its own measurement — the SA5011 name-based abort list exists because the
-//! cut is missing, and has to be re-measured when it arrives. (`lostcancel`
-//! and `spancheck` read this pass through [`CtrlFlowResult::call_may_return`]
-//! as the `mayReturn` of their [`crate::cfg`] graphs.)
+//! [`DeadCode`], which `unparam` asks for the source ranges the IR drops, is
+//! still a structural walk of the statement tree: [`Flow`] carries "is a
+//! `return`/`defer` reachable here" and "does control reach the next
+//! statement".
 //!
 //! # Where the induction stops
 //!
@@ -50,18 +44,9 @@
 //! (another module, or a package of this one that `./sub/...` does not name):
 //! reported by upstream, silent here. Recorded in `docs/COMPAT-HARDENING.md` §7.
 //!
-//! DEFERRED vs. `go/cfg`:
-//! - a function whose body contains a `goto` is not classified at all
-//!   ([`contains_goto`]): the structural walk cannot follow the edge, and
-//!   without it `goto end; os.Exit(1); end: return` reads as no-return when
-//!   upstream — which does follow it — says the `return` is live. Measured, as
-//!   a guff-only report, before the guard went in. What it costs is a genuine
-//!   no-return function that happens to contain a `goto`: silence, which is
-//!   what guff did before this pass existed.
-//! - a `break` out of a nested `switch`/`select`/loop is matched with
-//!   [`has_break_list`], the type-checker's own predicate, which is exact for
-//!   labelled breaks and for the unlabelled break of the *enclosing*
-//!   statement — the two cases `go/cfg` models with real edges.
+//! DEFERRED, in [`DeadCode`] only: a body with a `goto` is not classified
+//! ([`contains_goto`]), and a `break` is matched with [`has_break_list`], which
+//! counts one in dead code too.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -123,7 +108,14 @@ pub(crate) fn register_ctrlflow_fact_decoder() {
 /// set this pass resolves while walking, so the map is built the same way.
 #[derive(Clone, Default)]
 pub struct CtrlFlowResult {
+    /// The functions the SSA builder cuts after.
     no_return: HashSet<ObjectId>,
+    /// No-return methods of generic types, under the declared object and under
+    /// every instance's copy of it that a call here names. `go/cfg` cuts after
+    /// them, because `StaticCallee` answers with `Func.Origin()`; SSA does not,
+    /// because there the callee is an instance with a `types.Func` of its own,
+    /// which the predicate has never heard of.
+    no_return_generic_methods: HashSet<ObjectId>,
     /// Per declared function body (keyed by its `{`), the callees that were
     /// still being built when upstream built this body's CFG — `buildDecl`
     /// breaks the cycle by answering "may return" for them, and that answer
@@ -134,7 +126,8 @@ pub struct CtrlFlowResult {
 }
 
 impl CtrlFlowResult {
-    /// Whether the function object `obj` cannot return normally.
+    /// Whether SSA code calling `obj` is cut after the call: `obj` cannot
+    /// return normally, and is not a method of a generic type.
     pub fn is_no_return(&self, obj: ObjectId) -> bool {
         self.no_return.contains(&obj)
     }
@@ -145,8 +138,8 @@ impl CtrlFlowResult {
         &self.no_return
     }
 
-    /// Whether `call`, appearing as a statement, cannot return — the question
-    /// `go/cfg`'s builder asks through `mayReturn`.
+    /// Whether `call`, appearing as a statement, cannot return, as SSA code
+    /// sees it.
     pub fn call_never_returns(&self, info: &Info, call: &CallExpr) -> bool {
         if is_panic_builtin_call(call) {
             return true;
@@ -175,7 +168,8 @@ impl CtrlFlowResult {
         }
         match callee_object(info, call) {
             Some(obj) => {
-                !self.no_return.contains(&obj)
+                !(self.no_return.contains(&obj)
+                    || self.no_return_generic_methods.contains(&obj))
                     || self
                         .cycle_may_return
                         .get(&body.lbrace)
@@ -286,19 +280,22 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             started: HashSet::new(),
             memo: HashMap::new(),
             local: Vec::new(),
+            instance_copies: HashSet::new(),
             building: Vec::new(),
             cycle_may_return: HashMap::new(),
         };
         ctx.collect_decls(pass.files());
         ctx.build_all(pass.files());
-        let no_return = ctx
+        let (mut no_return_generic_methods, no_return): (HashSet<_>, HashSet<_>) = ctx
             .memo
             .iter()
             .filter_map(|(obj, &nr)| nr.then_some(*obj))
-            .collect();
+            .partition(|&obj| ctx.is_method_of_generic(obj));
+        no_return_generic_methods.extend(ctx.instance_copies.iter().copied());
         (
             CtrlFlowResult {
                 no_return,
+                no_return_generic_methods,
                 cycle_may_return: std::mem::take(&mut ctx.cycle_may_return),
             },
             ctx.local,
@@ -308,6 +305,104 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         pass.export_object_fact(obj, Box::new(NoReturn));
     }
     Ok(Some(Box::new(result)))
+}
+
+/// The no-return functions of one package, seen on its own: what
+/// `CFGs.NoReturn` answers when `ctrlflow` runs with an `ImportObjectFact` that
+/// always says no.
+///
+/// gosec runs `ctrlflow` and `buildssa` by hand that way (`Analyzer.buildSSA`),
+/// so its SSA is cut after a call to a function *this* package declares and
+/// proves no-return, and after no imported one: `os.Exit`, `log.Fatal` and
+/// klog's `Fatal` all may return there. The shared [`analyzer`]'s result has
+/// both kinds in it, so it cannot be filtered down to this one either: a local
+/// function ending in `os.Exit` is no-return there and may return here.
+pub fn package_no_return(pass: &Pass<'_>) -> HashSet<ObjectId> {
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
+        return HashSet::new();
+    };
+    let mut decls = HashMap::new();
+    let mut order = Vec::new();
+    for file in pass.files() {
+        for decl in &file.decls {
+            let Decl::FuncDecl(fd) = decl else {
+                continue;
+            };
+            if let Some(Some(obj)) = info.defs.get(&fd.name.id).copied() {
+                decls.insert(obj, fd.body.as_ref());
+                order.push(obj);
+            }
+        }
+    }
+    let mut ctx = PackageCtx {
+        info,
+        types: &artifacts.types,
+        objects: &artifacts.objects,
+        packages: &artifacts.packages,
+        decls,
+        started: HashSet::new(),
+        no_return: HashSet::new(),
+    };
+    for obj in order {
+        ctx.build_decl(obj);
+    }
+    ctx.no_return
+}
+
+/// The state of [`package_no_return`]. (Go: `CFGs`, without the facts.)
+struct PackageCtx<'a> {
+    info: &'a Info,
+    types: &'a guff_types::arena::TypeArena,
+    objects: &'a guff_types::arena::ObjectArena,
+    packages: &'a guff_types::arena::PackageArena,
+    /// Every declared function, with its body if it has one.
+    decls: HashMap<ObjectId, Option<&'a BlockStmt>>,
+    started: HashSet<ObjectId>,
+    no_return: HashSet<ObjectId>,
+}
+
+impl PackageCtx<'_> {
+    /// (Go: `buildDecl`.)
+    fn build_decl(&mut self, obj: ObjectId) {
+        let Some(&body) = self.decls.get(&obj) else {
+            return;
+        };
+        if !self.started.insert(obj) {
+            return; // break cycle
+        }
+        let name = crate::code::type_func_name(self.types, self.objects, self.packages, obj);
+        // `knownIntrinsic` alone: the standard-library names beside it stand in
+        // for facts, and there are none here.
+        let no_return = if KNOWN_INTRINSIC.binary_search(&name.as_str()).is_ok() {
+            true
+        } else if ALWAYS_RETURNS.binary_search(&name.as_str()).is_ok() {
+            false
+        } else {
+            body.is_some_and(|body| {
+                crate::cfg::new(body, &mut |call| self.call_may_return(call)).no_return()
+            })
+        };
+        if no_return {
+            self.no_return.insert(obj);
+        }
+    }
+
+    /// (Go: `callMayReturn`.)
+    fn call_may_return(&mut self, call: &CallExpr) -> bool {
+        if is_panic_builtin_ident(self.info, &call.fun) {
+            return false;
+        }
+        // Only a declared function or a concrete method is in `decls`, so
+        // this is `StaticCallee` too.
+        let Some(obj) = callee_object(self.info, call) else {
+            return true;
+        };
+        // `StaticCallee` answers with the method on the generic type.
+        let obj = guff_types::object::func::func_origin(self.objects, obj);
+        self.build_decl(obj);
+        !self.no_return.contains(&obj)
+    }
 }
 
 struct Ctx<'a, 'p> {
@@ -324,6 +419,8 @@ struct Ctx<'a, 'p> {
     memo: HashMap<ObjectId, bool>,
     /// Objects declared here that are no-return: the facts to export.
     local: Vec<ObjectId>,
+    /// The instances' copies of no-return methods of generic types.
+    instance_copies: HashSet<ObjectId>,
     /// Bodies whose build is in progress, innermost last.
     building: Vec<Pos>,
     /// See [`CtrlFlowResult::call_may_return`].
@@ -428,7 +525,31 @@ impl<'a, 'p> Ctx<'a, 'p> {
         if !self.is_static_func(obj) {
             return true;
         }
-        !self.no_return_object(obj)
+        // `StaticCallee` answers with the method on the generic type.
+        let origin = guff_types::object::func::func_origin(self.objects, obj);
+        let no_return = self.no_return_object(origin);
+        if obj != origin {
+            if no_return {
+                self.instance_copies.insert(obj);
+            } else if let Some(asking) = self.building.last() {
+                // The consumer looks the call up by the object it names.
+                if let Some(set) = self.cycle_may_return.get_mut(asking) {
+                    if set.contains(&origin) {
+                        set.insert(obj);
+                    }
+                }
+            }
+        }
+        !no_return
+    }
+
+    /// Whether `obj` is a method declared on a generic type, which is only
+    /// ever called on an instance of it.
+    fn is_method_of_generic(&self, obj: ObjectId) -> bool {
+        obj.typ(self.objects).is_some_and(|sig| {
+            guff_types::signature::signature_recv_type_params(self.types, sig)
+                .is_some_and(|l| !l.list().is_empty())
+        })
     }
 
     fn no_return_object(&mut self, obj: ObjectId) -> bool {
@@ -490,18 +611,11 @@ impl<'a, 'p> Ctx<'a, 'p> {
 
     /// `cfg.New(body, callMayReturn).NoReturn()`: no live block returns, and
     /// control does not fall off the end.
+    ///
+    /// The real graph, not [`walk_list`]: which calls it asks about, and in
+    /// which order (dead ones too), decides where a cycle is broken.
     fn body_no_return(&mut self, body: &'a BlockStmt) -> bool {
-        if contains_goto(&body.list) {
-            return false;
-        }
-        let flow = walk_list(self, &body.list, "");
-        !(flow.returns || flow.falls)
-    }
-}
-
-impl FlowSink for Ctx<'_, '_> {
-    fn may_return(&mut self, call: &CallExpr) -> bool {
-        self.call_may_return(call)
+        crate::cfg::new(body, &mut |call| self.call_may_return(call)).no_return()
     }
 }
 
@@ -615,8 +729,8 @@ fn walk_switch<S: FlowSink + ?Sized>(sink: &mut S, clauses: &[Stmt], label: &str
 /// inside a nested function literal is that function's business).
 ///
 /// `go/cfg` gives a `goto` a real edge to its label; the walk here stops at it,
-/// which can make a live `return` invisible. Rather than guess, neither
-/// [`Ctx::body_no_return`] nor [`DeadCode`] classifies a body that contains one.
+/// which can make a live `return` invisible. Rather than guess, [`DeadCode`]
+/// does not classify a body that contains one.
 fn contains_goto(list: &[Stmt]) -> bool {
     list.iter().any(stmt_contains_goto)
 }

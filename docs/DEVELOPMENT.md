@@ -157,9 +157,9 @@ golangci-lint / staticcheck が土台にしている `go/analysis` 相当:
 | `guff-gostaticanalysis` | ✅ **6**（forcetypeassert / nilnil / makezero / mirror / nilnesserr / nilerr） | |
 | `guff-error` | ✅ **7**（errname / err113 / durationcheck / errorlint / wrapcheck / errchkjson / rowserrcheck） | 各 settings 配線済み。rowserrcheck は buildir SSA（上流どおり） |
 | `guff-context` | ✅ **5**（noctx / fatcontext / bodyclose / sqlclosecheck / contextcheck） | noctx / bodyclose / sqlclosecheck は buildir SSA（上流どおり）。contextcheck は SSA + パッケージ内 facts（cross-pkg DEFERRED） |
-| `guff-style` | ✅ **75**（copyloopvar / usetesting / usestdlibvars / perfsprint / goconst / gosec / gocritic / modernize / exptostd / testifylint / sloglint / loggercheck / exhaustive / exhaustruct / musttag / revive 系複雑度（funlen / gocyclo / gocognit / cyclop / nestif / lll / maintidx）ほか多数。全一覧はレジストリ `crates/guff-lint/src/registry.rs` 参照） | 主要 `linters.settings` キーを各 analyzer に配線済み。DEFERRED: 各 SuggestedFix 完全パリティ、コメントディレクティブ、wsl(v4) 完全パリティ、perfsprint fiximports 等 |
+| `guff-style` | ✅ **75**（copyloopvar / usetesting / usestdlibvars / perfsprint / goconst / gosec / gocritic / modernize / exptostd / testifylint / sloglint / loggercheck / exhaustive / exhaustruct / musttag / revive 系複雑度（funlen / gocyclo / gocognit / cyclop / nestif / lll / maintidx）ほか多数。全一覧はレジストリ `crates/guff-lint/src/registry.rs` 参照） | 主要 `linters.settings` キーを各 analyzer に配線済み。DEFERRED: 各 SuggestedFix 完全パリティ、コメントディレクティブ、perfsprint fiximports 等 |
 | `guff-comment` | ✅ **4**（godot / godox / dupword / godoclint） | settings 配線済み。SuggestedFix・godoclint strict/extra rules 等は DEFERRED |
-| `guff-import` | ✅ **4**（depguard / gomoddirectives / gomodguard / importas） | settings 配線済み。allowed modules/domains・version constraints・path placeholders・use-site SuggestedFix 等は DEFERRED |
+| `guff-import` | ✅ **5**（depguard / gomoddirectives / gomodguard / gomodguard_v2 / importas） | settings 配線済み。path placeholders・use-site SuggestedFix 等は DEFERRED |
 | `guff-misspell` | ✅ **1**（misspell） | `misspell` settings 配線済み（locale / ignore-words / extra-words / mode） |
 | `guff-dupl` | ✅ **1**（dupl） | `dupl.threshold` 配線済み |
 | `guff-revive` | ✅ **1**（revive；golint-default 23 + extended 77 = 計 **100 rules**） | `revive` settings 配線済み（rules・arguments・severity・confidence 等）。prometheus 互換の主要 rule 引数を実効化済み |
@@ -169,9 +169,9 @@ golangci-lint / staticcheck が土台にしている `go/analysis` 相当:
 
 | 項目 | 現状 | golangci-lint との差（ギャップ） |
 |------|------|------------------------------------|
-| サブコマンド | `run`, `fmt`, `migrate`, `version`, `linters`, `cache`（clean/status）, **`custom`**（module plugin バイナリ生成） | `help` 無し。`fmt` は gofmt / gofumpt / goimports / gci / golines / swaggo（`exclusions.generated` lax/strict/disable）。`run` でも `formatters.enable` があれば整形診断を出す |
-| run フラグ | `-c`, `--no-config`, `--preset`, `--enable`, `--disable`, `--sequential`, `--issues-exit-code`, `--build-tags`, `--timeout`, `-j/--concurrency`, `--out-format`（`format` / `format:path`）, `--no-cache`, `--fix` | — |
-| 設定ファイル | `.golangci.{yml,yaml}` / `.guff.{yml,yaml}` を上位まで探索。v1/v2 の linter 選択 + `issues` / `run` / `severity` / `output` をパースし、v2 `linters.exclusions`・`exclude-rules`・max-* ・severity・`new*` / `whole-files`・`generated` を後処理適用。`run.build-tags` / `tests` を load へ、`run.timeout`（既定 `1m`）・`run.concurrency` / `-j` を実行に配線。`linters.settings` を各 analyzer に配線（キー詳細は §3.3・R13）。`output.formats` / `format` → `--out-format`。R22 の config corpus smoke で実 OSS の v2 設定 **52** 件をパース検証（CI ゲート） | exclusions `warn-unused` 実効化は未 |
+| サブコマンド | `run`, `fmt`, `migrate`, `version`, `linters`・`formatters`（`--json`）, `help linters`・`help formatters`（`--json`）, `config path`, `cache`（clean/status）, **`custom`**（module plugin バイナリ生成）。linter と formatter の説明・`fast`・`auto-fix` は上流の JSON を埋め込む（`guff-lint/src/listing.rs`。pin を上げたら取り直す） | `config verify` 無し。`fmt` は gofmt / gofumpt / goimports / gci / golines / swaggo（`exclusions.generated` lax/strict/disable、`exclusions.paths` は `relative-path-mode` 基準の正規表現）。`run` でも `formatters.enable` があれば整形診断を出す |
+| run フラグ | `-c`, `--no-config`, `--preset`, `--enable`, `--disable`, `--sequential`, `--issues-exit-code`, `--build-tags`, `--timeout`, `-j/--concurrency`, `--out-format`（`format` / `format:path`）, `--output.<format>.*`（上流 v2 と同じ 15 個）, `--color`, `--no-cache`, `--fix`, `--tests`, `--enable-only`, `--fast-only`, `--path-prefix`, `-v`（上流の `run` のフラグは全部受け付ける。`--allow-*-runners`・`--skip-*`・`--print-resources-usage` は何もしない） | `--cpu-profile-path`・`--mem-profile-path`・`--trace-path` は警告だけ出し、ファイルを書かない |
+| 設定ファイル | `.golangci.{json,toml,yaml,yml}` / `.guff.{yml,yaml}` を、この順で上位まで探索（形式は拡張子で決まる。`config_format.rs`）。v1/v2 の linter 選択 + `issues` / `run` / `severity` / `output` をパースし、v2 `linters.exclusions`・`exclude-rules`・max-* ・severity・`new*` / `whole-files`・`generated` を後処理適用。`issues` の各キーは `run` のフラグでも渡せる（`IssuesArgs`）。`run.build-tags` / `tests` を load へ、`run.timeout`（既定 `1m`）・`run.concurrency` / `-j` を実行に配線。`linters.settings` を各 analyzer に配線（キー詳細は §3.3・R13）。`output.formats` は v2 なら `format/formats.rs`（上流の `config.Formats`）、v1 なら `formats_from_output_config`。R22 の config corpus smoke で実 OSS の v2 設定 **52** 件をパース検証（CI ゲート） | exclusions `warn-unused` 実効化は未 |
 | プリセット | `standard` / `fast` / `all` / `none`。ただし `standard`==`all`（standard 5 系統）。追加 linter は `--enable <name>` で個別有効化（利用可能名は `guff linters` / §3.3） | 100+ linter を跨ぐ本来の `all` / `fast` / カテゴリプリセットに未対応 |
 | 出力 | `Formatter` 抽象 + text（`line-number` 別名）/ colored-line-number / json / checkstyle / sarif / tab / colored-tab / github-actions / teamcity / junit-xml / code-climate / html（v2 の 9 形式すべて）。`format:path` / config `path` でファイル書き出し | — |
 | nolint | ✅ `//nolint` / `//nolint:linter`（同一行・直前行の AST 展開）。`nolintlint` は `--enable nolintlint` | 書式/説明必須（NeedsMachineOnly / NeedsExplanation）は未 |
@@ -318,13 +318,13 @@ staticcheck の `pattern` パッケージ相当。Go の AST ノードを s 式�
 | ビルド設定 | `.custom-gcl.yml` | 同じ（`.custom-guff.yml` も可） |
 | ビルド | `golangci-lint custom` | `guff custom` |
 | 実行時設定 | `.golangci.yml` → `linters.settings.custom` | 同じ |
-| 有効化 | `linters.enable: [name]` | 同じ |
+| 有効化 | `custom` に宣言すれば既定（`standard`）で有効 | 同じ |
 | 実行 | `./custom-gcl run` | `./custom-guff run` |
 
 **1. プラグイン crate**（参考: `crates/guff-plugin-example`）:
 
 ```rust
-use guff_plugin::{decode_settings, LinterPlugin, PluginError, Analyzer, /* ... */};
+use guff_plugin::{decode_settings, LinterPlugin, LoadMode, PluginError, Analyzer, /* ... */};
 
 guff_plugin::register!("example", new_example);
 
@@ -337,6 +337,7 @@ fn new_example(settings: &serde_yaml::Value) -> Result<Box<dyn LinterPlugin>, Pl
 
 impl LinterPlugin for PluginExample {
     fn build_analyzers(&self) -> Result<Vec<&'static Analyzer>, PluginError> { /* ... */ }
+    fn load_mode(&self) -> LoadMode { LoadMode::Syntax } // 省略すると TypesInfo
     fn description(&self) -> &'static str { "find TODOs without an author" }
 }
 ```
@@ -454,10 +455,10 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
 
 #### R14. スタンドアロン linter 🟡 部分完了
 - **目的**: `guff-revive`（独自ルールエンジン）/ `guff-misspell` / `guff-dupl` / `guff-style` バンドル / `guff-comment` / `guff-import`。実装済みは §3.3。
-- **残**: revive の未実装 rule、`gocognit:ignore` 等のコメント除外（gocyclo は対応済み）、tagalign StrictStyle、wsl(v4) 完全パリティ、各種 SuggestedFix。
+- **残**: revive の未実装 rule、`gocognit:ignore` 等のコメント除外（gocyclo は対応済み）、tagalign StrictStyle、各種 SuggestedFix。
 
 #### R15. formatter（`guff-fmt` + `guff fmt` サブコマンド）✅ 完了 (2026-07-17)
-- gofmt / gofumpt / goimports / gci / golines / **swaggo**（`swag fmt` 経由）をシステムバイナリで実装。enable 順チェーン、`formatters.enable` / `settings` / `exclusions.paths` / `exclusions.generated`（`lax` 既定 / `strict` / `disable`）配線。フラグ: `-E/--enable` / `-d/--diff`（TTY で ANSI 色付け・`--no-color`）/ `--stdin` / `-c` / `--no-config`。enable 空 → gofmt フォールバック。
+- 全部ネイティブ（goimports だけ、module cache を探す必要のあるファイルをシステムの `goimports` に任せる）。適用順は `enable` の並びによらず上流と同じ固定順（gofmt → gofumpt → goimports → swaggo → gci → golines）、`formatters.enable` / `settings` / `exclusions.paths` / `exclusions.generated`（`lax` 既定 / `strict` / `disable`）配線。フラグ: `-E/--enable`（`a,b` も可、`-E ""` は無し＝gofmt）/ `-d/--diff`（TTY で ANSI 色付け・`--no-color`）/ `--diff-colored`（常に色付け）/ `--stdin` / `-c` / `--no-config`。enable 空 → gofmt フォールバック。
 - **gofumpt `-lang`**: `run.go`（または `settings.gofumpt.lang`）から注入。
 - **gci `no-inline-comments` / `no-prefix-comments`**: gci `print` CLI が未対応のため import ブロックの後処理で実現。
 - **`guff run` 時の formatter 診断**: `formatters.enable` があると各フォーマッタを個別に走査し未整形ファイルを `File is not properly formatted (<formatter>)` として issue 化。`--fix` でチェーン整形して書き換え（issue は出さない）。パターン→パス変換は `./...`→`.` 等。
@@ -551,7 +552,7 @@ A〜G に分解し、各タスク（R番号）に「目的 / なぜ必要 / ど�
   - ~~**R25.2 残・隔離済み非致命 panic**~~ — `int64(x)` 等の明示型変換未対応（`expr.rs` ident TypeName）と `as_signature` が Named を解けない件、MethodVal 誤タグ時の `recv_type` panic を修正。`./tsdb/...` は prometheus `.golangci.yml` 下で panic 0・完走を確認。
   - **hybrid peak RSS** — 依存 AST 早期破棄で full ~13.4 GiB→~10.7 GiB。さらなる削減は未着手。
 - **計測**: `GUFF_DEBUG_CACHE=1` で phase 別時間 + per-analyzer 集計（`report_analyzer_timing`）+ slow buildir(>1s) pkg。`=2` でサブ phase の内訳（§9.3.1）。RSS は `/usr/bin/time -l`。base 溢れの切り分けは `position.rs::add_file` に一時プローブ（`next_base > u32::MAX` で eprintln）。
-- **回帰ゲート（ローカル）**: `regress/` — prometheus 本体の `.golangci.yml` で guff の wall / peak RSS と golangci-lint との finding-set 差分を比較し、悪化時のみ FAIL（絶対一致は不要）。`tsdb`（既定）と `full`（`./...`）の 2 プロファイル。`./regress/run.sh` / `--profile full` / `--update-baseline`。詳細は [`regress/README.md`](../regress/README.md)。
+- **回帰ゲート（ローカル）**: `regress/` — prometheus 本体の `.golangci.yml` で guff の wall / peak RSS と golangci-lint との finding-set 差分を比較し、悪化時のみ FAIL（絶対一致は不要）。guff は 2 回続けて走らせ、1 回目は捨てる（休止直後の 1 回はファイルの読み直しで揺れる。2026-12-29）。`tsdb`（既定）と `full`（`./...`）の 2 プロファイル。`./regress/run.sh` / `--profile full` / `--update-baseline`。詳細は [`regress/README.md`](../regress/README.md)。
 - **完了（2026-07-20）— 決定性 + hybrid seed AST 早期破棄**: govet `unreachable` 報告順の pos ソート；ineffassign multi-var の `(pos, name)` ソート；`import_package` の `sources.remove`。`full` peak **~13.4 GiB→~10.7 GiB**。
 - **テスト**: `cargo test --workspace`（green）+ `-j 1` / `RAYON_NUM_THREADS=1` diff で 3 モード一致確認。
 

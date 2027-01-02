@@ -1,0 +1,5 @@
+module "example.com/quoted/y"
+
+require (
+	"example.com/quoted/x" v1.2 // indirect
+)

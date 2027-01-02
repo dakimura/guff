@@ -1,0 +1,29 @@
+# Golden case: which methods ST1006 and ST1016 look at.
+#
+# Upstream walks each type's method set and compares the receiver's type with
+# the type by pointer, so methods named `_`, receivers spelled through an alias
+# (`type A = T`) and methods of generic types are skipped, while an alias of a
+# pointer (`type P = *T`) counts.
+#
+# Not part of `staticcheck-st` because that case enables every check, and
+# upstream's ST1020 panics on a parenthesized receiver (`(*(T))`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - ST1006
+        - ST1016
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

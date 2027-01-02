@@ -16,7 +16,7 @@
 //! ## Deferrals (chunk-18c, see §8 / D15)
 //!
 //! - `handleBailout` (panic recovery), `initFiles` version processing,
-//!   `_aliasAny` legacy state, `cleanup`/`cleaners`, `pkgPathMap`/`seenPkgMap`,
+//!   `_aliasAny` legacy state, `cleaners`, `pkgPathMap`/`seenPkgMap`,
 //!   `recordTypeAndValueInSyntax` (StoreTypesInSyntax) — all omitted.
 //! - `files`/`obj_map`/`obj_list`/`methods` land here in chunk 22 (the
 //!   resolver phase). `imports`/`untyped`/`used_vars` are added when
@@ -139,6 +139,15 @@ pub struct Checker {
     /// precedence over the pluggable [`Importer`]. Set via
     /// [`Checker::add_dependency_source`].
     pub sources: HashMap<String, Vec<guff::ast::File>>,
+    /// Imports that fail, with what the importer says of each. Such an import
+    /// is reported as `could not import P (…)` and binds a fake package
+    /// (`imp.fake` in go/types' `importPackage`), even when the package could be
+    /// resolved here: whoever fills this knows that the importer being
+    /// reproduced gives up on it.
+    pub broken_imports: HashMap<String, String>,
+    /// The fake packages made for [`Self::broken_imports`]. Nothing is looked up
+    /// in them, so a name they lack is no error, and neither is an unused import.
+    pub(crate) fake_packages: crate::hash::HashSet<PackageId>,
     /// Import paths currently being checked, for import-cycle detection during
     /// recursive source importing.
     pub importing: Vec<String>,
@@ -573,6 +582,8 @@ impl Checker {
             importer: None,
             import_cache: Arc::new(HashMap::default()),
             sources: HashMap::default(),
+            broken_imports: HashMap::default(),
+            fake_packages: crate::hash::HashSet::default(),
             importing: Vec::new(),
             ctxt: Context::new(),
             instance_methods: HashMap::default(),
@@ -753,6 +764,8 @@ impl Checker {
             importer: None,
             import_cache,
             sources: HashMap::default(),
+            broken_imports: HashMap::default(),
+            fake_packages: crate::hash::HashSet::default(),
             importing: Vec::new(),
             ctxt: Context::new(),
             instance_methods: HashMap::default(),
@@ -937,6 +950,28 @@ impl Checker {
         self.import_package(path)
     }
 
+    /// The fake package bound to an import of `path` that fails, reported at
+    /// `pos` the first time. `None` when the import does not fail.
+    ///
+    /// Equivalent to the `err != nil` branch of `Checker.importPackage`. The
+    /// name is a guess from the path, as there: `gopkg.in/yaml.v3` is `yaml.v3`,
+    /// so `yaml.F` is undefined.
+    pub(crate) fn import_broken(&mut self, pos: u32, path: &str) -> Option<PackageId> {
+        let reason = self.broken_imports.get(path)?;
+        let cached = self.import_cache.get(path).copied();
+        if let Some(pkg) = cached.filter(|pkg| self.fake_packages.contains(pkg)) {
+            return Some(pkg);
+        }
+        let msg = format!("could not import {path} ({reason})");
+        self.error(pos, guff_types_errors::Code::BrokenImport, msg);
+        let name = path.strip_suffix('/').unwrap_or(path);
+        let name = name.rsplit('/').next().unwrap_or(name);
+        let pkg = new_package(&mut self.packages, &mut self.scopes, self.universe_scope, path, name);
+        self.fake_packages.insert(pkg);
+        Arc::make_mut(&mut self.import_cache).insert(path.to_string(), pkg);
+        Some(pkg)
+    }
+
     /// Resolve an import path to a package, allocating it into the checker's
     /// arenas on first use and caching it by path. `unsafe` is resolved
     /// directly; every other path goes through the installed
@@ -1048,10 +1083,12 @@ impl Checker {
     /// sort them, type-check all package objects, then run delayed actions
     /// (function bodies). Marks the package complete.
     ///
-    /// **Deferred**: `initFiles` multi-file version reconciliation, `cleanup`,
-    /// and `unusedImports` (later chunks). Returns nothing; errors accumulate in
+    /// **Deferred**: `initFiles` multi-file version reconciliation (a later
+    /// chunk). Returns nothing; errors accumulate in
     /// `self.errors`.
     pub fn check_files(&mut self, files: Vec<guff::ast::File>) {
+        let _positions = crate::util::PositionsGuard::new(self.conf.go_types_positions);
+        let first_type = self.types.len() + 1;
         self.files = files;
         self.collect_objects();
         self.sort_objects();
@@ -1059,6 +1096,7 @@ impl Checker {
         self.package_objects();
         self.resolve_deferred_instances();
         self.process_delayed(0); // includes all function bodies (once stmt.go lands)
+        self.cleanup(first_type);
         self.record_untyped(); // flush still-untyped expressions into Info.Types
         // init_order only fills Info.init_order (+ soft cycle errors). Seed
         // workers discard Info, so skip the graph walk when not recording.
@@ -1097,6 +1135,49 @@ impl Checker {
         pkg.mark_complete();
     }
 
+    /// Give every type parameter made since `first_type` its constraint
+    /// interface.
+    ///
+    /// Equivalent to `Checker.cleanup` as far as `TypeParam.cleanup` goes,
+    /// which calls `iface()`: a constraint that is not an interface
+    /// (`[P int]`) is replaced by the implicit interface around it, and the
+    /// type set is computed. During checking that happens on first use, so
+    /// without this pass the bound of a type parameter that nothing
+    /// instantiates or operates on stays `int`, and an analyzer (which cannot
+    /// mutate the arena) finds neither the interface nor its type set.
+    ///
+    /// Go keeps a list of the types to clean up. Here the types the package
+    /// allocated are walked instead, which also reaches the copies made by
+    /// `rename_tparams` and by substituting a generic method.
+    fn cleanup(&mut self, first_type: usize) {
+        // Wrapping a bound appends interfaces, never type parameters.
+        for i in first_type..=self.types.len() {
+            let id = TypeId::from_index(i);
+            let crate::arena::TypeData::TypeParam(tp) = self.types.get(id) else {
+                continue;
+            };
+            let Some(bound) = tp.constraint() else {
+                continue;
+            };
+            // A bound whose own underlying was never settled (an instance that
+            // expands without end) says nothing about being an interface.
+            if matches!(
+                self.types.get(bound.underlying(&self.types)),
+                crate::arena::TypeData::Named(_)
+                    | crate::arena::TypeData::Alias(_)
+                    | crate::arena::TypeData::TypeParam(_)
+            ) {
+                continue;
+            }
+            crate::typeparam::type_param_iface(
+                &mut self.types,
+                &self.objects,
+                &self.packages,
+                id,
+            );
+        }
+    }
+
     /// Fill in the underlying of generic instances that were created before
     /// their origin's right-hand side existed.
     ///
@@ -1126,14 +1207,22 @@ impl Checker {
         // expected limit — one pass settles every case measured.
         for _ in 0..8 {
             let mut pending: Vec<(TypeId, TypeId, Vec<TypeId>)> = Vec::new();
-            for i in 1..=self.types.len() {
-                let id = TypeId::from_index(i);
+            debug_assert!(
+                self.types
+                    .instances_without_underlying()
+                    .eq((1..=self.types.len()).map(TypeId::from_index).filter(|&id| {
+                        matches!(self.types.get(id), crate::arena::TypeData::Named(n)
+                            if n.underlying().is_none() && n.is_instance())
+                    })),
+                "the arena lost track of a base instance without an underlying"
+            );
+            for id in self.types.instances_without_underlying() {
+                if self.ctxt.unexpanded.contains(&id) {
+                    continue;
+                }
                 let crate::arena::TypeData::Named(n) = self.types.get(id) else {
                     continue;
                 };
-                if n.underlying().is_some() || self.ctxt.unexpanded.contains(&id) {
-                    continue;
-                }
                 let Some(inst) = n.instance() else {
                     continue;
                 };
@@ -1353,5 +1442,178 @@ mod seed_persistence_tests {
         let err = WorkerOverlays::decode(&[0xff, 0x00, 0x01, 0x02])
             .expect_err("corrupt bytes must be rejected");
         assert!(!err.is_empty());
+    }
+}
+
+/// [`TypeArena::instances_without_underlying`] answers for the base from a
+/// list kept as the base grows; these compare it with a walk of every type
+/// over each way a base comes about.
+#[cfg(test)]
+mod open_instance_tests {
+    use super::{Checker, WorkerOverlays};
+    use crate::api::Config;
+    use crate::arena::{TypeArena, TypeData, TypeId};
+
+    /// Instances that lead to ever larger ones: the expansion is cut short, and
+    /// those it stops at keep no underlying.
+    const OPEN: &str = "package p\n\
+        type E[P any] struct{ next *E[[]P] }\n\
+        var e E[int]\n";
+    const OPEN_MAP: &str = "package p\n\
+        type M[K comparable, V any] struct{ next *M[K, map[K]V] }\n\
+        var m M[string, int]\n";
+    const CLOSED: &str = "package p\n\
+        type B[P any] struct{ v P }\n\
+        type S struct{ b B[int] }\n";
+
+    fn check(mut c: Checker, src: &str) -> Checker {
+        let fset = guff::FileSet::new();
+        let file = guff::parser::parse_file(&fset, "p.go", src.as_bytes(), guff::parser::Mode::NONE)
+            .expect("parse should succeed");
+        c.check_files(vec![file]);
+        c
+    }
+
+    fn walk(types: &TypeArena) -> Vec<TypeId> {
+        (1..=types.len())
+            .map(TypeId::from_index)
+            .filter(|&id| {
+                matches!(types.get(id), TypeData::Named(n)
+                    if n.underlying().is_none() && n.instance().is_some())
+            })
+            .collect()
+    }
+
+    fn listed(types: &TypeArena) -> Vec<TypeId> {
+        types.instances_without_underlying().collect()
+    }
+
+    fn overlay(c: Checker, path: &str) -> WorkerOverlays {
+        let pkg = c.pkg;
+        c.into_worker_overlays(path.to_string(), pkg)
+    }
+
+    #[test]
+    fn freezing_keeps_the_open_instances() {
+        for (src, open) in [(OPEN, true), (OPEN_MAP, true), (CLOSED, false)] {
+            let mut types = check(Checker::new(Config::default()), src).types;
+            let before = walk(&types);
+            assert_eq!(!before.is_empty(), open, "{src}");
+            assert_eq!(listed(&types), before);
+            types.freeze();
+            assert_eq!(listed(&types), before);
+            types.freeze();
+            assert_eq!(listed(&types), before, "a second freeze adds nothing");
+        }
+    }
+
+    #[test]
+    fn merged_waves_and_their_clones_list_what_a_walk_finds() {
+        let mut seed = Checker::new(Config::default()).capture_export_seed();
+        assert_eq!(listed(&seed.types), []);
+        let mut last = 0;
+        for wave in [[OPEN, CLOSED], [OPEN_MAP, OPEN]] {
+            let workers = wave
+                .iter()
+                .enumerate()
+                .map(|(i, src)| {
+                    let c = check(Checker::from_seed(&seed, Config::default()), src);
+                    assert_eq!(listed(&c.types), walk(&c.types));
+                    overlay(c, &format!("example.com/{i}"))
+                })
+                .collect();
+            seed.merge_wave(workers);
+            let open = walk(&seed.types);
+            assert!(open.len() > last, "each wave leaves some open");
+            assert_eq!(listed(&seed.types), open);
+            last = open.len();
+        }
+    }
+
+    /// Filling in a base instance happens in the reader's private patch: that
+    /// reader stops listing it, the others do not.
+    #[test]
+    fn an_instance_filled_in_by_a_patch_is_no_longer_listed() {
+        let mut c = check(Checker::new(Config::default()), OPEN);
+        let int = c.typ[crate::basic::BasicKind::Int as usize];
+        c.types.freeze();
+        let open = walk(&c.types);
+        let mut child = c.types.shared_clone();
+        crate::named::set_underlying(&mut child, open[0], int);
+        assert_eq!(listed(&child), open[1..]);
+        assert_eq!(listed(&child), walk(&child));
+        assert_eq!(listed(&c.types), open);
+        child.freeze();
+        assert_eq!(listed(&child), open[1..]);
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    fn check(src: &str) -> super::Checker {
+        let fset = guff::position::FileSet::new();
+        let file =
+            guff::parser::parse_file(&fset, "p.go", src.as_bytes(), guff::parser::Mode::NONE)
+                .expect("parse");
+        let mut c = super::Checker::new(crate::api::Config::default());
+        c.check_files(vec![file]);
+        c
+    }
+
+    /// `Checker.cleanup`: a constraint that is not an interface ends up inside an
+    /// implicit one with its type set computed, whether or not anything used the
+    /// type parameter. It still prints as it was written.
+    #[test]
+    fn unused_type_params_get_their_constraint_interface() {
+        let check = check(
+            "package p\n\
+             type N int\n\
+             type T[P int] struct{ f P }\n\
+             func (t T[Q]) m() {}\n\
+             func f[A, B string, C []A, D N, E interface{ int }, F any](A, B, C, D, E, F) {}\n",
+        );
+        assert!(check.errors.is_empty(), "{:?}", check.errors);
+
+        let mut seen = Vec::new();
+        for i in 1..=check.types.len() {
+            let id = crate::TypeId::from_index(i);
+            let crate::TypeData::TypeParam(tp) = check.types.get(id) else {
+                continue;
+            };
+            let bound = tp.constraint().expect("a constraint");
+            let crate::TypeData::Interface(iface) =
+                check.types.get(bound.underlying(&check.types))
+            else {
+                panic!("the constraint of type {i} is not an interface");
+            };
+            let terms = iface
+                .cached_typeset()
+                .expect("a computed type set")
+                .term_types()
+                .map_or(0, |t| t.len());
+            let bound = crate::typestring::type_string(
+                &check.types,
+                &check.objects,
+                &check.packages,
+                bound,
+                None,
+            );
+            let name = tp.obj().name(&check.objects).to_string();
+            seen.push(format!("{name} {bound} {terms}"));
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            [
+                "A string 1",
+                "B string 1",
+                "C []A 1",
+                "D N 1",
+                "E interface{int} 1",
+                "F any 0",
+                "P int 1",
+                "Q int 1",
+            ]
+        );
     }
 }

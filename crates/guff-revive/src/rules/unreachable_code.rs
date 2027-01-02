@@ -6,7 +6,6 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::unparen;
 
 const MESSAGE: &str = "unreachable code after this statement";
 
@@ -73,12 +72,12 @@ fn check_block(block: &BlockStmt, failures: &mut Vec<Failure>) {
 }
 
 fn is_branching_call(expr: &Expr) -> bool {
-    let Expr::CallExpr(CallExpr { fun, .. }) = unparen(expr) else {
+    let Expr::CallExpr(CallExpr { fun, .. }) = expr else {
         return false;
     };
-    match unparen(fun) {
+    match &**fun {
         Expr::SelectorExpr(sel) => {
-            let pkg = match unparen(&sel.x) {
+            let pkg = match &*sel.x {
                 Expr::Ident(id) => id.name.as_str(),
                 _ => return false,
             };

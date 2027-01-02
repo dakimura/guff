@@ -1,0 +1,3 @@
+# Two packages, because the dictionary is shared between packages.
+a/a.go  crates/guff-misspell/tests/testdata/misspell/rules/a/a.go
+b/b.go  crates/guff-misspell/tests/testdata/misspell/rules/b/b.go

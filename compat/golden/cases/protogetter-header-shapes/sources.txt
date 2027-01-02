@@ -1,0 +1,17 @@
+# One file per header shape.
+header/blank_first.go        crates/guff-style/tests/testdata/protogetter/header/blank_first.go
+header/block.go              crates/guff-style/tests/testdata/protogetter/header/block.go
+header/block_newline.go      crates/guff-style/tests/testdata/protogetter/header/block_newline.go
+header/block_tight.go        crates/guff-style/tests/testdata/protogetter/header/block_tight.go
+header/cr_inside.go          crates/guff-style/tests/testdata/protogetter/header/cr_inside.go
+header/directive_first.go    crates/guff-style/tests/testdata/protogetter/header/directive_first.go
+header/directive_group.go    crates/guff-style/tests/testdata/protogetter/header/directive_group.go
+header/in_body.go            crates/guff-style/tests/testdata/protogetter/header/in_body.go
+header/in_string.go          crates/guff-style/tests/testdata/protogetter/header/in_string.go
+header/license_first.go      crates/guff-style/tests/testdata/protogetter/header/license_first.go
+header/line_tight.go         crates/guff-style/tests/testdata/protogetter/header/line_tight.go
+header/two_blocks.go         crates/guff-style/tests/testdata/protogetter/header/two_blocks.go
+
+# The stub proto package, as its own module so `./...` does not lint it.
+pb/go.mod  compat/golden/cases/protogetter/pb.go.mod
+pb/pb.go   crates/guff-style/tests/testdata/protogetter/stub/example.com/pb/pb.go

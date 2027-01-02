@@ -1,0 +1,31 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh config-regex-exclusions
+# Produced by running golangci-lint on compat/golden/cases/config-regex-exclusions/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:15:1:godot:low:Comment should end in a period
+a.go:15:5:gochecknoglobals:global:日本 is a global variable
+a.go:16:1:godot:low:Comment should end in a period
+a.go:16:5:gochecknoglobals:global:éa is a global variable
+a.go:19:1:godot:low:Comment should end in a period
+a.go:20:1:godot:low:Comment should end in a period
+a.go:20:5:gochecknoglobals:global:x٣ is a global variable
+a.go:21:1:godot:low:Comment should end in a period
+a.go:22:1:godot:low:Comment should end in a period
+a.go:22:5:gochecknoglobals:global:password日 is a global variable
+a.go:26:10:mnd:ascii:Magic number: 3, in <argument> detected
+a.go:27:11:mnd:ascii:Magic number: 4, in <argument> detected
+a.go:28:9:mnd:ascii:Magic number: 5, in <argument> detected
+a.go:30:13:mnd:ascii:Magic number: 7, in <argument> detected
+a.go:31:11:mnd:ascii:Magic number: 8, in <argument> detected
+a.go:32:14:mnd:ascii:Magic number: 9, in <argument> detected
+a.go:33:22:mnd:low:Magic number: 10, in <argument> detected
+a.go:34:26:mnd:low:Magic number: 11, in <argument> detected
+a.go:35:9:mnd:low:Magic number: 12, in <argument> detected
+a.go:36:7:mnd:low:Magic number: 13, in <argument> detected
+a.go:98:1:godot:low:Comment should end in a period
+a.go:101:1:godot:low:Comment should end in a period
+ab_test.go:1:9:testpackage:low:package should be `m_test` instead of `m`

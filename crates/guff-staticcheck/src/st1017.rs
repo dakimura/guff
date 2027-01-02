@@ -5,6 +5,7 @@
 use std::sync::OnceLock;
 
 use guff::walk::NodeRef;
+use guff::token::Token;
 use guff_analysis::code::is_generated_file_at;
 use guff_analysis::passes::inspect;
 use guff_analysis::{
@@ -12,6 +13,7 @@ use guff_analysis::{
 };
 use guff_pattern::{must_parse, Pattern};
 
+use crate::astutil::{binary, unparen};
 use crate::render::render_expr;
 
 static PAT: OnceLock<Pattern> = OnceLock::new();
@@ -39,16 +41,12 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if is_generated_file_at(pass, pos) {
             return true;
         }
-        let replacement = format!(
-            "{} {} {}",
-            render_expr(&bin.y),
-            match bin.op {
-                guff::token::Token::EQL => "==",
-                guff::token::Token::NEQ => "!=",
-                _ => return true,
-            },
-            render_expr(&bin.x)
-        );
+        if !matches!(bin.op, Token::EQL | Token::NEQ) {
+            return true;
+        }
+        // The pattern binds the operands without their parentheses.
+        let swapped = binary(unparen(&bin.y).clone(), bin.op, unparen(&bin.x).clone());
+        let replacement = render_expr(pass, &swapped);
         pending.push((pos, bin.y.end().0 as u32, replacement));
         true
     });

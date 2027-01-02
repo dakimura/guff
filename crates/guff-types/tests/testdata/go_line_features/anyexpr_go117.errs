@@ -1,0 +1,2 @@
+2:16: predeclared any requires go1.18 or later
+2:30: predeclared comparable requires go1.18 or later

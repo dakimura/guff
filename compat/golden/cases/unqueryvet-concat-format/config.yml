@@ -1,0 +1,13 @@
+# Golden case: unqueryvet-concat-format.
+#
+# Escapes, `+` chains and format strings, and which constant a name stands for.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

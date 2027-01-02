@@ -441,7 +441,11 @@ fn implements_impl(
 
     // V must implement T's methods.
     if let Some(mm) = missing_method_impl(types, oarena, parena, v, t, true, qf, want_cause) {
-        fail!(format!("{} does not {} {} {}", ts(types, v), verb, ts(types, t), mm.cause));
+        // `hasAllMethods`: an embedded field of invalid type may have the
+        // method, so nothing is said of it.
+        if !has_invalid_embedded_fields(types, oarena, v) {
+            fail!(format!("{} does not {} {} {}", ts(types, v), verb, ts(types, t), mm.cause));
+        }
     }
 
     // Comparability: if T is comparable, V must be comparable.
@@ -460,7 +464,7 @@ fn implements_impl(
         if constraint {
             let mut seen2 = HashSet::default();
             if comparable_type(types, oarena, parena, v, true, &mut seen2).is_ok() {
-                // DEFERRED: go1.20 version gate — treated as satisfied.
+                // Needs go1.20, which `Checker::verify_targs` checks.
                 return Ok(());
             }
         }
@@ -918,7 +922,7 @@ impl Checker {
                 cause
             )
         };
-        self.error(e.pos().0 as u32, Code::ImpossibleAssert, msg);
+        self.error(crate::util::start_pos(e).0 as u32, Code::ImpossibleAssert, msg);
     }
 }
 

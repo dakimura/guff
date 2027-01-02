@@ -1,0 +1,46 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh formatters-loaded-files
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/formatters-loaded-files/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/node_modules/n/a.go
++++ b/node_modules/n/a.go
+@@ -1,4 +1,4 @@
+ package p
+ 
+-// X is what we recieve.
+-var X  = 1
++// X is what we receive.
++var X = 1
+--- a/ok/a.go
++++ b/ok/a.go
+@@ -1,4 +1,4 @@
+ package p
+ 
+-// X is what we recieve.
+-var X  = 1
++// X is what we receive.
++var X = 1
+--- a/ok/a_test.go
++++ b/ok/a_test.go
+@@ -1,4 +1,4 @@
+ package p
+ 
+-// Y is what the tests recieve.
+-var Y  = 1
++// Y is what the tests receive.
++var Y = 1
+--- a/ok/gen/a.go
++++ b/ok/gen/a.go
+@@ -1,4 +1,4 @@
+ package p
+ 
+-// X is what we recieve.
+-var X  = 1
++// X is what we receive.
++var X = 1

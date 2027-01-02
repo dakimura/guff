@@ -217,6 +217,8 @@ pub struct CompareOptions {
     pub guff: PathBuf,
     pub config: Option<PathBuf>,
     pub no_config: bool,
+    /// `--build-tags` values, each passed on as it was written.
+    pub build_tags: Vec<String>,
     pub patterns: Vec<String>,
     pub limit: usize,
 }
@@ -282,6 +284,32 @@ fn run_side(mut cmd: Command, report: &Path, who: &str) -> Result<(Vec<Finding>,
     Ok((findings, elapsed))
 }
 
+/// The two runs, golangci-lint's first. Whatever selects the code to analyse
+/// goes to both.
+fn commands(opts: &CompareOptions, up_report: &Path, guff_report: &Path) -> (Command, Command) {
+    let mut up = Command::new(&opts.golangci_lint);
+    up.arg("run")
+        .arg(format!("--output.json.path={}", up_report.display()))
+        .args(UNCAPPED)
+        .args(["--issues-exit-code=0", "--show-stats=false"]);
+    let mut gu = Command::new(&opts.guff);
+    gu.arg("run")
+        .arg("--out-format")
+        .arg(format!("json:{}", guff_report.display()))
+        .args(UNCAPPED)
+        .args(["--issues-exit-code", "0", "--show-stats=false"]);
+    for cmd in [&mut up, &mut gu] {
+        if opts.no_config {
+            cmd.arg("--no-config");
+        } else if let Some(c) = &opts.config {
+            cmd.arg("-c").arg(c);
+        }
+        cmd.args(opts.build_tags.iter().map(|t| format!("--build-tags={t}")));
+        cmd.args(&opts.patterns);
+    }
+    (up, gu)
+}
+
 /// Run both tools, print the report, and return the exit code: 0 when the
 /// findings are the same, 1 when they differ.
 pub fn run_compare(opts: &CompareOptions, pin: &str, guff_version: &str) -> Result<(i32, String), String> {
@@ -291,25 +319,7 @@ pub fn run_compare(opts: &CompareOptions, pin: &str, guff_version: &str) -> Resu
         let up_report = dir.join("golangci-lint.json");
         let guff_report = dir.join("guff.json");
 
-        let mut up = Command::new(&opts.golangci_lint);
-        up.arg("run")
-            .arg(format!("--output.json.path={}", up_report.display()))
-            .args(UNCAPPED)
-            .args(["--issues-exit-code=0", "--show-stats=false"]);
-        let mut gu = Command::new(&opts.guff);
-        gu.arg("run")
-            .arg("--out-format")
-            .arg(format!("json:{}", guff_report.display()))
-            .args(UNCAPPED)
-            .args(["--issues-exit-code", "0", "--show-stats=false"]);
-        for cmd in [&mut up, &mut gu] {
-            if opts.no_config {
-                cmd.arg("--no-config");
-            } else if let Some(c) = &opts.config {
-                cmd.arg("-c").arg(c);
-            }
-            cmd.args(&opts.patterns);
-        }
+        let (up, gu) = commands(opts, &up_report, &guff_report);
 
         eprintln!("guff compare: running golangci-lint {up_version} ...");
         let (up_findings, up_elapsed) = run_side(up, &up_report, "golangci-lint")?;
@@ -353,6 +363,25 @@ mod tests {
             parse_findings(j).unwrap(),
             vec![Finding { linter: "errcheck".into(), file: "a.go".into(), line: 6, column: 11, text: "t".into() }]
         );
+    }
+
+    #[test]
+    fn both_tools_get_the_build_tags_as_written() {
+        let opts = CompareOptions {
+            golangci_lint: "golangci-lint".into(),
+            guff: "guff".into(),
+            config: None,
+            no_config: true,
+            build_tags: vec!["a,b".into(), "\"c\"".into(), "".into()],
+            patterns: vec!["./x".into()],
+            limit: 0,
+        };
+        let (up, gu) = commands(&opts, Path::new("up.json"), Path::new("gu.json"));
+        for cmd in [up, gu] {
+            let args: Vec<&str> = cmd.get_args().map(|a| a.to_str().unwrap()).collect();
+            let shared = ["--no-config", "--build-tags=a,b", "--build-tags=\"c\"", "--build-tags=", "./x"];
+            assert!(args.ends_with(&shared), "{args:?}");
+        }
     }
 
     #[test]

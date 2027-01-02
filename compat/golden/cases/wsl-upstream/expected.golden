@@ -1,0 +1,244 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh wsl-upstream
+# Produced by running golangci-lint on compat/golden/cases/wsl-upstream/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:13:2:wsl::for statements should only be cuddled with assignments used in the iteration
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:20:2:wsl::ranges should only be cuddled with assignments used in the iteration
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:27:2:wsl::for statement without condition should never be cuddled
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:34:2:wsl::ranges should only be cuddled with assignments used in the iteration
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:49:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:59:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:68:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:77:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:94:2:wsl::declarations should never be cuddled
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:95:2:wsl::only one cuddle assignment allowed before switch statement
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:103:2:wsl::declarations should never be cuddled
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:104:2:wsl::only one cuddle assignment allowed before switch statement
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:112:2:wsl::type switch statements should only be cuddled with variables switched
+default_config/cuddle_used_in_first_line/cuddle_used_in_first_line.go:128:2:wsl::anonymous switch statements should never be cuddled
+default_config/defer/defer.go:41:2:wsl::only one cuddle assignment allowed before defer statement
+default_config/defer/defer.go:47:2:wsl::expressions should not be cuddled with blocks
+default_config/defer/defer.go:51:2:wsl::assignments should only be cuddled with other assignments
+default_config/defer/defer.go:52:2:wsl::only one cuddle assignment allowed before defer statement
+default_config/defer/defer.go:56:2:wsl::only one cuddle assignment allowed before defer statement
+default_config/doc_examples/doc_examples.go:10:2:wsl::anonymous switch statements should never be cuddled
+default_config/doc_examples/doc_examples.go:22:2:wsl::append only allowed to cuddle with appended value
+default_config/doc_examples/doc_examples.go:25:2:wsl::append only allowed to cuddle with appended value
+default_config/doc_examples/doc_examples.go:33:2:wsl::assignments should only be cuddled with other assignments
+default_config/doc_examples/doc_examples.go:36:2:wsl::assignments should only be cuddled with other assignments
+default_config/doc_examples/doc_examples.go:43:1:wsl::block should not end with a whitespace (or comment)
+default_config/doc_examples/doc_examples.go:55:79:wsl::block should not start with a whitespace
+default_config/doc_examples/doc_examples.go:66:4:wsl::branch statements should not be cuddled if block has more than two lines
+default_config/doc_examples/doc_examples.go:78:2:wsl::declarations should never be cuddled
+default_config/doc_examples/doc_examples.go:83:2:wsl::defer statements should only be cuddled with expressions on same variable
+default_config/doc_examples/doc_examples.go:95:2:wsl::expressions should not be cuddled with blocks
+default_config/doc_examples/doc_examples.go:100:2:wsl::expressions should not be cuddled with declarations or returns
+default_config/doc_examples/doc_examples.go:103:2:wsl::expressions should not be cuddled with declarations or returns
+default_config/doc_examples/doc_examples.go:108:2:wsl::for statement without condition should never be cuddled
+default_config/doc_examples/doc_examples.go:115:2:wsl::for statements should only be cuddled with assignments used in the iteration
+default_config/doc_examples/doc_examples.go:120:2:wsl::ranges should only be cuddled with assignments used in the iteration
+default_config/doc_examples/doc_examples.go:127:2:wsl::go statements can only invoke functions assigned on line above
+default_config/doc_examples/doc_examples.go:135:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/doc_examples/doc_examples.go:138:2:wsl::if statements should only be cuddled with assignments
+default_config/doc_examples/doc_examples.go:150:2:wsl::only cuddled expressions if assigning variable or using from line above
+default_config/doc_examples/doc_examples.go:159:2:wsl::only one cuddle assignment allowed before defer statement
+default_config/doc_examples/doc_examples.go:174:2:wsl::only one cuddle assignment allowed before for statement
+default_config/doc_examples/doc_examples.go:180:2:wsl::only one cuddle assignment allowed before for statement
+default_config/doc_examples/doc_examples.go:188:2:wsl::only one cuddle assignment allowed before go statement
+default_config/doc_examples/doc_examples.go:194:2:wsl::only one cuddle assignment allowed before if statement
+default_config/doc_examples/doc_examples.go:202:2:wsl::only one cuddle assignment allowed before range statement
+default_config/doc_examples/doc_examples.go:210:2:wsl::only one cuddle assignment allowed before switch statement
+default_config/doc_examples/doc_examples.go:221:2:wsl::only one cuddle assignment allowed before type switch statement
+default_config/doc_examples/doc_examples.go:233:2:wsl::ranges should only be cuddled with assignments used in the iteration
+default_config/doc_examples/doc_examples.go:249:3:wsl::return statements should not be cuddled if block has more than two lines
+default_config/doc_examples/doc_examples.go:260:2:wsl::switch statements should only be cuddled with variables switched
+default_config/doc_examples/doc_examples.go:278:2:wsl::type switch statements should only be cuddled with variables switched
+default_config/else_if/else_if.go:4:62:wsl::block should not start with a whitespace
+default_config/else_if/else_if.go:11:70:wsl::block should not start with a whitespace
+default_config/else_if/else_if.go:14:61:wsl::block should not start with a whitespace
+default_config/else_if/else_if.go:19:3:wsl::return statements should not be cuddled if block has more than two lines
+default_config/else_if/else_if.go:21:2:wsl::block should not end with a whitespace (or comment)
+default_config/fix_advanced/fix_advanced.go:5:2:wsl::declarations should never be cuddled
+default_config/fix_advanced/fix_advanced.go:6:2:wsl::declarations should never be cuddled
+default_config/fix_advanced/fix_advanced.go:11:2:wsl::append only allowed to cuddle with appended value
+default_config/fix_advanced/fix_advanced.go:14:2:wsl::append only allowed to cuddle with appended value
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:9:2:wsl::assignments should only be cuddled with other assignments
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:10:2:wsl::only one cuddle assignment allowed before if statement
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:17:2:wsl::assignments should only be cuddled with other assignments
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:18:2:wsl::only one cuddle assignment allowed before if statement
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:24:2:wsl::only one cuddle assignment allowed before if statement
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:30:2:wsl::anonymous switch statements should never be cuddled
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:42:2:wsl::only one cuddle assignment allowed before if statement
+default_config/fix_cuddle_blocks/fix_cuddle_blocks.go:52:2:wsl::only one cuddle assignment allowed before for statement
+default_config/generated/generated.go:10:2:wsl::if statements should only be cuddled with assignments
+default_config/generated/generated.go:13:2:wsl::assignments should only be cuddled with other assignments
+default_config/generated/generated.go:20:2:wsl::return statements should not be cuddled if block has more than two lines
+default_config/generated_file/generated_file.go:6:12:wsl::block should not start with a whitespace
+default_config/generated_file/generated_file.go:8:11:wsl::block should not start with a whitespace
+default_config/generated_file/generated_file.go:12:2:wsl::if statements should only be cuddled with assignments
+default_config/generated_file/generated_file.go:15:2:wsl::block should not end with a whitespace (or comment)
+default_config/generic_handling/generic_handling.go:54:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/generic_handling/generic_handling.go:61:2:wsl::if statements should only be cuddled with assignments
+default_config/generic_handling/generic_handling.go:68:2:wsl::only one cuddle assignment allowed before if statement
+default_config/generic_handling/generic_handling.go:71:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:72:2:wsl::only one cuddle assignment allowed before if statement
+default_config/generic_handling/generic_handling.go:92:3:wsl::return statements should not be cuddled if block has more than two lines
+default_config/generic_handling/generic_handling.go:99:2:wsl::return statements should not be cuddled if block has more than two lines
+default_config/generic_handling/generic_handling.go:106:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:113:2:wsl::expressions should not be cuddled with declarations or returns
+default_config/generic_handling/generic_handling.go:123:2:wsl::ranges should only be cuddled with assignments used in the iteration
+default_config/generic_handling/generic_handling.go:159:2:wsl::ranges should only be cuddled with assignments used in the iteration
+default_config/generic_handling/generic_handling.go:184:2:wsl::only one cuddle assignment allowed before if statement
+default_config/generic_handling/generic_handling.go:235:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:236:2:wsl::only one cuddle assignment allowed before defer statement
+default_config/generic_handling/generic_handling.go:240:2:wsl::only one cuddle assignment allowed before defer statement
+default_config/generic_handling/generic_handling.go:249:2:wsl::defer statements should only be cuddled with expressions on same variable
+default_config/generic_handling/generic_handling.go:256:2:wsl::for statement without condition should never be cuddled
+default_config/generic_handling/generic_handling.go:274:2:wsl::go statements can only invoke functions assigned on line above
+default_config/generic_handling/generic_handling.go:281:2:wsl::go statements can only invoke functions assigned on line above
+default_config/generic_handling/generic_handling.go:289:2:wsl::go statements can only invoke functions assigned on line above
+default_config/generic_handling/generic_handling.go:301:2:wsl::only one cuddle assignment allowed before go statement
+default_config/generic_handling/generic_handling.go:305:2:wsl::only one cuddle assignment allowed before go statement
+default_config/generic_handling/generic_handling.go:328:2:wsl::switch statements should only be cuddled with variables switched
+default_config/generic_handling/generic_handling.go:336:2:wsl::anonymous switch statements should never be cuddled
+default_config/generic_handling/generic_handling.go:364:2:wsl::type switch statements should only be cuddled with variables switched
+default_config/generic_handling/generic_handling.go:379:2:wsl::append only allowed to cuddle with appended value
+default_config/generic_handling/generic_handling.go:406:2:wsl::only cuddled expressions if assigning variable or using from line above
+default_config/generic_handling/generic_handling.go:439:4:wsl::branch statements should not be cuddled if block has more than two lines
+default_config/generic_handling/generic_handling.go:474:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/generic_handling/generic_handling.go:479:2:wsl::if statements should only be cuddled with assignments used in the if statement itself
+default_config/generic_handling/generic_handling.go:489:3:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:494:3:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:499:3:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:504:3:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:511:5:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:517:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:521:3:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:526:3:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:543:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:544:2:wsl::only one cuddle assignment allowed before if statement
+default_config/generic_handling/generic_handling.go:547:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:548:2:wsl::only one cuddle assignment allowed before if statement
+default_config/generic_handling/generic_handling.go:555:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:556:2:wsl::only one cuddle assignment allowed before if statement
+default_config/generic_handling/generic_handling.go:570:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:573:2:wsl::assignments should only be cuddled with other assignments
+default_config/generic_handling/generic_handling.go:574:2:wsl::only one cuddle assignment allowed before go statement
+default_config/generic_handling/generic_handling.go:583:3:wsl::return statements should not be cuddled if block has more than two lines
+default_config/generic_handling/generic_handling.go:588:3:wsl::only cuddled expressions if assigning variable or using from line above
+default_config/generic_handling/generic_handling.go:589:3:wsl::if statements should only be cuddled with assignments
+default_config/generic_handling/generic_handling.go:592:3:wsl::return statements should not be cuddled if block has more than two lines
+default_config/generic_handling/generic_handling.go:601:2:wsl::expressions should not be cuddled with blocks
+default_config/generic_handling/generic_handling.go:606:2:wsl::expressions should not be cuddled with blocks
+default_config/line_directive/line_directive.go:35:18:wsl::block should not start with a whitespace
+default_config/multiline_case/multiline_case.go:14:60:wsl::block should not start with a whitespace
+default_config/multiline_case/multiline_case.go:18:60:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:5:87:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:8:63:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:12:2:wsl::block should not end with a whitespace (or comment)
+default_config/remove_whitespace/remove_whitespace.go:14:61:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:22:2:wsl::block should not end with a whitespace (or comment)
+default_config/remove_whitespace/remove_whitespace.go:26:1:wsl::block should not end with a whitespace (or comment)
+default_config/remove_whitespace/remove_whitespace.go:29:89:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:33:63:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:39:2:wsl::block should not end with a whitespace (or comment)
+default_config/remove_whitespace/remove_whitespace.go:41:63:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:47:2:wsl::block should not end with a whitespace (or comment)
+default_config/remove_whitespace/remove_whitespace.go:49:63:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:57:2:wsl::block should not end with a whitespace (or comment)
+default_config/remove_whitespace/remove_whitespace.go:62:1:wsl::block should not end with a whitespace (or comment)
+default_config/remove_whitespace/remove_whitespace.go:66:60:wsl::block should not start with a whitespace
+default_config/remove_whitespace/remove_whitespace.go:71:60:wsl::block should not start with a whitespace
+shapes/ends_in_case.go:12:2:wsl::block should not end with a whitespace (or comment)
+shapes/ends_in_default.go:15:2:wsl::block should not end with a whitespace (or comment)
+shapes/ends_in_default_groups.go:12:2:wsl::block should not end with a whitespace (or comment)
+shapes/ends_in_default_select.go:10:2:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:5:30:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:7:37:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:9:35:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:11:24:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:13:23:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:16:25:wsl::block should not end with a whitespace (or comment)
+shapes/not_gofmted.go:18:24:wsl::block should not start with a whitespace
+shapes/not_gofmted.go:22:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:20:57:wsl::block should not start with a whitespace
+shapes/shapes.go:30:34:wsl::block should not start with a whitespace
+shapes/shapes.go:36:35:wsl::block should not start with a whitespace
+shapes/shapes.go:42:29:wsl::block should not start with a whitespace
+shapes/shapes.go:49:49:wsl::block should not start with a whitespace
+shapes/shapes.go:58:23:wsl::block should not start with a whitespace
+shapes/shapes.go:63:28:wsl::block should not start with a whitespace
+shapes/shapes.go:68:26:wsl::block should not start with a whitespace
+shapes/shapes.go:79:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:85:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:90:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:100:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:108:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:109:2:wsl::for statement without condition should never be cuddled
+shapes/shapes.go:113:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:117:1:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:126:24:wsl::block should not start with a whitespace
+shapes/shapes.go:146:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:150:12:wsl::block should not start with a whitespace
+shapes/shapes.go:152:9:wsl::block should not start with a whitespace
+shapes/shapes.go:155:32:wsl::block should not start with a whitespace
+shapes/shapes.go:162:9:wsl::block should not start with a whitespace
+shapes/shapes.go:167:9:wsl::block should not start with a whitespace
+shapes/shapes.go:178:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:181:11:wsl::block should not start with a whitespace
+shapes/shapes.go:185:2:wsl::block should not end with a whitespace (or comment)
+shapes/shapes.go:188:12:wsl::block should not start with a whitespace
+shapes/shapes.go:191:15:wsl::block should not start with a whitespace
+shapes/shapes.go:202:20:wsl::block should not start with a whitespace
+shapes/shapes.go:207:17:wsl::block should not start with a whitespace
+shapes/shapes.go:212:25:wsl::block should not start with a whitespace
+shapes/shapes.go:217:19:wsl::block should not start with a whitespace
+shapes/shapes.go:232:3:wsl::block should not start with a whitespace
+shapes/shapes.go:239:22:wsl::block should not start with a whitespace
+shapes/shapes.go:242:10:wsl::block should not start with a whitespace
+shapes/shapes.go:255:21:wsl::block should not start with a whitespace
+shapes/shapes.go:264:2:wsl::for statement without condition should never be cuddled
+shapes/shapes.go:268:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:269:2:wsl::only one cuddle assignment allowed before switch statement
+shapes/shapes.go:274:2:wsl::switch statements should only be cuddled with variables switched
+shapes/shapes.go:280:2:wsl::only one cuddle assignment allowed before switch statement
+shapes/shapes.go:291:2:wsl::type switch statements should only be cuddled with variables switched
+shapes/shapes.go:298:2:wsl::only one cuddle assignment allowed before type switch statement
+shapes/shapes.go:304:2:wsl::go statements can only invoke functions assigned on line above
+shapes/shapes.go:317:2:wsl::only one cuddle assignment allowed before go statement
+shapes/shapes.go:321:2:wsl::defer statements should only be cuddled with expressions on same variable
+shapes/shapes.go:324:2:wsl::only cuddled expressions if assigning variable or using from line above
+shapes/shapes.go:328:2:wsl::only cuddled expressions if assigning variable or using from line above
+shapes/shapes.go:329:2:wsl::only one cuddle assignment allowed before defer statement
+shapes/shapes.go:340:2:wsl::append only allowed to cuddle with appended value
+shapes/shapes.go:342:2:wsl::append only allowed to cuddle with appended value
+shapes/shapes.go:347:2:wsl::expressions should not be cuddled with blocks
+shapes/shapes.go:352:2:wsl::expressions should not be cuddled with blocks
+shapes/shapes.go:353:2:wsl::declarations should never be cuddled
+shapes/shapes.go:354:2:wsl::expressions should not be cuddled with declarations or returns
+shapes/shapes.go:355:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:356:2:wsl::declarations should never be cuddled
+shapes/shapes.go:357:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:358:2:wsl::declarations should never be cuddled
+shapes/shapes.go:376:2:wsl::if statements should only be cuddled with assignments
+shapes/shapes.go:390:3:wsl::if statements should only be cuddled with assignments
+shapes/shapes.go:393:4:wsl::branch statements should not be cuddled if block has more than two lines
+shapes/shapes.go:396:2:wsl::return statements should not be cuddled if block has more than two lines
+shapes/shapes.go:412:2:wsl::if statements should only be cuddled with assignments
+shapes/shapes.go:419:2:wsl::only cuddled expressions if assigning variable or using from line above
+shapes/shapes.go:424:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:425:2:wsl::declarations should never be cuddled
+shapes/shapes.go:428:2:wsl::expressions should not be cuddled with declarations or returns
+shapes/shapes.go:435:2:wsl::assignments should only be cuddled with other assignments
+shapes/shapes.go:436:2:wsl::only one cuddle assignment allowed before for statement
+shapes/shapes.go:442:2:wsl::for statement without condition should never be cuddled
+shapes/shapes.go:445:3:wsl::branch statements should not be cuddled if block has more than two lines
+shapes/shapes.go:447:2:wsl::branch statements should not be cuddled if block has more than two lines
+with_config/include_generated/code.go:4:63:wsl::block should not start with a whitespace
+with_config/include_generated/code.go:6:62:wsl::block should not start with a whitespace
+with_config/include_generated/code.go:10:2:wsl::if statements should only be cuddled with assignments
+with_config/include_generated/code.go:13:2:wsl::block should not end with a whitespace (or comment)

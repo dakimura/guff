@@ -60,7 +60,9 @@ same rule [`../golden`](../golden/README.md) follows.
 | `gotemplate` | `crates/guff-staticcheck/tests/testdata/gostd/template_parse.tsv` | `gostd::template`, `gostd::fmt` (SA1001) |
 | `gotemplate-table` | `crates/guff-staticcheck/src/gostd/unicode_table.rs` | `gostd::unicode` |
 | `goregexp` | `crates/guff-staticcheck/tests/testdata/gostd/regexp_compile.tsv` | `gostd::regexp` (SA1000) |
-| `goregexp-table` | `crates/guff-staticcheck/src/gostd/regexp_table.rs` | `gostd::regexp`'s Unicode data |
+| `goregexp-match` | `crates/guff-staticcheck/tests/testdata/gostd/regexp_match.tsv` | `gostd::regexp::to_rust` (patterns in the settings) |
+| `goregexp-string` | `crates/guff-staticcheck/tests/testdata/gostd/regexp_string.tsv` | `gostd::regexp::Regexp` (forbidigo's messages), `Template` (importas) |
+| `goregexp-table` | `crates/guff-gostd/src/regexp_table.rs` | `gostd::regexp`'s Unicode data |
 | `gofold` | `crates/guff-gostd/tests/testdata/equal_fold.tsv` | `guff_gostd::unicode::equal_fold` (go/types' case-folded name lookups) |
 | `gofold-table` | `crates/guff-gostd/src/simplefold_table.rs` | `guff_gostd::unicode::simple_fold` (also read by `gostd::regexp`) |
 

@@ -1,0 +1,30 @@
+# Golden case: the "related information" rows of the staticcheck checks that
+# attach a position to an IR value, with the shapes that decide the finding
+# itself. go/ir gives a value the AST node it came from; guff-ssa has a token
+# inside it, or nothing (crates/guff-staticcheck/src/irsource.rs).
+#
+# SA9007 names the directory on the machine that lints; normalize.py replaces it.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - S1034
+        - SA2002
+        - SA4023
+        - SA4031
+        - SA9007
+        - SA9008
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

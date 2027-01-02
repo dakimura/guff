@@ -1,0 +1,9 @@
+package up2
+
+import (
+	"io"
+
+	_ "example.com/internal/x"
+)
+
+func F(err error) bool { return err == io.EOF }

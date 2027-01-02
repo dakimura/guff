@@ -3,6 +3,7 @@
 //! Port of go/ssa's `builder.go` (stmt part).
 
 use crate::builder::Builder;
+use crate::const_val::ArraySpelling;
 use crate::value::Value;
 use guff::ast::{
     Stmt, AssignStmt, DeclStmt, ReturnStmt, Decl, ValueSpec, IfStmt, ForStmt, DeferStmt, GoStmt,
@@ -232,17 +233,22 @@ impl<'a> Builder<'a> {
         }
         let x = self.expr(&s.x);
         let x_ty = crate::program::value_type_of(self.prog, self.func(), x);
-        let u = x_ty.underlying(&self.prog.type_arena);
+        // A type parameter ranges like one of its terms (`S ~[]E`). Without a
+        // core type the code is ill-typed or its info incomplete.
+        let Some(u) = self.core_type_of(x_ty) else {
+            self.range_soft_skip(s, label);
+            return;
+        };
         match self.prog.type_arena.get(u) {
             TypeData::Chan(_) => self.range_chan(s, x, u, label),
-            TypeData::Slice(_) | TypeData::Array(_) => self.range_indexed(s, x, x_ty, label),
+            TypeData::Slice(_) | TypeData::Array(_) => self.range_indexed(s, x, u, label),
             TypeData::Pointer(_) => {
                 let elem = pointer_elem(&self.prog.type_arena, u);
                 if matches!(
                     self.prog.type_arena.get(elem.underlying(&self.prog.type_arena)),
                     TypeData::Array(_)
                 ) {
-                    self.range_indexed(s, x, x_ty, label);
+                    self.range_indexed(s, x, u, label);
                 } else {
                     // Incomplete hybrid info left a non-array pointer — soft-skip.
                     self.range_soft_skip(s, label);
@@ -262,8 +268,12 @@ impl<'a> Builder<'a> {
                     self.range_soft_skip(s, label);
                 }
             }
-            TypeData::Signature(_) => self.range_func(s, x, label),
-            // Incomplete Named / TypeParam / Interface / … — soft-skip.
+            TypeData::Signature(_) => match self.yield_type(u) {
+                Some((yield_ty, y_sig)) => self.range_func(s, x, yield_ty, y_sig, label),
+                // Ill-typed: no iterator.
+                None => self.range_soft_skip(s, label),
+            },
+            // Incomplete Named / … — soft-skip.
             _ => {
                 let _ = x;
                 self.range_soft_skip(s, label);
@@ -294,8 +304,8 @@ impl<'a> Builder<'a> {
     }
 
     /// range_indexed emits the header for a loop over an array, slice, or
-    /// `*array`. (Go: `builder.rangeIndexed`)
-    fn range_indexed(&mut self, s: &RangeStmt, x: Value, x_ty: TypeId, label: Option<&str>) {
+    /// `*array`; `core` is the core type of `x`. (Go: `builder.rangeIndexed`)
+    fn range_indexed(&mut self, s: &RangeStmt, x: Value, core: TypeId, label: Option<&str>) {
         let pos = s.for_;
         let int_ty = self.prog.basic_type(BasicKind::Int);
         let want_key = s
@@ -307,7 +317,6 @@ impl<'a> Builder<'a> {
             .as_ref()
             .is_some_and(|v| !is_blank_ident(v));
 
-        let core = x_ty.underlying(&self.prog.type_arena);
         let length = match self.prog.type_arena.get(core) {
             TypeData::Array(_) => self.int_const(array_len(&self.prog.type_arena, core)),
             // `len(p)` for `p *[N]T` is the constant N — Go computes it from the
@@ -354,9 +363,11 @@ impl<'a> Builder<'a> {
 
         self.set_block(Some(body));
 
-        let k = want_key.then(|| self.emit_load(index_addr, int_ty));
-        let v = want_value.then(|| self.range_indexed_value(x, x_ty, incr));
-        self.range_assign(s, k, v);
+        // go/ssa loads the index even if there is no key. Lifting removes the
+        // load; in NaiveForm it is what makes the store above a used one.
+        let k = self.emit_load(index_addr, int_ty);
+        let v = want_value.then(|| self.range_indexed_value(x, core, incr));
+        self.range_assign(s, want_key.then_some(k), v);
 
         // go/ssa sets the labelled statement's break/continue targets *before*
         // building the body (`label._break = done`). Setting them after left
@@ -544,8 +555,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn range_indexed_value(&mut self, x: Value, x_ty: TypeId, index: Value) -> Value {
-        let core = x_ty.underlying(&self.prog.type_arena);
+    fn range_indexed_value(&mut self, x: Value, core: TypeId, index: Value) -> Value {
         let block = self.block.expect("no current block");
         // (Go: `instr.setPos(x.Pos())` in all three arms of `rangeIndexed` —
         // the range expression, not the `for` keyword. nilness reports
@@ -606,9 +616,106 @@ impl<'a> Builder<'a> {
         Value::Instr(id)
     }
 
-    pub(crate) fn emit_compare(&mut self, op: Token, x: Value, y: Value, pos: guff::Pos) -> Value {
+    /// Converts an operand of a binary operation to `typ`.
+    ///
+    /// A type the checker could not determine is left alone: go/ssa never sees
+    /// one, and a conversion from or to it would say something about the value.
+    fn operand_conv(&mut self, v: Value, typ: TypeId) -> Value {
+        let vt = self.type_of_value(v);
+        let invalid = |t: TypeId| {
+            matches!(
+                self.prog.type_arena.get(t.underlying(&self.prog.type_arena)),
+                TypeData::Basic(b) if b.kind() == BasicKind::Invalid
+            )
+        };
+        if vt == typ || invalid(vt) || invalid(typ) {
+            return v;
+        }
+        let block = self.block.expect("no current block");
+        crate::emit::emit_conv(self.prog, self.func_id, block, v, typ)
+    }
+
+    /// emit_arith emits the eager shift, logical or arithmetic operation
+    /// `x op y` of type `typ`, converting the operands to it.
+    ///
+    /// The conversions fold a constant: `x >>= 8` has a constant right operand,
+    /// and an analysis that asks for one (gosec's ranges, honnef's `ir.Const`
+    /// matches) must not find a ChangeType around it.
+    /// (Go: `emitArith`)
+    pub(crate) fn emit_arith(
+        &mut self,
+        op: Token,
+        x: Value,
+        y: Value,
+        typ: TypeId,
+        pos: guff::Pos,
+    ) -> Value {
+        let x = self.operand_conv(x, typ);
+        let y = if matches!(op, Token::SHL | Token::SHR) {
+            // The shift count keeps its own type; only an untyped one becomes
+            // `uint`.
+            let yt = self.type_of_value(y);
+            if guff_types::is_untyped(&self.prog.type_arena, yt.underlying(&self.prog.type_arena)) {
+                let uint_ty = self.prog.basic_type(BasicKind::Uint);
+                self.operand_conv(y, uint_ty)
+            } else {
+                y
+            }
+        } else {
+            self.operand_conv(y, typ)
+        };
+        self.emit_binop(op, x, y, typ, pos)
+    }
+
+    /// emit_compare emits the comparison `x op y`, of type `bool`.
+    ///
+    /// When the operands' underlying types differ, the other one is converted
+    /// to the interface (`err == ErrT{}` boxes the struct), or else a constant
+    /// to the type of the other. Two channel types stay as they are.
+    ///
+    /// go/ssa also returns `y` for its own `true == y`, which only a tagless
+    /// switch passes, and there only for a case of interface type; honnef go/ir
+    /// does it for any constant `true`, which guff does not reproduce.
+    /// (Go: `emitCompare`)
+    pub(crate) fn emit_compare(
+        &mut self,
+        op: Token,
+        mut x: Value,
+        mut y: Value,
+        pos: guff::Pos,
+    ) -> Value {
+        let (xt, yt) = (self.type_of_value(x), self.type_of_value(y));
+        if xt != yt {
+            let arena = &self.prog.type_arena;
+            let (ux, uy) = (xt.underlying(arena), yt.underlying(arena));
+            if guff_types::predicates::identical(
+                &mut self.prog.type_arena,
+                &self.prog.object_arena,
+                &self.prog.package_arena,
+                ux,
+                uy,
+            ) {
+                // no conversion necessary
+            } else if guff_types::is_non_type_param_interface(&self.prog.type_arena, xt) {
+                y = self.operand_conv(y, xt);
+            } else if guff_types::is_non_type_param_interface(&self.prog.type_arena, yt) {
+                x = self.operand_conv(x, yt);
+            } else if matches!(x, Value::Const(_)) {
+                x = self.operand_conv(x, yt);
+            } else if matches!(y, Value::Const(_)) {
+                y = self.operand_conv(y, xt);
+            }
+        }
         let bool_ty = self.prog.basic_type(BasicKind::Bool);
         self.emit_binop(op, x, y, bool_ty, pos)
+    }
+
+    /// Converts the result of a comparison expression to the type the checker
+    /// gave it: `var b MyBool = x == y` is a `MyBool`.
+    pub(crate) fn conv_comparison(&mut self, cmp: Value, typ: TypeId) -> Value {
+        // "The type of x==y may be UntypedBool."
+        let typ = crate::emit::default_basic_type(self.prog, typ);
+        self.operand_conv(cmp, typ)
     }
 
     fn emit_len(&mut self, x: Value, pos: guff::Pos) -> Value {
@@ -657,10 +764,11 @@ impl<'a> Builder<'a> {
     /// thread and drops every finding for the package, so fall back to Invalid
     /// the same way [`Builder::type_of`] does.
     fn chan_elem_or_invalid(&mut self, t: TypeId) -> TypeId {
-        if matches!(self.prog.type_arena.get(t), TypeData::Chan(_)) {
-            chan_elem(&self.prog.type_arena, t)
-        } else {
-            self.prog.basic_type(BasicKind::Invalid)
+        match self.core_type_of(t) {
+            Some(c) if matches!(self.prog.type_arena.get(c), TypeData::Chan(_)) => {
+                chan_elem(&self.prog.type_arena, c)
+            }
+            _ => self.prog.basic_type(BasicKind::Invalid),
         }
     }
 
@@ -670,10 +778,10 @@ impl<'a> Builder<'a> {
         &mut self,
         s: &RangeStmt,
         x: crate::value::Value,
-        u: guff_types::TypeId,
+        core: guff_types::TypeId,
         label: Option<&str>,
     ) {
-        let elem = self.chan_elem_or_invalid(u);
+        let elem = self.chan_elem_or_invalid(core);
         let bool_ty = self.prog.basic_type(BasicKind::Bool);
         let want_key = s
             .key
@@ -756,6 +864,9 @@ impl<'a> Builder<'a> {
             InstrData::Defer(crate::instr::Defer { call: c }),
             s.defer_,
         );
+        // (Go: `createRecoverBlock(fn.source)`)
+        let source = self.func().source_func.unwrap_or(self.func_id);
+        self.prog.functions.get_mut(source).has_recover = true;
     }
 
     fn go_stmt(&mut self, s: &GoStmt) {
@@ -808,8 +919,7 @@ impl<'a> Builder<'a> {
     fn send_stmt(&mut self, s: &SendStmt) {
         let ch = self.expr(&s.chan_);
         let ch_ty = self.type_of_value(ch);
-        let core = ch_ty.underlying(&self.prog.type_arena);
-        let elem = self.chan_elem_or_invalid(core);
+        let elem = self.chan_elem_or_invalid(ch_ty);
         let x = self.expr(&s.value);
         let block = self.block.expect("no current block");
         let x = crate::emit::emit_conv(self.prog, self.func_id, block, x, elem);
@@ -845,26 +955,7 @@ impl<'a> Builder<'a> {
     ) {
         let typ = loc.typ();
         let old = loc.load(self);
-        let block = self.block.expect("no current block");
-        // The operand conversions of `emitArith`. They go through `emit_conv`,
-        // which folds a constant: `x >>= 8` has a constant right operand, and
-        // an analysis that asks for one (gosec's ranges, honnef's `ir.Const`
-        // matches) must not find a ChangeType around it.
-        let old = crate::emit::emit_conv(self.prog, self.func_id, block, old, typ);
-        let val = if matches!(op, Token::SHL | Token::SHR) {
-            // The shift count keeps its own type; only an untyped one becomes
-            // `uint`.
-            let vt = crate::program::value_type_of(self.prog, self.func(), val);
-            if guff_types::is_untyped(&self.prog.type_arena, vt.underlying(&self.prog.type_arena)) {
-                let uint_ty = self.prog.basic_type(BasicKind::Uint);
-                crate::emit::emit_conv(self.prog, self.func_id, block, val, uint_ty)
-            } else {
-                val
-            }
-        } else {
-            crate::emit::emit_conv(self.prog, self.func_id, block, val, typ)
-        };
-        let result = self.emit_binop(op, old, val, typ, pos);
+        let result = self.emit_arith(op, old, val, typ, pos);
         loc.store(self, result);
     }
 
@@ -927,7 +1018,7 @@ impl<'a> Builder<'a> {
                             .prog
                             .emit_const(Some(guff_constant::Value::Bool(true)), bool_ty);
                         let rhs = self.expr(cond);
-                        let c = self.emit_compare(Token::EQL, rhs, v_true, cond.pos());
+                        let c = self.emit_compare(Token::EQL, v_true, rhs, cond.pos());
                         self.emit_if(c, body, nc);
                     }
                 } else {
@@ -1055,13 +1146,16 @@ impl<'a> Builder<'a> {
                 let block = self.block.expect("no current block");
                 let local = crate::emit::emit_local_var(self.prog, self.func_id, block, obj);
                 let block = self.block.expect("no current block");
-                crate::emit::emit(
+                // (Go: `obj.Pos()`, the variable in the switch's header.)
+                let pos = guff::Pos(i64::from(obj.pos(&self.prog.object_arena)));
+                crate::emit::emit_with_pos(
                     self.func_mut(),
                     block,
                     InstrData::Store(crate::instr::Store {
                         addr: local,
                         val: x,
                     }),
+                    pos,
                 );
             }
         }
@@ -1120,8 +1214,7 @@ impl<'a> Builder<'a> {
                 Some(Stmt::SendStmt(send)) => {
                     let ch = self.expr(&send.chan_);
                     let ch_ty = self.type_of_value(ch);
-                    let core = ch_ty.underlying(&self.prog.type_arena);
-                    let elem = self.chan_elem_or_invalid(core);
+                    let elem = self.chan_elem_or_invalid(ch_ty);
                     let val = self.expr(&send.value);
                     // The value may have moved to another block (`a && b`).
                     let block = self.block.expect("no current block");
@@ -1162,8 +1255,7 @@ impl<'a> Builder<'a> {
         for st in &states {
             if st.dir == ChanDir::RecvOnly {
                 let ch_ty = self.type_of_value(st.chan);
-                let core = ch_ty.underlying(&self.prog.type_arena);
-                let elem = self.chan_elem_or_invalid(core);
+                let elem = self.chan_elem_or_invalid(ch_ty);
                 vars.push(new_var(&mut self.prog.object_arena, "", elem));
             }
         }
@@ -1225,6 +1317,7 @@ impl<'a> Builder<'a> {
                     }
                     let x = self.address(&as_.lhs[0], false);
                     let v = self.emit_extract(sel, r);
+                    self.emit_debug_ref(&as_.rhs[0], v, false);
                     x.store(self, v);
                     if as_.lhs.len() == 2 {
                         if as_.tok == Some(Token::DEFINE) {
@@ -1270,12 +1363,7 @@ impl<'a> Builder<'a> {
             self.pop_targets();
         } else {
             // A blocking select must match some case.
-            let msg = self.prog.emit_const(
-                Some(guff_constant::make_string(
-                    "blocking select matched no case",
-                )),
-                self.prog.basic_type(BasicKind::String),
-            );
+            let msg = self.panic_message("blocking select matched no case");
             self.emit(InstrData::Panic(Panic { x: msg }));
             let unreachable = self.new_basic_block("unreachable".to_string());
             self.set_block(Some(unreachable));
@@ -1299,7 +1387,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn type_of_value(&self, v: Value) -> guff_types::TypeId {
+    pub(crate) fn type_of_value(&self, v: Value) -> guff_types::TypeId {
         crate::program::value_type_of(self.prog, self.prog.functions.get(self.func_id), v)
     }
 
@@ -1551,7 +1639,7 @@ impl<'a> Builder<'a> {
             _ => false,
         };
         let mut replace: Vec<(Value, Value)> = Vec::new();
-        let mut dead: Vec<InstrId> = Vec::new();
+        let mut dead: Vec<crate::ids::InstrId> = Vec::new();
         for v in &vars {
             if is_heap(self.func(), v.next) {
                 continue;
@@ -1779,20 +1867,54 @@ impl<'a> Builder<'a> {
             if in_place_ok
                 && self.prog.mode.contains(crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS)
                 && loc.is_address()
-                && self.partial_array_in_place(cl, loc.typ())
+                && self.core_type_of(loc.typ()).is_some_and(|u| {
+                    !matches!(self.prog.type_arena.get(u), guff_types::TypeData::Interface(_))
+                })
             {
-                // x = [N]T{...} or x := [N]T{...} with fewer than N elements.
+                // honnef asks for the address of the location before anything
+                // else, which records a DebugRef for `x`: after lifting it
+                // names the value `x` has *before* the assignment, and keeps
+                // the φ that merges it alive (SA4009 then counts that φ as a
+                // use of the parameter it merges).
                 let addr = loc.address(self);
+                if !self.partial_array_in_place(cl, loc.typ()) {
+                    // The literal's value is the same one guff's copy yields.
+                    let mut rhs = self.expr(e);
+                    if cl.elts.is_empty() || !is_zero {
+                        let core = self.core_type_of(loc.typ());
+                        match core.map(|u| self.prog.type_arena.get(u)) {
+                            Some(guff_types::TypeData::Slice(_)) if !is_zero => {
+                                self.clear_slice_lit(cl.elts.len());
+                            }
+                            Some(guff_types::TypeData::Struct(_) | guff_types::TypeData::Array(_))
+                                if cl.elts.is_empty() =>
+                            {
+                                self.note_zeroed_literal(cl, loc.typ(), addr, rhs);
+                                rhs = self.zero_of_empty_lit(cl, loc.typ(), is_zero);
+                            }
+                            _ => {}
+                        }
+                    }
+                    match sb {
+                        Some(sb) => sb.store(loc, rhs),
+                        None => loc.store(self, rhs),
+                    }
+                    return;
+                }
+                // x = [N]T{...} or x := [N]T{...} with fewer than N elements.
                 let lit = crate::lvalue::DebugExpr::of_composite_lit(cl);
+                let mut elems = Vec::with_capacity(cl.elts.len());
                 match sb {
                     Some(sb) => {
-                        self.comp_lit(addr, cl, is_zero, sb);
+                        self.comp_lit(addr, cl, is_zero, sb, Some(&mut elems));
+                        self.note_in_place_literal(cl, is_zero, elems);
                         // Not before the stores into `addr` have happened.
                         sb.store_addr_debug_ref(lit, addr);
                     }
                     None => {
                         let mut sb = crate::lvalue::StoreBuf::new();
-                        self.comp_lit(addr, cl, is_zero, &mut sb);
+                        self.comp_lit(addr, cl, is_zero, &mut sb, Some(&mut elems));
+                        self.note_in_place_literal(cl, is_zero, elems);
                         sb.emit(self);
                         self.emit_debug_ref_at(lit, addr, true);
                     }
@@ -1807,6 +1929,127 @@ impl<'a> Builder<'a> {
             Some(sb) => sb.store(loc, rhs),
             None => loc.store(self, rhs),
         }
+    }
+
+    /// Whether to note the literals [`crate::literal_temps`] works from. Not in
+    /// the package initializer: it holds every table of the package, and no
+    /// analyzer asks for its go/ssa body.
+    fn notes_literals(&self) -> bool {
+        self.prog.mode.contains(crate::mode::BuilderMode::KEEP_GO_SSA_BODY)
+            && self.func().synthetic.as_deref() != Some("package initializer")
+    }
+
+    /// note_zeroed_literal records that `x = T{}` is about to store a zero of
+    /// `x`'s type, `loc_ty`, instead of the literal's `value`, if go/ssa has to
+    /// convert that value: `var a Arr = [3]int{}`.
+    fn note_zeroed_literal(
+        &mut self,
+        cl: &guff::ast::CompositeLit,
+        loc_ty: guff_types::TypeId,
+        addr: Value,
+        value: Value,
+    ) {
+        if !self.notes_literals() {
+            return;
+        }
+        let typ = self.type_of(cl.id);
+        if guff_types::identical(
+            &mut self.prog.type_arena,
+            &self.prog.object_arena,
+            &self.prog.package_arena,
+            typ,
+            loc_ty,
+        ) {
+            return;
+        }
+        let f = self.func_mut();
+        let end = f.instrs.len();
+        f.lift_notes
+            .get_or_insert_default()
+            .literals
+            .push(crate::function::GoIrLiteral::Zeroed { addr, value, end });
+    }
+
+    /// note_in_place_literal records a literal that was just evaluated into an
+    /// existing variable through the element addresses `elems`, before any
+    /// store that follows from it.
+    fn note_in_place_literal(
+        &mut self,
+        cl: &guff::ast::CompositeLit,
+        is_zero: bool,
+        elems: Vec<crate::ids::InstrId>,
+    ) {
+        if !self.notes_literals() {
+            return;
+        }
+        let typ = self.type_of(cl.id);
+        let f = self.func_mut();
+        let end = f.instrs.len();
+        f.lift_notes
+            .get_or_insert_default()
+            .literals
+            .push(crate::function::GoIrLiteral::InPlace { elems, end, typ, is_zero });
+    }
+
+    /// zero_of_empty_lit is the constant honnef's `compLit` stores for `x =
+    /// T{}` into a variable of type `loc_ty`: a zero of the variable's own type
+    /// for a struct. For an array it starts out with the core type of the
+    /// literal, which `emitConv` leaves alone if it is identical to the
+    /// variable's. (`is_zero`: nothing is stored, the variable has its zero.)
+    fn zero_of_empty_lit(
+        &mut self,
+        cl: &guff::ast::CompositeLit,
+        loc_ty: guff_types::TypeId,
+        is_zero: bool,
+    ) -> Value {
+        use guff_types::TypeData;
+        let zero = self.prog.emit_const(None, loc_ty);
+        let arena = &self.prog.type_arena;
+        let unnamed_array =
+            matches!(arena.get(guff_types::alias::unalias_readonly(arena, loc_ty)), TypeData::Array(_));
+        if let (false, true, Value::Const(id)) = (is_zero, unnamed_array, zero) {
+            let lit_ty = self.type_of(cl.id);
+            self.prog.constants.get_mut(id).array =
+                Some(match self.prog.type_arena.get(lit_ty) {
+                    TypeData::Array(_) => ArraySpelling::Literal(cl.id),
+                    _ => ArraySpelling::Named(lit_ty),
+                });
+        }
+        zero
+    }
+
+    /// clear_slice_lit stores the zero array into the backing array of `x =
+    /// []T{}`, or of `x = []T{2: v}`, which leaves elements out. honnef's
+    /// `compLit` does so whenever the *location* is not known to be zero (`final
+    /// = zc`), although the array is fresh; SA4010 takes that store for an alias
+    /// of the slice and stays silent about appends to it, while it reports them
+    /// after `x := []T{}`.
+    ///
+    /// `listed` is the number of elements the literal lists.
+    fn clear_slice_lit(&mut self, listed: usize) {
+        // The literal was just built, so the nearest `Slice` is its own.
+        let block = self.block.expect("no current block");
+        let f = self.func();
+        let Some(slice) = f.blocks.get(block).instrs.iter().rev().find_map(|&id| {
+            match f.instrs.get(id) {
+                InstrData::Slice(s) => Some(s),
+                _ => None,
+            }
+        }) else {
+            return;
+        };
+        let array @ Value::Instr(alloc) = slice.x else {
+            return;
+        };
+        let InstrData::Alloc(a) = f.instrs.get(alloc) else {
+            return;
+        };
+        let typ = guff_types::pointer_elem(&self.prog.type_arena, a.typ);
+        if listed > 0 && guff_types::array_len(&self.prog.type_arena, typ) == listed as i64 {
+            return;
+        }
+        let zero = self.prog.emit_const(None, typ);
+        self.emit_store(array, zero, guff::NO_POS);
     }
 
     /// partial_array_in_place reports whether `assign` fills the array literal
@@ -1826,13 +2069,9 @@ impl<'a> Builder<'a> {
     /// form), and doing that in place would keep the `Alloc` alive where
     /// honnef's is lifted. Slices and maps store a fresh value either way.
     ///
-    /// DEFERRED: a literal of type-parameter type (`t = T{g()}` or `ar =
-    /// T{g()}` with `T ~[3]int`), which honnef fills in place through
-    /// `CoreType(T)` (its `assign` exempts type parameters from the interface
-    /// check). `comp_lit` now builds such a literal through the core type,
-    /// but this check still reads the underlying types, so those copy. No
-    /// finding is known to differ: 2.16.0 and guff both report no SA4006 for
-    /// `ar := T{g()}; ar = T{1, 2, 3}` (golden `gosec-g602-typeparam-complit`).
+    /// A literal of type-parameter type (`t = T{g()}` with `T ~[3]int`) is
+    /// one through `CoreType(T)`; honnef's `assign` exempts type parameters
+    /// from the interface check.
     fn partial_array_in_place(
         &mut self,
         cl: &guff::ast::CompositeLit,
@@ -1840,16 +2079,18 @@ impl<'a> Builder<'a> {
     ) -> bool {
         use guff_types::TypeData;
         let lit_ty = self.type_of(cl.id);
-        let arena = &self.prog.type_arena;
-        if !matches!(arena.get(loc_ty.underlying(arena)), TypeData::Array(_)) {
+        let mut array_core = |ty| {
+            self.core_type_of(ty)
+                .filter(|&u| matches!(self.prog.type_arena.get(u), TypeData::Array(_)))
+        };
+        if array_core(loc_ty).is_none() {
             return false;
         }
-        let u = lit_ty.underlying(arena);
-        if !matches!(arena.get(u), TypeData::Array(_)) {
+        let Some(u) = array_core(lit_ty) else {
             return false;
-        }
+        };
         let n = cl.elts.len() as i64;
-        n > 0 && n != guff_types::array_len(arena, u)
+        n > 0 && n != guff_types::array_len(&self.prog.type_arena, u)
     }
 
     /// comp_lit emits code to initialize the aggregate at address `addr` from
@@ -1865,6 +2106,8 @@ impl<'a> Builder<'a> {
     /// `addr` may be an existing variable initialized in place (`is_zero`
     /// false, the memclear branches).
     ///
+    /// `elems`, if given, receives the element addresses of an array literal.
+    ///
     /// [`BuilderMode::IR_COMPLIT_STOREBUF`]: crate::mode::BuilderMode::IR_COMPLIT_STOREBUF
     pub(crate) fn comp_lit(
         &mut self,
@@ -1872,6 +2115,7 @@ impl<'a> Builder<'a> {
         cl: &guff::ast::CompositeLit,
         is_zero: bool,
         sb: &mut crate::lvalue::StoreBuf,
+        elems: Option<&mut Vec<crate::ids::InstrId>>,
     ) {
         use guff_types::TypeData;
         // typ = Deref(typeOf(cl)): retain the named/alias type, but strip the
@@ -1883,39 +2127,43 @@ impl<'a> Builder<'a> {
         // (`T{1: 2}` with `T ~map[int]int`) is built like one of its terms;
         // for any other type that is its underlying type. go/ssa v0.52/v0.53
         // and honnef go/ir v0.8.2 all switch this way.
-        // (The underlying type of a type parameter is itself until its
-        // implicit interface is made, else that interface.)
-        let u = typ.underlying(&self.prog.type_arena);
-        let u = if matches!(
-            self.prog.type_arena.get(u),
-            TypeData::TypeParam(_) | TypeData::Interface(_)
-        ) {
-            match crate::typeset::core_type(
-                &mut self.prog.type_arena,
-                &self.prog.object_arena,
-                &self.prog.package_arena,
-                typ,
-            ) {
-                Some(c) => {
-                    self.prog.literal_core_types.insert(typ, c);
-                    c
-                }
-                // No core type: the type checker rejects such a literal.
-                None => return,
-            }
-        } else {
-            u
+        // No core type: the type checker rejects such a literal.
+        let Some(u) = self.core_type_of(typ) else {
+            return;
         };
+        if u != typ.underlying(&self.prog.type_arena) {
+            self.prog.literal_core_types.insert(typ, u);
+        }
         match self.prog.type_arena.get(u) {
             TypeData::Struct(_) => self.comp_lit_struct(addr, cl, typ, u, is_zero, sb),
             TypeData::Array(_) | TypeData::Slice(_) => {
-                self.comp_lit_array_slice(addr, cl, typ, u, is_zero, sb)
+                self.comp_lit_array_slice(addr, cl, typ, u, is_zero, sb, elems)
             }
             TypeData::Map(_) => self.comp_lit_map(addr, cl, typ, u, sb),
             // Ill-typed packages can surface Invalid/basic here; skip rather than
             // aborting SSA for the whole package (needed for contextcheck parity).
             _ => {}
         }
+    }
+
+    /// core_type_of is the core type of `t`: its underlying type, unless `t` is
+    /// a type parameter (or interface), which has one only if its terms agree.
+    /// (Go: `typeparams.CoreType`.)
+    ///
+    /// The underlying type of a type parameter is itself until its implicit
+    /// interface is made, else that interface.
+    pub(crate) fn core_type_of(&mut self, t: guff_types::TypeId) -> Option<guff_types::TypeId> {
+        use guff_types::TypeData;
+        let u = t.underlying(&self.prog.type_arena);
+        if !matches!(self.prog.type_arena.get(u), TypeData::TypeParam(_) | TypeData::Interface(_)) {
+            return Some(u);
+        }
+        crate::typeset::core_type(
+            &mut self.prog.type_arena,
+            &self.prog.object_arena,
+            &self.prog.package_arena,
+            t,
+        )
     }
 
     /// pointer_core_elem is the element type of `t` when `t`'s core type is a
@@ -1929,16 +2177,7 @@ impl<'a> Builder<'a> {
         if guff_types::is_pointer(&self.prog.type_arena, t) {
             return Some(guff_types::pointer_elem(&self.prog.type_arena, t));
         }
-        let u = t.underlying(&self.prog.type_arena);
-        if !matches!(self.prog.type_arena.get(u), TypeData::TypeParam(_) | TypeData::Interface(_)) {
-            return None;
-        }
-        let c = crate::typeset::core_type(
-            &mut self.prog.type_arena,
-            &self.prog.object_arena,
-            &self.prog.package_arena,
-            t,
-        )?;
+        let c = self.core_type_of(t)?;
         matches!(self.prog.type_arena.get(c), TypeData::Pointer(_))
             .then(|| guff_types::pointer_elem(&self.prog.type_arena, c))
     }
@@ -2127,6 +2366,7 @@ impl<'a> Builder<'a> {
         u: guff_types::TypeId,
         is_zero: bool,
         sb: &mut crate::lvalue::StoreBuf,
+        mut elems: Option<&mut Vec<crate::ids::InstrId>>,
     ) {
         use guff_types::TypeData;
         let is_slice = matches!(self.prog.type_arena.get(u), TypeData::Slice(_));
@@ -2175,6 +2415,9 @@ impl<'a> Builder<'a> {
             let iaddr = crate::emit::emit_index_addr(
                 self.prog, self.func_id, block, array, index, ptr_elem, pos,
             );
+            if let (Some(elems), Value::Instr(id)) = (elems.as_deref_mut(), iaddr) {
+                elems.push(id);
+            }
             let loc = Box::new(crate::lvalue::Address {
                 addr: iaddr,
                 typ: elem,
@@ -2316,15 +2559,11 @@ impl<'a> Builder<'a> {
     fn const_int64(&self, v: crate::value::Value) -> i64 {
         match v {
             crate::value::Value::Const(id) => {
-                let cv = self
-                    .prog
+                self.prog
                     .constants
                     .get(id)
-                    .val
-                    .as_ref()
-                    .expect("composite literal index key is not a constant");
-                let (i, _exact) = guff_constant::int64_val(cv);
-                i
+                    .int64()
+                    .expect("composite literal index key is not a constant")
             }
             _ => panic!("composite literal index key did not fold to a constant"),
         }

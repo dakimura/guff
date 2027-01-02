@@ -25,7 +25,7 @@ use crate::facts_store::FactsStore;
 use guff::position::FileSet;
 use guff_analysis::{Diagnostic, WireFact};
 use guff_packages::immutable::{immutable_dir, released_goroot, ReleasedGoroot};
-use guff_packages::Package;
+use guff_packages::{ErrorKind, Package};
 use serde::{Deserialize, Serialize};
 use blake3::Hasher as Blake3;
 use sha2::{Digest, Sha256};
@@ -592,6 +592,9 @@ struct CachedEntry {
     /// written before it was recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ill_typed: Option<bool>,
+    /// One of its files could not be read or parsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unparsed: Option<bool>,
 }
 
 /// What [`IssueCache::get_cached`] restores for a package.
@@ -602,6 +605,9 @@ pub struct CachedResult {
     /// whenever one of its files does not parse. `None` for an entry that
     /// does not say.
     pub ill_typed: Option<bool>,
+    /// Whether one of the package's files did not parse. Those errors are
+    /// `typecheck` issues, and not among `diagnostics`.
+    pub unparsed: Option<bool>,
 }
 
 /// Hit/miss counters for one runner invocation.
@@ -1035,6 +1041,7 @@ impl IssueCache {
         Ok(CachedResult {
             diagnostics: entry.diagnostics,
             ill_typed: entry.ill_typed,
+            unparsed: entry.unparsed,
         })
     }
 
@@ -1203,6 +1210,7 @@ impl IssueCache {
         let entry = CachedEntry {
             diagnostics: cached,
             ill_typed: Some(pkg.ill_typed),
+            unparsed: Some(pkg.errors.iter().any(|e| e.kind == ErrorKind::Parse)),
         };
         let bytes =
             serde_json::to_vec(&entry).map_err(|e| CacheError::Message(e.to_string()))?;
@@ -1322,6 +1330,10 @@ impl IssueCache {
         h.update(b"action ID\n");
         sha_line(&mut h, &[b"pkgpath ", pkg.pkg_path.as_bytes()]);
         sha_line(&mut h, &[b"pkghash ", pkg_hash.as_bytes()]);
+        // The language version the package is checked as: an edit to its
+        // module's `go` line changes no source file.
+        let go_version = pkg.module.as_ref().map_or("", |m| m.go_version.as_str());
+        sha_line(&mut h, &[b"goversion ", go_version.as_bytes()]);
         sha_line(&mut h, &[b"salt ", self.salt.as_bytes()]);
         Ok(hex_encode(&h.finalize()))
     }
@@ -2055,6 +2067,19 @@ mod tests {
         cache.put(&broken, fset, HashMode::NeedAllDeps, &[]).unwrap();
         assert_eq!(cache.get_cached(&broken, HashMode::NeedAllDeps).unwrap().ill_typed, Some(true));
 
+        // A type error is not a file that does not parse.
+        let unparsed = |p: &Package| cache.get_cached(p, HashMode::NeedAllDeps).unwrap().unparsed;
+        assert_eq!(unparsed(&broken), Some(false));
+        let mut errors = vec![guff_packages::Error {
+            pos: String::new(),
+            msg: String::new(),
+            kind: ErrorKind::Parse,
+        }];
+        errors.extend(broken.errors.iter().cloned());
+        let broken = Package { errors, ..broken };
+        cache.put(&broken, fset, HashMode::NeedAllDeps, &[]).unwrap();
+        assert_eq!(unparsed(&broken), Some(true));
+
         let key = cache.action_id(&broken, HashMode::NeedAllDeps).unwrap();
         fs::write(cache.entry_path(&key), br#"{"diagnostics":[]}"#).unwrap();
         assert_eq!(cache.get_cached(&broken, HashMode::NeedAllDeps).unwrap().ill_typed, None);
@@ -2389,6 +2414,8 @@ mod tests {
             h.update(b"action ID\n");
             h.update(format!("pkgpath {}\n", pkg.pkg_path).as_bytes());
             h.update(format!("pkghash {pkg_hash}\n").as_bytes());
+            let go_version = pkg.module.as_ref().map_or("", |m| m.go_version.as_str());
+            h.update(format!("goversion {go_version}\n").as_bytes());
             h.update(format!("salt {}\n", cache.salt).as_bytes());
             hex_encode(&h.finalize())
         }

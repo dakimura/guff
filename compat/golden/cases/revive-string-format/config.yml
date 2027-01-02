@@ -1,0 +1,41 @@
+# The forms of a `string-format` argument: two elements (the message is made
+# from the pattern), three, and more (as two); patterns negated with a `!` in
+# front of the slash; lists of scopes; and patterns that only Go reads this way.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - name: string-format
+          arguments:
+            - ["plain", "/^ok$/"]
+            - ["negated", "!/^bad$/"]
+            - ["custom", "/^ok$/", "custom message"]
+            - ["four", "/^ok$/", "not the message", "x"]
+            - ["blank", "/^ok$/", ""]
+            - ["bang", "/!ok/"]
+            - ["empty", "//"]
+            - ["noSlash", "xax"]
+            - [" fmt.Println , errors.New[0],x.F", "/^ok$/", "one of several scopes"]
+            - ["y.F", "/^ok$/", "the last name before the method"]
+            - ["second[1]", "/^ok$/"]
+            - ["field[0].Field", "/^ok$/"]
+            - ["secondField[1].Field", "/^ok$/"]
+            - ["twice,twice[1]", "/^ok$/"]
+            - ["twice", "/^OK$/", "another rule for the same call"]
+            - ["generic", "/^ok$/"]
+            - ["curried", "/^ok$/"]
+            - ["lines", "!/\\\\n/"]
+            - ["lines", "!/\\n/", "line break"]
+            - ["word", "/^\\w+$/"]
+            - ["boundary", "/\\ba/"]
+            - ["quoted", "/^\\Qa.b\\E$/"]
+            - ["class", "/^[a&&b]$/"]
+            - ["fold", "/(?i)^K$/"]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

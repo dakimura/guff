@@ -1,5 +1,5 @@
 // Command goregexp emits ground truth for guff's port of regexp/syntax's
-// parser (crates/guff-staticcheck/src/gostd/regexp.rs, used by SA1000).
+// parser (crates/guff-gostd/src/regexp.rs, used by SA1000).
 //
 // Output is one row per corpus pattern:
 //
@@ -27,6 +27,12 @@
 // unicode.Scripts and unicode.SimpleFold (the last emitted by ../gofold) answer for the Unicode version Go's own
 // tables are pinned to. The names decide whether `\p{Foo}` is a finding at all,
 // and the ranges feed p.numRunes, which is what ErrLarge is measured against.
+//
+// The -match flag emits what the patterns match, for to_rust in the same file,
+// which rewrites a Go pattern for Rust's regex crate.
+//
+// The -string flag emits how Go prints the parsed patterns, and what its
+// replacement templates expand to, for Regexp and Template there.
 //
 // Regenerate with ../regen.sh; never hand-edit the output.
 package main
@@ -329,14 +335,127 @@ func checkMaxRunesRows() {
 	}
 }
 
+// texts are what emitMatches searches. They are here for the places where Go
+// and Rust's regex crate read one pattern in two ways: the Unicode letters,
+// digits and spaces that \w, \d, \s and \b leave out, the runes that fold to an
+// ASCII letter, and line ends.
+var texts = []string{
+	"", "a", "A", "b", "ab", "aB", "aa", "aaa", "a b", "a-b", "a_b", "_", "0", "9", "a1",
+	" ", "\t", "\n", "\v", "\f", "\r", "\x00", "\x7f", "a\n", "\na", "a\nb", "a\r\nb", "\n\n",
+	"\u00e9", "\u00c9", "a\u00e9", "\u00e9a", "\u00e9 a", "k", "K", "\u212a", "s", "\u017f", "\u00df", "\u1e9e",
+	"\u0660", "\uff11", "\u00a0", "\u2003", "\u0085", "\u2028", "\u3042", "\u6f22", "\u03b1", "\u0391", "\u0301",
+	"\U0001f600", "\U0010ffff", "\ufffd", "\ud7ff", "\ue000",
+	"[", "]", "{", "}", "{}", "(", ")", "*", "+", "?", ".", "^", "$", "|", "\\", "/", "-", "&", "&&", "~", "~~", "--", "#", "!",
+	"<", ">", ":", "=", ",", "a{2}", "a{,3}", "{2,3}", "a.b", "[a]", "x", "xax", "Q", "\\Q", "E", "z", "Z", "7", "\a",
+}
+
+// matchPatterns are what the corpus above, written for the errors, has little
+// of: syntax that both dialects take and read differently.
+var matchPatterns = []string{
+	`^\w+$`, `^\W+$`, `^\d+$`, `^\D+$`, `^\s+$`, `^\S+$`, `\b`, `\B`, `\ba\b`, `a\b`, `\Ba`, `a\B`,
+	`^[\w-]+$`, `^[^\w]+$`, `^[^\W]+$`, `^[^\d\s]+$`, `[\W\d]`, `(\W|\w)*`, `^(\W|\w)$`,
+	`(?i)^k$`, `(?i)^K$`, `(?i)^s$`, `(?i)^[a-z]$`, `(?i)^[^k]$`, `(?i)^\x{212a}$`, `(?i)^\w$`, `(?i)^\W$`, `(?i)\x{e9}`,
+	`^[a&&b]+$`, `^[a--b]+$`, `^[a~~b]+$`, `^[[]$`, `^[[a]$`, `^[[a]]$`, `^[]a]$`, `^[^]a]$`, `^[\[\]]$`, `[-a]`, `[a-]`,
+	`^\Qa.b\E$`, `\Q[\E`, `^\Q\\E`, `^\Q{2,3}`, `\Qa{2}\E`, `^\Qa\E+$`, `^\141$`, `^\07$`, `^\a$`, `^\x61$`, `^\x{61}$`,
+	`^a{,3}$`, `^{2,3}$`, `^{}$`, `^a{2}$`, `^(?:a{2}|b)$`, `^(ab|a)$`, `^a??$`, `(?U)^a+$`, `(?U)^a+?$`,
+	`^.$`, `(?s)^.$`, `(?m)^a$`, `(?m)a$`, `(?m)^$`, `^$`, `a$`, `\Aa\z`, `(?m)\Aa\z`, `(?m)^b`, `(?s).b`, `a.b`,
+	`^\pL$`, `^\PL$`, `^\p{Greek}$`, `^\p{^Greek}$`, `(?i)^\p{Lu}$`, `^[\pL\d]+$`, `^[[:word:]]+$`, `^[[:^alpha:]]$`,
+	`^[[:space:]]$`, `^\p{Lu}`, `\_`, `\<`, `\>`, `\-`, `\#`, `\&`, `\~`, `\!`, `\/`, `\:`, `\=`, `\,`,
+	`[^\x00-\x{10FFFF}]`, `a[^\x00-\x{10FFFF}]?`, `^[\x{D7FF}-\x{E000}]$`, `\x{D800}`, `^[^\x{D800}]$`, `^[\x{D800}-\x{DFFF}]*$`,
+	`^([^A-Z]|$)`, `(^|[^\.!?])$`, `^[^\n]*$`, `^(a|b|)$`, `|a`, `()`, `^(?:)$`, `(a|b)*c|`,
+}
+
+// emitMatches writes the texts, one line of quoted strings, and then a row per
+// pattern that compiles: the pattern in hex and one digit per text, 1 for a match.
+func emitMatches(w *bufio.Writer) {
+	for i, t := range texts {
+		if i > 0 {
+			w.WriteByte('\t')
+		}
+		fmt.Fprintf(w, "%x.", t)
+	}
+	w.WriteByte('\n')
+	seen := map[string]bool{}
+	for _, s := range append(corpus(), matchPatterns...) {
+		re, err := regexp.Compile(s)
+		// The pathological sizes say nothing about the dialect.
+		if err != nil || seen[s] || strings.Contains(s, "00}") || len(s) > 100 {
+			continue
+		}
+		seen[s] = true
+		fmt.Fprintf(w, "%x.\t", s)
+		for _, t := range texts {
+			if re.MatchString(t) {
+				w.WriteByte('1')
+			} else {
+				w.WriteByte('0')
+			}
+		}
+		w.WriteByte('\n')
+	}
+}
+
+// subStrings is String of re and of every subexpression, parents first.
+func subStrings(re *syntax.Regexp) []string {
+	all := []string{re.String()}
+	for _, sub := range re.Sub {
+		all = append(all, subStrings(sub)...)
+	}
+	return all
+}
+
+// templates are replacements for the groups of templatePatterns.
+var templates = []string{
+	"", "x", "$", "$$", "$$1", "$$$1", "$1", "$2", "$3", "$0", "$01", "$00", "$1x", "$1_", "$1.x", "$1-$2",
+	"${1}x", "${1", "${1 }", "${}", "${", "$}", "$ 1", "a$", "a$b$", "$n", "${n}$1", "$n1", "$n.1", "$n$n",
+	"$\u00e9", "x$1\u00e9", "$1\u0663", "$1\u65e5", "$1\u3000", "$1\u2160", "${1\u00e9}", "$1a", "${1a}", "$_", "$99999999999",
+	"$100000000", "\\1", "$1$", "$1$$2", "$-1", "${-1}", "$+1", "$n\u0301",
+}
+
+var templatePatterns = []string{
+	"(a)(b)?", "(?P<n>a)|(b)", "a", "(?P<1a>a)", "(?P<01>b)", "(?P<_>.)", "((a)b)+", "", "(b*)", "(?i)(?P<n>A)(?P<n1>B)",
+	"(?P<n>b)|(?P<n>a)",
+}
+
+func emitStrings(w *bufio.Writer) {
+	for _, s := range corpus() {
+		re, err := syntax.Parse(s, syntax.Perl)
+		if err != nil {
+			continue
+		}
+		all := strings.Join(subStrings(re), "\x00")
+		if len(all) > 1000 {
+			// The big Unicode classes, whose ranges -match covers.
+			continue
+		}
+		fmt.Fprintf(w, "%x.\t%x.\n", s, all)
+	}
+	for _, p := range templatePatterns {
+		re := regexp.MustCompile(p)
+		for _, t := range templates {
+			fmt.Fprintf(w, "%x.\t%x.\t%x.\n", p, t, re.ReplaceAllString("aab b", t))
+		}
+	}
+}
+
 func main() {
 	rustTables := flag.Bool("rust", false, "emit the Unicode tables as a Rust source file")
+	matches := flag.Bool("match", false, "emit what each pattern matches")
+	printed := flag.Bool("string", false, "emit how each pattern and template prints")
 	flag.Parse()
 
 	w := bufio.NewWriter(os.Stdout)
 	defer w.Flush()
 	if *rustTables {
 		emitRustTables(w)
+		return
+	}
+	if *matches {
+		emitMatches(w)
+		return
+	}
+	if *printed {
+		emitStrings(w)
 		return
 	}
 	checkMaxRunesRows()

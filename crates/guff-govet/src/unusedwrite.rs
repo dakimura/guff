@@ -23,7 +23,9 @@
 //! Upstream builds its SSA with `buildssa` (no debug info). guff shares the
 //! `buildir` program, which is built with `GLOBAL_DEBUG` on the default path,
 //! so `DebugRef`s are skipped here: upstream has none, and its `default` arm
-//! would otherwise call every object with a `DebugRef` live.
+//! would otherwise call every object with a `DebugRef` live. So are the φs
+//! only a `DebugRef` keeps. A function with `x = [3]int{1}`, which the shared
+//! body fills in place, is read from `LiftNotes::go_ssa_body` instead.
 //!
 //! The diagnostic sits at the store's position. The array form prints the
 //! index with `%s`, i.e. the SSA value's `String()` — `1:int`,
@@ -40,7 +42,14 @@
 //! arguments — `(T).M(t, t1, 1:int)` where upstream has `(T).M[int](…)`,
 //! and `(T).M$thunk` for `(T).M[int]$thunk` (golden case
 //! `govet-unusedwrite-go127` pins only the registers after such calls).
+//!
+//! DEFERRED: registers after a `defer` can be numbered too low, because
+//! guff-ssa builds neither go/ssa's recover block (one load per named result)
+//! nor `ssa:deferstack()` and its cell (a `defer` in a range-over-func body).
+//! After a block with nothing but `_ = &x` they can be too high: its
+//! `DebugRef` keeps the block, and with it a φ, that go/ssa optimizes away.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -92,8 +101,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 /// `checkStores` plus the report loop of `run`.
 fn check_stores(prog: &Program, fid: FuncId, out: &mut Vec<(u32, String)>) {
     let f = prog.functions.get(fid);
+    let f = f.lift_notes.as_ref().and_then(|n| n.go_ssa_body.as_deref()).unwrap_or(f);
     // Computed once, and only for a function with an array-index report.
     let mut numbering: Option<Numbering> = None;
+    let live: OnceCell<HashSet<InstrId>> = OnceCell::new();
     for (_, blk) in f.live_blocks() {
         for &iid in &blk.instrs {
             let InstrData::Store(store) = f.instrs.get(iid) else {
@@ -104,7 +115,7 @@ fn check_stores(prog: &Program, fid: FuncId, out: &mut Vec<(u32, String)>) {
             };
             let msg = match f.instrs.get(addr_id) {
                 InstrData::FieldAddr(fa) => {
-                    if !is_dead_store(prog, f, iid, fa.x, addr_id) {
+                    if !is_dead_store(prog, f, &live, iid, fa.x, addr_id) {
                         continue;
                     }
                     // typeparams.CoreType(MustDeref(addr.X.Type())).(*types.Struct).Field(i)
@@ -115,10 +126,10 @@ fn check_stores(prog: &Program, fid: FuncId, out: &mut Vec<(u32, String)>) {
                     format!("unused write to field {}", fld.name(&prog.object_arena))
                 }
                 InstrData::IndexAddr(ia) => {
-                    if !is_dead_store(prog, f, iid, ia.x, addr_id) {
+                    if !is_dead_store(prog, f, &live, iid, ia.x, addr_id) {
                         continue;
                     }
-                    let nums = numbering.get_or_insert_with(|| Numbering::new(prog, f));
+                    let nums = numbering.get_or_insert_with(|| Numbering::new(prog, f, live.get_or_init(|| live_phis(f))));
                     format!("unused write to array index {}", value_string(prog, f, nums, ia.index))
                 }
                 _ => continue,
@@ -130,7 +141,14 @@ fn check_stores(prog: &Program, fid: FuncId, out: &mut Vec<(u32, String)>) {
 
 /// `isDeadStore`: whether the write `store` through `addr` (a field or index
 /// address of `obj`) is never observed.
-fn is_dead_store(prog: &Program, f: &Function, store: InstrId, obj: Value, addr: InstrId) -> bool {
+fn is_dead_store(
+    prog: &Program,
+    f: &Function,
+    live: &OnceCell<HashSet<InstrId>>,
+    store: InstrId,
+    obj: Value,
+    addr: InstrId,
+) -> bool {
     if !has_struct_or_array_type(prog, f, obj) {
         return false;
     }
@@ -145,6 +163,7 @@ fn is_dead_store(prog: &Program, f: &Function, store: InstrId, obj: Value, addr:
         match f.instrs.get(r) {
             // Not in upstream's (debug-free) SSA; see the module doc.
             InstrData::DebugRef(_) => continue,
+            InstrData::Phi(_) if !live.get_or_init(|| live_phis(f)).contains(&r) => continue,
             InstrData::Call(_) | InstrData::Go(_) | InstrData::Defer(_) => return false,
             InstrData::FieldAddr(ins) => {
                 // The same field read elsewhere keeps the write live; another
@@ -319,7 +338,7 @@ fn func_rel_string(prog: &Program, fid: FuncId, from: Option<PackageId>) -> Stri
 
 /// Register numbers as upstream's debug-free `buildssa` program has them.
 ///
-/// Two things guff-ssa builds differently shift them:
+/// Three things guff-ssa builds differently shift them:
 ///
 /// - `lift` keeps a new φ only when something other than a φ reads it (or a
 ///   live φ does). guff's program is built with `GLOBAL_DEBUG`, so a
@@ -335,6 +354,8 @@ fn func_rel_string(prog: &Program, fid: FuncId, from: Option<PackageId>) -> Stri
 ///   registers fewer here and every later value is numbered lower. The
 ///   missing registers are counted in just before the call, and the `Slice`'s
 ///   number is kept in [`Numbering::varargs`] for [`print_call`].
+/// - the string a range-over-func loop panics with ("iterator call did not
+///   preserve panic") is a `Panic` operand as it is; go/ssa boxes it first.
 struct Numbering {
     regs: HashMap<InstrId, u32>,
     /// Call (`Call`/`Go`/`Defer`) → (index of the first packed argument, the
@@ -344,40 +365,45 @@ struct Numbering {
     varargs: HashMap<InstrId, (usize, Option<u32>, TypeId)>,
 }
 
-impl Numbering {
-    fn new(prog: &Program, f: &Function) -> Self {
-        let is_lift_phi = |p: &guff_ssa::instr::Phi| &*p.comment != "&&" && &*p.comment != "||";
-        let mut live: HashSet<InstrId> = HashSet::new();
-        let mut work: Vec<InstrId> = Vec::new();
-        for (_, b) in f.live_blocks() {
-            for &iid in &b.instrs {
-                let InstrData::Phi(p) = f.instrs.get(iid) else {
-                    continue;
-                };
-                let direct = !is_lift_phi(p)
-                    || guff_analysis::referrers(f, Value::Instr(iid)).iter().any(|&r| {
-                        !matches!(f.instrs.get(r), InstrData::Phi(_) | InstrData::DebugRef(_))
-                    });
-                if direct {
-                    work.push(iid);
-                }
+/// The φs go/ssa's `removeDeadPhis` keeps in a body without `DebugRef`s.
+fn live_phis(f: &Function) -> HashSet<InstrId> {
+    let is_lift_phi = |p: &guff_ssa::instr::Phi| &*p.comment != "&&" && &*p.comment != "||";
+    let mut live: HashSet<InstrId> = HashSet::new();
+    let mut work: Vec<InstrId> = Vec::new();
+    for (_, b) in f.live_blocks() {
+        for &iid in &b.instrs {
+            let InstrData::Phi(p) = f.instrs.get(iid) else {
+                continue;
+            };
+            let direct = !is_lift_phi(p)
+                || guff_analysis::referrers(f, Value::Instr(iid)).iter().any(|&r| {
+                    !matches!(f.instrs.get(r), InstrData::Phi(_) | InstrData::DebugRef(_))
+                });
+            if direct {
+                work.push(iid);
             }
         }
-        // `markLivePhi`
-        while let Some(iid) = work.pop() {
-            if !live.insert(iid) {
-                continue;
-            }
-            if let InstrData::Phi(p) = f.instrs.get(iid) {
-                for e in p.edges.iter().flatten() {
-                    if let Value::Instr(e) = e {
-                        if matches!(f.instrs.get(*e), InstrData::Phi(_)) {
-                            work.push(*e);
-                        }
+    }
+    // `markLivePhi`
+    while let Some(iid) = work.pop() {
+        if !live.insert(iid) {
+            continue;
+        }
+        if let InstrData::Phi(p) = f.instrs.get(iid) {
+            for e in p.edges.iter().flatten() {
+                if let Value::Instr(e) = e {
+                    if matches!(f.instrs.get(*e), InstrData::Phi(_)) {
+                        work.push(*e);
                     }
                 }
             }
         }
+    }
+    live
+}
+
+impl Numbering {
+    fn new(prog: &Program, f: &Function, live: &HashSet<InstrId>) -> Self {
         // `numberRegisters`, in the order `Function::number_registers` walks.
         let mut regs = HashMap::new();
         let mut varargs = HashMap::new();
@@ -395,9 +421,8 @@ impl Numbering {
                     let slice = if t.len == 0 {
                         None
                     } else {
-                        // `new [N]T`, N × `IndexAddr`, the conversions guff
-                        // did not make, then the `Slice`.
-                        n += 1 + t.len as u32 + t.missing_convs;
+                        // `new [N]T`, N × `IndexAddr`, then the `Slice`.
+                        n += 1 + t.len as u32;
                         n += 1;
                         Some(n - 1)
                     };
@@ -421,9 +446,6 @@ struct VarargsTail {
     len: usize,
     /// The variadic parameter's type (`[]T`), for an empty tail's `nil`.
     slice_type: TypeId,
-    /// Element conversions go/ssa's `emitStore` emits as registers that
-    /// guff-ssa did not build (it converts no builtin's arguments).
-    missing_convs: u32,
 }
 
 /// `sig.Variadic() && e.Ellipsis == 0` in `emitCallArgs`, with the tail it
@@ -446,10 +468,8 @@ fn varargs_tail(prog: &Program, f: &Function, c: &CallCommon) -> Option<VarargsT
             return None;
         }
         let slice_type = value_type_of(prog, f, c.args[0]);
-        let elem = slice_elem_of(slice_type)?;
-        let missing_convs =
-            c.args[1..].iter().filter(|&&a| conv_is_register(prog, f, a, elem)).count() as u32;
-        return Some(VarargsTail { start: 1, len: c.args.len() - 1, slice_type, missing_convs });
+        slice_elem_of(slice_type)?;
+        return Some(VarargsTail { start: 1, len: c.args.len() - 1, slice_type });
     }
     let sig = match c.method {
         Some(m) => m.typ(&prog.object_arena)?,
@@ -473,8 +493,8 @@ fn varargs_tail(prog: &Program, f: &Function, c: &CallCommon) -> Option<VarargsT
         return None;
     }
     let slice_type = guff_types::tuple::tuple_at(ta, params?, np - 1).typ(&prog.object_arena)?;
-    let elem = slice_elem_of(slice_type)?;
-    Some(VarargsTail { start, len: c.args.len() - start, slice_type, missing_convs: 0 })
+    slice_elem_of(slice_type)?;
+    Some(VarargsTail { start, len: c.args.len() - start, slice_type })
 }
 
 /// `typeparams.CoreType(t)`, read-only: the underlying type, or for a type
@@ -502,29 +522,6 @@ fn core_type(ta: &guff_types::arena::TypeArena, t: TypeId) -> Option<TypeId> {
         }
     }
     core
-}
-
-/// Whether go/ssa's `emitConv(v, elem)` emits a register: not for identical
-/// types, and not for a constant unless it is boxed into an interface
-/// (a `nil` becomes the interface's zero constant).
-fn conv_is_register(prog: &Program, f: &Function, v: Value, elem: TypeId) -> bool {
-    let ta = &prog.type_arena;
-    let t = value_type_of(prog, f, v);
-    // `types.Identical`, approximated without the `&mut` arena: the same id,
-    // or the same underlying type with neither side named. A type parameter's
-    // underlying type is its constraint interface, which it is never
-    // identical to.
-    let plain = |t: TypeId| !matches!(ta.get(t), TypeData::Named(_) | TypeData::TypeParam(_));
-    let same = t == elem || (plain(t) && plain(elem) && t.underlying(ta) == elem.underlying(ta));
-    if same {
-        return false;
-    }
-    match v {
-        Value::Const(c) => {
-            prog.constants.get(c).val.is_some() && guff_types::is_interface(ta, elem)
-        }
-        _ => true,
-    }
 }
 
 /// `Value.Name()` of a register, parameter or free variable.

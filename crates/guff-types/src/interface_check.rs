@@ -30,6 +30,7 @@ use crate::typeset::sort_methods;
 use crate::typestring::type_string;
 use crate::typeterm::{disjoint, Term as TTerm};
 use crate::union::{new_term, new_union};
+use crate::version::go1_18;
 use crate::{ObjectId, TypeId};
 
 impl Checker {
@@ -39,6 +40,7 @@ impl Checker {
     pub fn interface_type(&mut self, e: &InterfaceType) -> TypeId {
         let mut methods: Vec<ObjectId> = Vec::new();
         let mut embeddeds: Vec<TypeId> = Vec::new();
+        let mut embed_pos: Vec<u32> = Vec::new();
 
         for f in &e.methods.list {
             if f.names.is_empty() {
@@ -46,6 +48,7 @@ impl Checker {
                 if let Some(te) = &f.ty {
                     let emb = self.parse_interface_embedded(te);
                     embeddeds.push(emb);
+                    embed_pos.push(crate::util::start_pos(crate::stmt::unparen(te)).0 as u32);
                 }
                 continue;
             }
@@ -90,6 +93,7 @@ impl Checker {
         // `sortMethods`, which shows wherever the interface is printed. The
         // embedded elements keep their source order, as in go/types.
         sort_methods(&mut methods, &self.objects, &self.packages);
+        let embedded: Vec<(u32, TypeId)> = embed_pos.into_iter().zip(embeddeds.iter().copied()).collect();
         let iface = new_interface_type(&mut self.types, methods, embeddeds);
         // Give each method a receiver of the interface itself. A `type T
         // interface{…}` declaration re-points them at the named type once its
@@ -111,9 +115,152 @@ impl Checker {
         // computed lazily on demand (lookup, assignability), so nothing
         // depends on it being ready before the delayed queue drains.
         self.later(move |check| {
+            check.verify_embedded(iface, &embedded);
             interface_compute_typeset(&mut check.types, &check.objects, &check.packages, iface);
+            check.report_duplicate_methods(iface, &embedded);
         });
         iface
+    }
+
+    /// Report the methods `iface` has twice: declared twice, or brought in by
+    /// an embedded interface with another signature (before go1.14, with the
+    /// same one too).
+    ///
+    /// Equivalent to the errors of `addMethod` in `computeInterfaceTypeSet`.
+    /// go/types reports them when the type set is first computed, guff in the
+    /// delayed action of the interface, so the order can differ. An instance
+    /// of a generic interface is not looked at: its methods clash where those
+    /// of the generic one do. The compiler repeats the errors for each
+    /// instance, which shows when there are two or more.
+    fn report_duplicate_methods(&mut self, iface: TypeId, embedded: &[(u32, TypeId)]) {
+        fn method_set(types: &crate::arena::TypeArena, t: TypeId) -> &[ObjectId] {
+            match types.get(t.underlying(types)) {
+                TypeData::Interface(i) => i.cached_typeset().map(|ts| ts.methods()).unwrap_or_default(),
+                _ => &[],
+            }
+        }
+        let TypeData::Interface(i) = self.types.get(iface) else {
+            return;
+        };
+        // Nearly always every method is there once.
+        let from_embedded: usize = embedded.iter().map(|&(_, t)| method_set(&self.types, t).len()).sum();
+        if i.num_explicit_methods() + from_embedded == method_set(&self.types, iface).len() {
+            return;
+        }
+        let explicit: Vec<ObjectId> = (0..i.num_explicit_methods()).map(|k| i.explicit_method(k)).collect();
+        let sets: Vec<Vec<ObjectId>> = embedded.iter().map(|&(_, t)| method_set(&self.types, t).to_vec()).collect();
+
+        let mut seen: crate::hash::HashMap<String, (ObjectId, u32)> = Default::default();
+        for m in explicit {
+            let pos = m.pos(&self.objects);
+            match seen.entry(m.id(&self.objects, &self.packages)) {
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert((m, pos));
+                }
+                std::collections::hash_map::Entry::Occupied(e) => {
+                    let other_pos = e.get().1;
+                    self.duplicate_method(m, pos, other_pos);
+                }
+            }
+        }
+        let overlap_ok = self.allow_version(&crate::version::go1_14());
+        let constraints_ok = self.allow_version(&go1_18());
+        for (&(pos, typ), methods) in embedded.iter().zip(sets) {
+            // Refused by `verify_embedded`.
+            if !constraints_ok && !methods.is_empty() && self.is_imported_constraint(typ) {
+                continue;
+            }
+            for m in methods {
+                match seen.entry(m.id(&self.objects, &self.packages)) {
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        e.insert((m, pos));
+                    }
+                    std::collections::hash_map::Entry::Occupied(e) => {
+                        let (other, other_pos) = *e.get();
+                        if overlap_ok && m == other {
+                            continue;
+                        }
+                        // Signatures are compared after all types are computed
+                        // (go.dev/issue/33656).
+                        self.later(move |c| {
+                            let same = overlap_ok
+                                && match (m.typ(&c.objects), other.typ(&c.objects)) {
+                                    (Some(x), Some(y)) => {
+                                        crate::predicates::identical(&mut c.types, &c.objects, &c.packages, x, y)
+                                    }
+                                    _ => true,
+                                };
+                            if !same {
+                                c.duplicate_method(m, pos, other_pos);
+                            }
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn duplicate_method(&mut self, m: ObjectId, pos: u32, other_pos: u32) {
+        let name = m.name(&self.objects);
+        let head = format!("duplicate method {name}");
+        let part = format!("other declaration of method {name}");
+        self.error_with_parts(pos, Code::DuplicateDecl, head, &[(other_pos, part)]);
+    }
+
+    /// Embedding anything but an ordinary interface needs go1.18. A refused
+    /// element is reported and left out of `iface`'s type set.
+    ///
+    /// Equivalent to the version checks of `computeInterfaceTypeSet`.
+    fn verify_embedded(&mut self, iface: TypeId, embedded: &[(u32, TypeId)]) {
+        if self.allow_version(&go1_18()) {
+            return;
+        }
+        let mut allowed = Vec::with_capacity(embedded.len());
+        for &(pos, typ) in embedded {
+            let u = typ.underlying(&self.types);
+            let imported_constraint = self.is_imported_constraint(typ);
+            let what = match self.types.get(u) {
+                TypeData::Interface(_) if imported_constraint => "constraint interface",
+                TypeData::Union(_) => "interface element",
+                TypeData::Interface(_) => {
+                    allowed.push(typ);
+                    continue;
+                }
+                _ if !is_valid(&self.types, u) => continue,
+                _ => "non-interface type",
+            };
+            let msg = format!("embedding {what} {}", self.type_str(typ));
+            self.version_errorf(pos, &go1_18(), msg);
+        }
+        if allowed.len() == embedded.len() {
+            return;
+        }
+        // The type itself keeps the element: that is how it prints.
+        if let TypeData::Interface(i) = self.types.get_mut(iface) {
+            i.tset = None;
+            let all = std::mem::replace(&mut i.embeddeds, allowed);
+            interface_compute_typeset(&mut self.types, &self.objects, &self.packages, iface);
+            if let TypeData::Interface(i) = self.types.get_mut(iface) {
+                i.embeddeds = all;
+            }
+        }
+    }
+
+    /// Whether `typ` is another package's constraint interface. One of this
+    /// package was reported where it is declared.
+    ///
+    /// Equivalent to `Checker.isImportedConstraint`.
+    pub(crate) fn is_imported_constraint(&mut self, typ: TypeId) -> bool {
+        let TypeData::Named(n) = self.types.get(crate::alias::unalias_readonly(&self.types, typ)) else {
+            return false;
+        };
+        let pkg = n.obj().pkg(&self.objects);
+        if pkg.is_none() || pkg == Some(self.pkg) {
+            return false;
+        }
+        let u = typ.underlying(&self.types);
+        matches!(self.types.get(u), TypeData::Interface(_))
+            && !interface_typeset(&mut self.types, &self.objects, &self.packages, u).is_method_set()
     }
 
     /// Parse an embedded interface element: a plain type, or a type-constraint

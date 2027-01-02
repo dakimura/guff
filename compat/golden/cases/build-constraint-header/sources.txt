@@ -1,0 +1,18 @@
+# <dest>  <repo-relative source>
+a/bom_go_build.go  compat/golden/cases/build-constraint-header/bom_go_build.go.txt
+a/bom_plus_build.go  compat/golden/cases/build-constraint-header/bom_plus_build.go.txt
+a/bom_block.go  compat/golden/cases/build-constraint-header/bom_block.go.txt
+a/bom_crlf.go  compat/golden/cases/build-constraint-header/bom_crlf.go.txt
+a/indented_plus.go  compat/golden/cases/build-constraint-header/indented_plus.go.txt
+a/tab_plus.go  compat/golden/cases/build-constraint-header/tab_plus.go.txt
+a/long_and_never.go  compat/golden/cases/build-constraint-header/long_and_never.go.txt
+a/nbsp_in_plus.go  compat/golden/cases/build-constraint-header/nbsp_in_plus.go.txt
+a/kept_bom.go  compat/golden/cases/build-constraint-header/kept_bom.go.txt
+a/kept_bom_met.go  compat/golden/cases/build-constraint-header/kept_bom_met.go.txt
+a/kept_long_plus.go  compat/golden/cases/build-constraint-header/kept_long_plus.go.txt
+a/kept_go_build_wins.go  compat/golden/cases/build-constraint-header/kept_go_build_wins.go.txt
+a/kept_no_blank_line.go  compat/golden/cases/build-constraint-header/kept_no_blank_line.go.txt
+a/v.go  compat/golden/cases/build-constraint-header/v.go.txt
+a/v_test.go  compat/golden/cases/build-constraint-header/test.go.txt
+b/b.go  compat/golden/cases/build-constraint-header/user.go.txt
+a/bang_bang.go  compat/golden/cases/build-constraint-header/bang_bang.go.txt

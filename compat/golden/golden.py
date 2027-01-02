@@ -27,7 +27,12 @@ from pathlib import Path
 from typing import Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from normalize import is_unmodelled_related, load_issues, normalize_path  # noqa: E402
+from normalize import (  # noqa: E402
+    is_unmodelled_related,
+    load_issues,
+    normalize_path,
+    strip_machine_dir,
+)
 
 
 def escape(text: str) -> str:
@@ -45,7 +50,7 @@ def issue_key(issue: dict, root: str) -> str:
             str(pos["Column"]),
             issue["FromLinter"],
             issue.get("Severity") or "",
-            escape(issue.get("Text") or ""),
+            escape(strip_machine_dir(issue.get("Text") or "")),
         )
     )
 

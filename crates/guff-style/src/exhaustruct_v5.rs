@@ -24,7 +24,7 @@
 //! its source on disk the first time a type declared there is resolved —
 //! upstream does the same for dependencies, and keeps one cache for the run.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
@@ -307,7 +307,8 @@ fn code_lines(fset: &FileSet, file: &File, asked: &HashSet<i64>) -> HashMap<i64,
 fn reduce_by_target(
     directives: HashMap<i64, Vec<ParsedDirective>>,
 ) -> (LineDirectives, Vec<(Pos, String)>) {
-    let mut by_target: HashMap<i64, Vec<ParsedDirective>> = HashMap::new();
+    // By line: upstream ranges over a map, so the order of its findings varies.
+    let mut by_target: BTreeMap<i64, Vec<ParsedDirective>> = BTreeMap::new();
     for (_, ds) in directives {
         for d in ds {
             by_target.entry(d.target_line).or_default().push(d);
@@ -615,9 +616,14 @@ impl PatternList {
                     "compile {flag} patterns: empty regular expression is not allowed"
                 ));
             }
-            let re = Regex::new(&format!(r"\A(?:{p})\z")).map_err(|err| {
-                format!("compile {flag} patterns: compile regular expression (pattern={p}): {err}")
-            })?;
+            let re = guff_analysis::regex_cache::cached_go_regex(p)
+                .and_then(|re| {
+                    let whole = format!(r"\A(?:{})\z", re.as_str());
+                    guff_analysis::regex_cache::cached_regex(&whole).map_err(|err| err.to_string())
+                })
+                .map_err(|err| {
+                    format!("compile {flag} patterns: compile regular expression (pattern={p}): {err}")
+                })?;
             out.push(re);
         }
         Ok(PatternList(out))

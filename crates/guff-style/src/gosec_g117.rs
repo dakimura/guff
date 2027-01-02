@@ -26,7 +26,9 @@ use std::collections::HashSet;
 use regex::Regex;
 
 use guff::ast::{CallExpr, Decl, Expr, File};
-use guff::walk::{preorder, NodeRef};
+use guff::node_mask;
+use guff::walk::NodeRef;
+use guff_analysis::passes::inspect::InspectResult;
 use guff_analysis::Pass;
 use guff_types::arena::{ObjectData, TypeData};
 use guff_types::TypeId;
@@ -116,6 +118,7 @@ struct Match {
 
 pub(crate) fn check_g117(
     pass: &Pass<'_>,
+    inspect: &InspectResult,
     enabled: &HashSet<&'static str>,
     opts: &GosecOptions,
     pending: &mut Vec<(u32, u32, String)>,
@@ -123,18 +126,17 @@ pub(crate) fn check_g117(
     if !enabled.contains("G117") {
         return;
     }
-    let Ok(pattern) = Regex::new(&opts.g117.pattern) else {
+    let Ok(pattern) = guff_analysis::regex_cache::cached_go_regex(&opts.g117.pattern) else {
         // Upstream compiles with MustCompile and would panic; a bad pattern
         // from a config file must not take the whole analyzer down.
         return;
     };
     for file in pass.files() {
         let marshaler_bodies = custom_marshaler_bodies(file);
-        preorder(NodeRef::File(file), |n| {
+        inspect.preorder_typed(node_mask!(CallExpr), std::slice::from_ref(file), |n| {
             if let NodeRef::CallExpr(call) = n {
                 check_call(pass, file, call, &pattern, &marshaler_bodies, pending);
             }
-            true
         });
     }
 }

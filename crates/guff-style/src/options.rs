@@ -183,7 +183,9 @@ impl Default for WhitespaceOptions {
 pub struct MndOptions {
     pub checks: Vec<String>,
     pub ignored_numbers: Vec<String>,
+    /// Patterns, already split at their commas.
     pub ignored_files: Vec<String>,
+    /// As `ignored_files`.
     pub ignored_functions: Vec<String>,
 }
 
@@ -256,8 +258,17 @@ pub struct WslOptions {
     pub allow_assign_and_call: bool,
     pub allow_assign_and_anything: bool,
     pub allow_multiline_assign: bool,
+    /// A clause of this many lines must be followed by an empty one; 0 is off.
+    pub force_case_trailing_whitespace: i64,
+    pub allow_trailing_comment: bool,
+    pub allow_separated_leading_comment: bool,
+    pub allow_cuddle_declarations: bool,
     pub allow_cuddle_with_calls: Vec<String>,
     pub allow_cuddle_with_rhs: Vec<String>,
+    pub allow_cuddle_used_in_block: bool,
+    pub force_err_cuddling: bool,
+    pub error_variable_names: Vec<String>,
+    pub force_short_decl_cuddling: bool,
 }
 
 impl Default for WslOptions {
@@ -267,8 +278,16 @@ impl Default for WslOptions {
             allow_assign_and_call: true,
             allow_assign_and_anything: false,
             allow_multiline_assign: true,
+            force_case_trailing_whitespace: 0,
+            allow_trailing_comment: false,
+            allow_separated_leading_comment: false,
+            allow_cuddle_declarations: false,
             allow_cuddle_with_calls: vec!["Lock".into(), "RLock".into()],
             allow_cuddle_with_rhs: vec!["Unlock".into(), "RUnlock".into()],
+            allow_cuddle_used_in_block: false,
+            force_err_cuddling: false,
+            error_variable_names: vec!["err".into()],
+            force_short_decl_cuddling: false,
         }
     }
 }
@@ -1513,8 +1532,7 @@ pub struct BidichkOptions {
 
 /// Empty `forbid` → upstream default `^(fmt\.Print(|f|ln)|print|println)$`.
 /// `exclude_godoc_examples` defaults to true (golangci-lint).
-/// `analyze_types` is accepted but DEFERRED (literal source matching only).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForbidigoOptions {
     pub forbid: Vec<ForbidigoPattern>,
     pub exclude_godoc_examples: bool,
@@ -1582,18 +1600,56 @@ impl Default for UnparamOptions {
     }
 }
 
+/// `sql-builders` of unqueryvet: the libraries to look at (default: all).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnqueryvetSqlBuilders {
+    pub squirrel: bool,
+    pub gorm: bool,
+    pub sqlx: bool,
+    pub ent: bool,
+    pub pgx: bool,
+    pub bun: bool,
+    pub sqlboiler: bool,
+    pub jet: bool,
+}
+
+impl Default for UnqueryvetSqlBuilders {
+    fn default() -> Self {
+        Self {
+            squirrel: true,
+            gorm: true,
+            sqlx: true,
+            ent: true,
+            pgx: true,
+            bun: true,
+            sqlboiler: true,
+            jet: true,
+        }
+    }
+}
+
 /// `linters.settings.unqueryvet` / `linters-settings.unqueryvet`.
 ///
-/// Core SELECT * detection only. SQL builders / N+1 / injection / tx-leak /
-/// custom DSL are DEFERRED (see DEVELOPMENT.md R13).
+/// N+1 / injection / tx-leak are DEFERRED (see DEVELOPMENT.md
+/// R13). `allow`, `custom-rules` and `check-string-builder` are read by nothing
+/// upstream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnqueryvetOptions {
     /// Detect `SELECT t.*` patterns (upstream / golangci default: true).
     pub check_aliased_wildcard: bool,
     /// Detect `SELECT *` inside subqueries (upstream / golangci default: true).
     pub check_subqueries: bool,
+    /// Join the literals of a `+` chain (upstream / golangci default: true).
+    pub check_string_concat: bool,
+    /// Look at the format of `fmt.Sprintf` & co. (upstream / golangci default: true).
+    pub check_format_strings: bool,
+    /// Look at the calls of SQL builders (upstream / golangci default: true).
+    pub check_sql_builders: bool,
+    pub sql_builders: UnqueryvetSqlBuilders,
     /// Regex allowlist; empty → upstream defaults (`COUNT(*)`, system catalogs, …).
     pub allowed_patterns: Vec<String>,
+    /// Regexes for the names of calls to leave alone (`pkg.Func`, `Method`, …).
+    pub ignored_functions: Vec<String>,
 }
 
 impl Default for UnqueryvetOptions {
@@ -1601,7 +1657,12 @@ impl Default for UnqueryvetOptions {
         Self {
             check_aliased_wildcard: true,
             check_subqueries: true,
+            check_string_concat: true,
+            check_format_strings: true,
+            check_sql_builders: true,
+            sql_builders: UnqueryvetSqlBuilders::default(),
             allowed_patterns: Vec::new(),
+            ignored_functions: Vec::new(),
         }
     }
 }

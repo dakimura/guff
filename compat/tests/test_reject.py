@@ -55,6 +55,21 @@ class ReasonTests(unittest.TestCase):
         raw = 'level=error msg="[linters_context] unsupported output path mode \\"rel\\""\n'
         self.assertEqual(reason_golangci(raw), 'unsupported output path mode "rel"')
 
+    def test_running_error_is_the_frame(self):
+        raw = 'level=error msg="Running error: can\'t compile regexp \\"(\\": missing closing )"\n'
+        for reason in (reason_golangci, reason_guff):
+            self.assertEqual(reason(raw), 'can\'t compile regexp "(": missing closing )')
+
+    def test_every_value_that_does_not_decode_is_part_of_the_reason(self):
+        reason = (
+            "can't load config: can't unmarshal config by viper (flags, file): 2 error(s) decoding:\n"
+            "\n* 'linters' expected a map, got 'slice'\n* 'run' expected a map, got 'int'"
+        )
+        upstream = f"Error: {reason}\nThe command is terminated due to an error: {reason}\n"
+        self.assertEqual(reason_golangci(upstream), reason)
+        self.assertEqual(reason_guff(f"guff: {reason}\n"), reason)
+        self.assertNotEqual(reason_guff(f"guff: {reason[:-1]}\n"), reason)
+
     def test_a_clean_run_has_no_reason(self):
         self.assertIsNone(reason_golangci("0 issues.\n"))
         self.assertIsNone(reason_guff(""))

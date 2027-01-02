@@ -1,0 +1,24 @@
+# Golden case: SA4003 at both ends of the range of an integer type.
+#
+# guff compared with 0 only. Upstream also asks for the constants of package
+# math and for literals of the same value, and looks at a type parameter's
+# whole type set.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks: ["SA4003"]
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

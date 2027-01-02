@@ -1,0 +1,18 @@
+# Golden case: `typecheck-embed-syntaxonly` with a test file whose own pattern
+# matches nothing. `go list -test` resolves that one whatever the linters are: it is
+# the only issue, and the package's own pattern is still not reported.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - godox
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

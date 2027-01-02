@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh build-constraint-header
+# Produced by running golangci-lint on compat/golden/cases/build-constraint-header/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/kept_bom.go:5:39:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+a/kept_bom_met.go:7:42:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+a/kept_go_build_wins.go:8:47:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+a/kept_long_plus.go:7:44:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+a/kept_no_blank_line.go:6:47:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+b/b.go:9:39:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error

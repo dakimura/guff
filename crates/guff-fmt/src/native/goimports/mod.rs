@@ -1,41 +1,41 @@
 //! Native `goimports` — PERF_TASKS Task 1d.
 //!
-//! Implements `golang.org/x/tools/internal/imports.Process` for the common
-//! path: delete unused imports, add from sibling files / stdlib, then
-//! merge/group/sort + gofmt.
+//! Implements `golang.org/x/tools/internal/imports.Process`: delete unused
+//! imports, add from sibling files / stdlib ([`fix`]), then change the tree and
+//! print it as upstream does ([`apply`]).
 //!
-//! Layout mirrors goimports precisely: specs are grouped into **runs** (blocks
-//! the user separated with blank lines — `sortImports`), each run is sorted
-//! independently and never merged with its neighbours, blank lines *between*
-//! runs are preserved from the source, and blank lines are (re)inserted only at
-//! import-group boundaries *within* a run (`astutil.Imports` +
-//! `addImportSpaces`). Multiple import decls fold into the first
-//! (`mergeImports`); adds are placed with `astutil.AddNamedImport`'s
-//! longest-shared-prefix heuristic. Existing lines keep their original source
-//! bytes (comments, blank `_` imports, aliases); only added specs are synthetic.
+//! What needs a module resolver, which is not ported, defers to the system
+//! `goimports` binary via [`FormatOutcome::NeedsResolver`]:
+//! - a missing name that a package outside the tree may have ([`absent`] tells
+//!   when none does, [`search`] when one in the tree is nearer than any other);
+//! - imports to add and to delete at once, or a cgo file that uses an exported
+//!   C name (`C.CString`), when that hangs on the name of a package that is not
+//!   where go.mod says.
 //!
-//! Two cases defer to the system `goimports` binary via
-//! [`FormatOutcome::NeedsResolver`]: unresolved third-party imports (no
-//! module-cache resolver) and cgo files (`import "C"`, whose preamble layout is
-//! not reproduced). So native output is always byte-identical to goimports or
-//! deferred — it never silently diverges.
+//! Without that binary the answer is [`format_alone`]'s.
 
+mod absent;
+mod apply;
 mod fix;
+pub(crate) mod names;
+mod search;
+mod siblings;
+pub(crate) mod workspace;
 
-use std::cmp::Ordering;
 use std::sync::Arc;
 
-use guff::ast::{Decl, Spec};
 use guff::format::{self as go_format, FormatError as AstFormatError};
 use guff::parser::{Mode as ParserMode, ALL_ERRORS, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
 use guff::parser_interface;
 use guff::parser_resolver;
-use guff::token::Token;
-use guff::{FileSet, Pos, NO_POS};
+use guff::FileSet;
 
-use crate::native::NativeOptions;
+use crate::context::Basis;
+use crate::native::{gofmt_again, gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
+pub(crate) use absent::forget;
+pub(crate) use siblings::SiblingMemo;
 pub use fix::{FormatOutcome, ImportFix, ImportFixType, ImportInfo};
 
 /// Parse with comments, skip full object resolution and node-id stamping.
@@ -49,8 +49,6 @@ const PARSER_MODE: ParserMode = ParserMode(
     PARSE_COMMENTS.0 | ALL_ERRORS.0 | SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0,
 );
 
-const C_IMPORT: &str = "\"C\"";
-
 /// Format `src` like full `goimports -local …`.
 ///
 /// Returns [`FormatError`] when the result is [`FormatOutcome::NeedsResolver`]
@@ -58,7 +56,7 @@ const C_IMPORT: &str = "\"C\"";
 /// is available.
 pub fn format(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> {
     match format_outcome(src, opts)? {
-        FormatOutcome::Formatted(out) => Ok(out),
+        FormatOutcome::Formatted(out, _) => Ok(out),
         FormatOutcome::NeedsResolver => Err(FormatError::Message {
             formatter: "native-goimports".into(),
             path: path_label(opts),
@@ -70,7 +68,22 @@ pub fn format(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> 
 /// Like [`format`], but exposes unresolved third-party imports as
 /// [`FormatOutcome::NeedsResolver`] instead of an error.
 pub fn format_outcome(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, FormatError> {
-    match format_inner(src, opts) {
+    outcome(src, opts, false)
+}
+
+/// The answer to a file that [`format_outcome`] defers, when there is no
+/// binary to defer it to. A package name that is out of reach is guessed from
+/// the import path; if an import is still missing then, the imports are only
+/// grouped and sorted ([`format_only`]).
+pub fn format_alone(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatError> {
+    match outcome(src, opts, true)? {
+        FormatOutcome::Formatted(out, _) => Ok(out),
+        FormatOutcome::NeedsResolver => format_only(src, opts),
+    }
+}
+
+fn outcome(src: &[u8], opts: &NativeOptions, alone: bool) -> Result<FormatOutcome, FormatError> {
+    match format_inner(src, opts, alone) {
         Ok(o) => Ok(o),
         Err(AstFormatError::Parse(e)) => Err(FormatError::Message {
             formatter: "native-goimports".into(),
@@ -93,15 +106,24 @@ fn path_label(opts: &NativeOptions) -> String {
     }
 }
 
-fn format_inner(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, AstFormatError> {
+fn format_inner(
+    src: &[u8],
+    opts: &NativeOptions,
+    alone: bool,
+) -> Result<FormatOutcome, AstFormatError> {
     // Bailout and other parser panics must not kill rayon workers. Degrade to
     // format-only (group/sort, no add/remove) which uses SkipObjectResolution
     // and matches full goimports on already-correct files.
     install_bailout_silencer();
     let _silence = BailoutSilence::new();
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| format_inner_impl(src, opts))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        format_inner_impl(src, opts, alone)
+    })) {
         Ok(r) => r,
-        Err(_) => format_only_inner(src, opts).map(FormatOutcome::Formatted),
+        // No telling how far it had got.
+        Err(_) => {
+            format_only_inner(src, opts).map(|out| FormatOutcome::Formatted(out, Basis::Module))
+        }
     }
 }
 
@@ -117,10 +139,10 @@ thread_local! {
 
 /// RAII guard: sets the thread-local silence flag on construction and restores
 /// the previous value on drop (so nesting is safe).
-struct BailoutSilence(bool);
+pub(super) struct BailoutSilence(bool);
 
 impl BailoutSilence {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         BailoutSilence(SILENCE_PANIC.with(|s| s.replace(true)))
     }
 }
@@ -136,7 +158,7 @@ impl Drop for BailoutSilence {
 /// forwarded to the previously-installed hook. This is far narrower than
 /// matching on the panic's source location: real bugs — including ones in
 /// `parser.rs` outside our guarded parse windows — keep printing.
-fn install_bailout_silencer() {
+pub(super) fn install_bailout_silencer() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -170,52 +192,51 @@ pub fn format_only(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, FormatEr
 }
 
 fn format_only_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFormatError> {
-    let local = opts.local_prefixes.join(",");
-    let filename = if opts.filename.is_empty() {
-        "goimports.go"
-    } else {
-        opts.filename.as_str()
-    };
     let fset = Arc::new(FileSet::new());
-    // format-only: skip object resolution + stamp (no add/remove; layout + gofmt).
-    const MODE: ParserMode = ParserMode(
-        PARSE_COMMENTS.0 | SKIP_OBJECT_RESOLUTION.0 | SKIP_STAMP_NODE_IDS.0 | ALL_ERRORS.0,
-    );
-    let file = match parser_interface::parse_file(&fset, filename, Some(src), MODE) {
-        Ok(f) => f,
-        Err(_) => return go_format::source(src),
+    // No imports are added or removed, so nothing asks what a name refers to.
+    let Ok(mut file) = parser_interface::parse_file(&fset, file_name(opts), Some(src), PARSER_MODE)
+    else {
+        // Not a whole file; it may still be a fragment that gofmt accepts.
+        return gofmt_twice(src);
     };
-    let region = import_region(&fset, &file, src)?;
-    let imps = collect_imps(&fset, &file, src)?;
-    if imps.is_empty() && !region.saw_import && region.c_chunks.is_empty() {
-        // No imports to rewrite — but the body still has to be gofmt'd, since
-        // goimports is gofmt plus import fixing. See `format_inner_impl`.
-        return go_format::source(src);
+    let local = opts.local_prefixes.join(",");
+    if apply::imports_need_work(&fset, &file, &local) {
+        return apply::apply_and_format(&fset, &mut file, &[], &local);
     }
-    let dist = reconstruct(src, &region, &imps, &local);
-    let dist = strip_cr(&dist);
-    go_format::source(&dist)
+    gofmt_again(src, gofmt_parsed(&fset, &mut file)?)
 }
 
-fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, AstFormatError> {
-    let filename = if opts.filename.is_empty() {
+fn file_name(opts: &NativeOptions) -> &str {
+    if opts.filename.is_empty() {
         "goimports.go"
     } else {
-        opts.filename.as_str()
-    };
+        &opts.filename
+    }
+}
 
+fn format_inner_impl(
+    src: &[u8],
+    opts: &NativeOptions,
+    alone: bool,
+) -> Result<FormatOutcome, AstFormatError> {
     let fset = Arc::new(FileSet::new());
-    let mut file = match parser_interface::parse_file(&fset, filename, Some(src), PARSER_MODE) {
-        Ok(f) => f,
-        // Unparseable / too many errors: try format-only, else leave bytes.
-        Err(_) => {
-            return format_only_inner(src, opts).map(FormatOutcome::Formatted);
-        }
+    let Ok(mut file) = parser_interface::parse_file(&fset, file_name(opts), Some(src), PARSER_MODE)
+    else {
+        return format_only_inner(src, opts)
+            .map(|out| FormatOutcome::Formatted(out, Basis::Source));
     };
-    Ok(match analyze_parsed(&fset, &file, src, opts)? {
+    let (outcome, basis) = analyze_parsed(&fset, &file, src, opts, alone)?;
+    Ok(match outcome {
         ParsedOutcome::NeedsResolver => FormatOutcome::NeedsResolver,
-        ParsedOutcome::Gofmt => FormatOutcome::Formatted(gofmt_parsed(&fset, &mut file)?),
-        ParsedOutcome::Rewritten(dist) => FormatOutcome::Formatted(go_format::source(&dist)?),
+        ParsedOutcome::Gofmt if opts.gofmted => FormatOutcome::Formatted(src.to_vec(), basis),
+        ParsedOutcome::Gofmt => {
+            FormatOutcome::Formatted(gofmt_again(src, gofmt_parsed(&fset, &mut file)?)?, basis)
+        },
+        ParsedOutcome::Rewrite(fixes) => {
+            let local = opts.local_prefixes.join(",");
+            let out = apply::apply_and_format(&fset, &mut file, &fixes, &local)?;
+            FormatOutcome::Formatted(out, basis)
+        }
     })
 }
 
@@ -223,11 +244,13 @@ fn format_inner_impl(src: &[u8], opts: &NativeOptions) -> Result<FormatOutcome, 
 pub(crate) enum ParsedOutcome {
     /// Defer to the system binary (see [`FormatOutcome::NeedsResolver`]).
     NeedsResolver,
-    /// The import block stays as written: goimports' answer is `gofmt(src)`,
-    /// which is [`go_format::source_parsed`] of the same parse.
+    /// The import block stays as written: goimports' answer is
+    /// `gofmt(gofmt(src))` ([`gofmt_again`]), and the first of the two is
+    /// [`go_format::source_parsed`] of the same parse.
     Gofmt,
-    /// The rewritten source, still to be gofmt'd ([`go_format::source`]).
-    Rewritten(Vec<u8>),
+    /// The imports change: these fixes are to be applied (maybe none, when
+    /// there is only something to sort), see [`rewrite`].
+    Rewrite(Vec<ImportFix>),
 }
 
 /// The part of [`format_inner_impl`] after the parse. Reads `file` against
@@ -244,69 +267,44 @@ fn analyze_parsed(
     file: &guff::ast::File,
     src: &[u8],
     opts: &NativeOptions,
-) -> Result<ParsedOutcome, AstFormatError> {
-    let local = opts.local_prefixes.join(",");
-    let filename = if opts.filename.is_empty() {
-        "goimports.go"
-    } else {
-        opts.filename.as_str()
-    };
+    alone: bool,
+) -> Result<(ParsedOutcome, Basis), AstFormatError> {
     // Cheap names-only resolve: sets Ident.obj for locals without ObjDecl AST clones.
     parser_resolver::resolve_file_names_only(file);
 
-    // cgo files (`import "C"`) carry a preamble comment bound to the C import
-    // that goimports lays out specially; our textual reconstruction does not
-    // reproduce it byte-for-byte. They are rare, so defer to the real binary
-    // rather than risk a spurious "needs formatting" finding.
-    if file.imports.iter().any(|i| i.path.value == C_IMPORT) {
-        return Ok(ParsedOutcome::NeedsResolver);
-    }
-
-    let fixes = match fix::get_fixes(fset, file, filename, src)? {
-        fix::FixesResult::Fixes(f) => f,
+    let (fixes, basis) = match fix::get_fixes(file, file_name(opts), src, alone)? {
+        fix::FixesResult::Fixes(f, basis) => (f, basis),
         // Third-party resolution not ported — signal Formatter to subprocess.
-        fix::FixesResult::NeedsResolver => return Ok(ParsedOutcome::NeedsResolver),
+        fix::FixesResult::NeedsResolver => {
+            return Ok((ParsedOutcome::NeedsResolver, Basis::Module))
+        }
     };
-
-    let region = import_region(fset, file, src)?;
-    let imps = arrange(collect_imps(fset, file, src)?, &fixes);
-
-    if imps.is_empty() && !region.saw_import && region.c_chunks.is_empty() {
-        // No imports to arrange — but goimports still *formats*, so the body
-        // has to go through gofmt before we can call the file clean.
-        return Ok(ParsedOutcome::Gofmt);
-    }
-
-    // No add/delete/rename: only rewrite when in-run sort order actually
-    // changes, or multiple import decls still need merging. Otherwise keep
-    // the source bytes (blank lines, orphan `#nosec` comments, etc.) —
-    // matching system goimports when the import set is already correct.
+    // Even with nothing to do to the imports the file has to be formatted:
+    // goimports is gofmt plus import fixing, and upstream reports a body that
+    // needs gofmt under both names.
     if fixes.is_empty()
-        && !import_runs_need_sort(&imps, &local)
-        && !import_runs_need_group_blanks(&imps, &local)
-        && !needs_import_decl_merge(file)
+        && !apply::imports_need_work(fset, file, &opts.local_prefixes.join(","))
     {
-        return Ok(ParsedOutcome::Gofmt);
+        return Ok((ParsedOutcome::Gofmt, basis));
     }
+    Ok((ParsedOutcome::Rewrite(fixes), basis))
+}
 
-    let dist = reconstruct(src, &region, &imps, &local);
-    let dist = strip_cr(&dist);
-    // The import rewrite may be a no-op, but `goimports` is `gofmt` plus
-    // import fixing: a body that still needs gofmt makes the file unformatted
-    // *for goimports too*, and upstream reports it under both names.
-    //
-    // This used to return `src` here and in the two exits above, on the
-    // reasoning that "gofmt or gofumpt in the same run catches the body". They
-    // do not always: with only `goimports` enabled the finding disappeared
-    // entirely, and with both enabled golangci-lint still reports two — one per
-    // formatter — which `issues.uniq-by-line: false` (what the compat tiers
-    // set) makes visible. tailscale's `feature/acme/cert.go` is the shape: its
-    // imports are already correct and one struct's comment column is not.
-    //
-    // The exits were a real saving (print/Source was about half of native
-    // goimports CPU on prometheus), so the cost is measured in the PR rather
-    // than assumed away.
-    Ok(ParsedOutcome::Rewritten(dist))
+/// Carries out a [`ParsedOutcome::Rewrite`] that was decided on a shared tree.
+/// It moves specs and comments and edits the line table, so it gets a tree and
+/// a `FileSet` of its own. `None` on an error or a panic, as for
+/// [`analyze_shared`].
+pub(crate) fn rewrite(src: &[u8], fixes: &[ImportFix], opts: &NativeOptions) -> Option<Vec<u8>> {
+    install_bailout_silencer();
+    let _silence = BailoutSilence::new();
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let fset = Arc::new(FileSet::new());
+        let mut file =
+            parser_interface::parse_file(&fset, file_name(opts), Some(src), PARSER_MODE).ok()?;
+        apply::apply_and_format(&fset, &mut file, fixes, &opts.local_prefixes.join(",")).ok()
+    }))
+    .ok()
+    .flatten()
 }
 
 /// [`analyze_parsed`] for the shared-parse path: `None` whenever the
@@ -318,13 +316,13 @@ pub(crate) fn analyze_shared(
     file: &guff::ast::File,
     src: &[u8],
     opts: &NativeOptions,
-) -> Option<ParsedOutcome> {
+) -> Option<(ParsedOutcome, Basis)> {
     install_bailout_silencer();
     let _silence = BailoutSilence::new();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        analyze_parsed(fset, file, src, opts)
+        analyze_parsed(fset, file, src, opts, false)
     })) {
-        Ok(Ok(ParsedOutcome::NeedsResolver)) | Ok(Err(_)) | Err(_) => None,
+        Ok(Ok((ParsedOutcome::NeedsResolver, _))) | Ok(Err(_)) | Err(_) => None,
         Ok(Ok(o)) => Some(o),
     }
 }
@@ -338,8 +336,7 @@ pub(crate) fn analyze_shared(
 /// changes how errors are *reported*, not the tree of a file that parsed
 /// cleanly (`file` exists only if it did), and by `resolve_file_names_only`,
 /// which sets `Ident.obj` — something neither `sort_imports` nor the printer
-/// reads. The sibling files `fix::get_fixes` may have added to `fset` occupy
-/// their own position ranges. The file name differs (`""` there, the real
+/// reads. The file name differs (`""` there, the real
 /// name here), but gofmt's printer mode has no `SOURCE_POS` and looks
 /// positions up without `//line` adjustment, so the name never reaches the
 /// output. The re-parse was about 1.2% of the CPU of
@@ -350,555 +347,16 @@ fn gofmt_parsed(fset: &Arc<FileSet>, file: &mut guff::ast::File) -> Result<Vec<u
     Ok(go_format::source_parsed(fset, file)?)
 }
 
-/// True when any blank-line run's specs are not already in goimports sort order.
-fn import_runs_need_sort(imps: &[Imp], local: &str) -> bool {
-    for &(s, e) in &detect_runs(imps) {
-        let slice = &imps[s..e];
-        // Adjacent out-of-order pair ⇒ needs sort (no allocation).
-        if slice
-            .windows(2)
-            .any(|w| cmp_imp(local, &w[0], &w[1]) == Ordering::Greater)
-        {
-            return true;
-        }
-    }
-    false
-}
-
-/// True when a run contains an import-group boundary, which `addImportSpaces`
-/// would separate with a blank line.
-///
-/// A run is by definition a maximal span with no blank line in it, so a group
-/// boundary inside one is always missing its separator. Without this the
-/// "nothing to do" exit above fires on a block that is correctly *sorted* but
-/// not correctly *spaced* — `"fmt"`, `"os"`, `"github.com/x/y"` in one block
-/// came back unchanged, where goimports blanks before the third.
-///
-/// There is no converse to check: a blank line between two imports of the same
-/// group is a run boundary the user wrote, and goimports preserves it rather
-/// than closing it up — verified against the real binary, and already guarded
-/// by `preserves_user_blank_line_within_group`. Writing this predicate
-/// symmetrically would break that test.
-fn import_runs_need_group_blanks(imps: &[Imp], local: &str) -> bool {
-    detect_runs(imps).iter().any(|&(s, e)| {
-        imps[s..e]
-            .windows(2)
-            .any(|w| import_group(local, &w[0].path) != import_group(local, &w[1].path))
-    })
-}
-
-/// goimports folds every non-C `import` decl into one parenthesized block.
-fn needs_import_decl_merge(file: &guff::ast::File) -> bool {
-    let mut n = 0usize;
-    for decl in &file.decls {
-        let Decl::GenDecl(gen) = decl else {
-            break;
-        };
-        if gen.tok != Some(Token::IMPORT) {
-            break;
-        }
-        let is_c = gen
-            .specs
-            .iter()
-            .any(|s| matches!(s, Spec::ImportSpec(i) if i.path.value == C_IMPORT));
-        if !is_c {
-            n += 1;
-            if n > 1 {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn strip_cr(s: &[u8]) -> Vec<u8> {
-    if !s.contains(&b'\r') {
-        return s.to_vec();
-    }
-    s.iter().copied().filter(|&b| b != b'\r').collect()
-}
-
-fn bytes_eq_strip_cr(a: &[u8], b: &[u8]) -> bool {
-    if a == b {
-        return true;
-    }
-    if !a.contains(&b'\r') && !b.contains(&b'\r') {
-        return false;
-    }
-    strip_cr(a) == strip_cr(b)
-}
-
-#[derive(Debug, Clone)]
-struct Imp {
-    name: String,
-    path: String,
-    /// Original source slice `[doc .. trailing-comment]`; `None` for synthetic
-    /// adds. Used verbatim on emit so comments/aliases ride with the spec.
-    src_range: Option<(usize, usize)>,
-    /// Offset of the import path's end; `None` for synthetic adds. Used to
-    /// detect blank lines *between* runs in the original source.
-    end_off: Option<usize>,
-    /// Line of the path start / path end (goimports run detection). For
-    /// synthetic adds these are copied from the neighbour so the add joins the
-    /// same run (mirrors `astutil.AddNamedImport` reusing the previous pos).
-    pos_line: i64,
-    end_line: i64,
-    /// Offsets of the spec's head (its name, else its path) and of its path,
-    /// for splicing a new name into `src_range`; `None` for synthetic adds.
-    head_off: Option<(usize, usize)>,
-    /// `name` was changed by a SetImportName fix and must replace the source
-    /// spelling between `head_off.0` and `head_off.1`.
-    renamed: bool,
-}
-
-/// Apply the computed fixes to `imps` (source order) and return the arranged
-/// list, mirroring `golang.org/x/tools/internal/imports` apply order: deletes
-/// first, then adds placed via `astutil.AddNamedImport`. Run detection and
-/// per-run sorting happen later in [`reconstruct`].
-fn arrange(mut imps: Vec<Imp>, fixes: &[ImportFix]) -> Vec<Imp> {
-    for fix in fixes {
-        match fix.fix_type {
-            ImportFixType::DeleteImport => {
-                imps.retain(|imp| {
-                    // Blank/dot imports are never in fix lists; match named ones.
-                    !(imp.path == fix.stmt.import_path && imp.name == fix.stmt.name)
-                });
-            }
-            ImportFixType::SetImportName => {
-                // Produced by `ensure_embed_import` (an unused `"embed"` kept
-                // as `_`). Upstream's `apply` only swaps `spec.Name`, so the
-                // spec's doc and trailing comment survive: keep `src_range`
-                // and splice the new name in at emit time (`imp_bytes`).
-                for imp in imps.iter_mut() {
-                    if imp.path == fix.stmt.import_path {
-                        imp.name = fix.stmt.name.clone();
-                        if imp.head_off.is_some() {
-                            imp.renamed = true;
-                        } else {
-                            imp.src_range = None;
-                            imp.end_off = None;
-                        }
-                    }
-                }
-            }
-            ImportFixType::AddImport => {}
-        }
-    }
-    for fix in fixes {
-        if fix.fix_type != ImportFixType::AddImport {
-            continue;
-        }
-        let (name, path) = (fix.stmt.name.clone(), fix.stmt.import_path.clone());
-        if imps.iter().any(|i| i.path == path && i.name == name) {
-            continue;
-        }
-        place_import(&mut imps, name, path);
-    }
-    imps
-}
-
-/// Port of `astutil.AddNamedImport`'s insertion heuristic: insert after the
-/// import with the longest shared path prefix and adopt its line so the sorter
-/// treats the new spec as part of the same run/block.
-fn place_import(v: &mut Vec<Imp>, name: String, path: String) {
-    let is_third_party = path.contains('.');
-    let mut best: i64 = -1;
-    let mut imp_index: i64 = -1;
-    let mut seen_third_party = false;
-    for (j, s) in v.iter().enumerate() {
-        let n = match_len(&s.path, &path) as i64;
-        if n > best || (best == 0 && !seen_third_party && is_third_party) {
-            best = n;
-            imp_index = j as i64;
-        }
-        seen_third_party = seen_third_party || s.path.contains('.');
-    }
-    let insert_at = if imp_index >= 0 {
-        imp_index as usize + 1
-    } else {
-        0
-    };
-    let (pos_line, end_line) = if v.is_empty() {
-        (1, 1)
-    } else {
-        let refi = insert_at.saturating_sub(1);
-        (v[refi].pos_line, v[refi].pos_line)
-    };
-    v.insert(
-        insert_at,
-        Imp {
-            name,
-            path,
-            src_range: None,
-            end_off: None,
-            pos_line,
-            end_line,
-            head_off: None,
-            renamed: false,
-        },
-    );
-}
-
-/// `astutil.matchLen`: number of shared path segments (counted by `/`) in the
-/// common byte prefix of `x` and `y`.
-fn match_len(x: &str, y: &str) -> usize {
-    let (xb, yb) = (x.as_bytes(), y.as_bytes());
-    let mut n = 0;
-    let mut i = 0;
-    while i < xb.len() && i < yb.len() && xb[i] == yb[i] {
-        if xb[i] == b'/' {
-            n += 1;
-        }
-        i += 1;
-    }
-    n
-}
-
-/// True if `s` contains a blank line (a newline followed by only whitespace and
-/// then another newline). Used to decide whether an inter-run separator in the
-/// source was a real blank line (preserved) or just a comment (rides with its
-/// spec).
-fn has_blank_line(s: &[u8]) -> bool {
-    let mut newlines = 0;
-    for &b in s {
-        match b {
-            b'\n' => {
-                newlines += 1;
-                if newlines >= 2 {
-                    return true;
-                }
-            }
-            b' ' | b'\t' | b'\r' => {}
-            _ => newlines = 0,
-        }
-    }
-    false
-}
-
-#[derive(Debug)]
-struct ImportRegion {
-    head_end: usize,
-    tail_start: usize,
-    c_chunks: Vec<(usize, usize)>,
-    saw_import: bool,
-    /// True if any non-C import GenDecl used parentheses (keep even for 1 spec).
-    had_paren: bool,
-}
-
-fn import_region(
-    fset: &FileSet,
-    file: &guff::ast::File,
-    src: &[u8],
-) -> Result<ImportRegion, AstFormatError> {
-    let f = fset
-        .file(file.package)
-        .ok_or_else(|| io_err("missing file in FileSet".into()))?;
-
-    let mut head_end = 0usize;
-    let mut tail_start = 0usize;
-    let mut c_chunks = Vec::new();
-    let mut saw_import = false;
-    let mut had_paren = false;
-
-    for decl in &file.decls {
-        let Decl::GenDecl(gen) = decl else {
-            break;
-        };
-        if gen.tok != Some(Token::IMPORT) {
-            break;
-        }
-        saw_import = true;
-
-        let is_c = gen
-            .specs
-            .iter()
-            .any(|s| matches!(s, Spec::ImportSpec(i) if i.path.value == C_IMPORT));
-
-        if gen.lparen != NO_POS {
-            // Parentheses around non-C imports (or mixed); track for emit.
-            if !is_c || gen.specs.len() > 1 {
-                had_paren = true;
-            }
-        }
-
-        if head_end == 0 {
-            if is_c {
-                if let Some(doc) = &gen.doc {
-                    head_end = pos_start(&f, doc.pos());
-                } else {
-                    head_end = pos_start(&f, gen.tok_pos);
-                }
-            } else {
-                head_end = pos_start(&f, gen.tok_pos);
-            }
-        }
-        // For a non-parenthesized import, `decl.end()` stops at the path and
-        // excludes a trailing line comment (`import _ "x" // note`). The paren
-        // form's rparen already covers it. Extend past that comment so it is
-        // not duplicated between the emitted spec bytes and the copied tail.
-        let mut decl_end = decl.end();
-        if let Some(Spec::ImportSpec(last)) = gen.specs.last() {
-            if let Some(cg) = &last.comment {
-                if f.offset(cg.end()) > f.offset(decl_end) {
-                    decl_end = cg.end();
-                }
-            }
-        }
-        tail_start = pos_gci_end(&f, decl_end, src.len());
-
-        if is_c {
-            let start = if let Some(doc) = &gen.doc {
-                pos_start(&f, doc.pos())
-            } else {
-                pos_start(&f, gen.tok_pos)
-            };
-            let end = pos_gci_end(&f, decl.end(), src.len());
-            c_chunks.push((start, end));
-        }
-    }
-
-    if !saw_import {
-        head_end = pos_gci_end(&f, file.name.end(), src.len());
-        if head_end < src.len() && src[head_end] == b'\n' {
-            head_end += 1;
-        }
-        tail_start = head_end;
-        while tail_start < src.len() && (src[tail_start] == b'\n' || src[tail_start] == b'\r') {
-            tail_start += 1;
-        }
-    }
-
-    Ok(ImportRegion {
-        head_end,
-        tail_start,
-        c_chunks,
-        saw_import,
-        had_paren,
-    })
-}
-
-fn collect_imps(
-    fset: &FileSet,
-    file: &guff::ast::File,
-    src: &[u8],
-) -> Result<Vec<Imp>, AstFormatError> {
-    let f = fset
-        .file(file.package)
-        .ok_or_else(|| io_err("missing file in FileSet".into()))?;
-
-    // `mergeImports` folds every non-C import decl into the first one,
-    // repositioning the moved specs onto the first decl's line. That collapses
-    // their original blank-line runs — only the first decl's runs survive. Find
-    // that first decl so merged specs adopt its line for run detection.
-    let mut first_decl_idx: Option<usize> = None;
-    let mut merge_line: i64 = 1;
-    for (di, decl) in file.decls.iter().enumerate() {
-        let Decl::GenDecl(gen) = decl else { break };
-        if gen.tok != Some(Token::IMPORT) {
-            break;
-        }
-        let is_c = gen
-            .specs
-            .iter()
-            .any(|s| matches!(s, Spec::ImportSpec(i) if i.path.value == C_IMPORT));
-        if !is_c {
-            first_decl_idx = Some(di);
-            merge_line = f.line(gen.tok_pos);
-            break;
-        }
-    }
-
-    let mut imps = Vec::new();
-    // Per spec: how far orphan comments may be absorbed — the decl's `)`.
-    let mut decl_ends = Vec::new();
-    for (di, decl) in file.decls.iter().enumerate() {
-        let Decl::GenDecl(gen) = decl else {
-            break;
-        };
-        if gen.tok != Some(Token::IMPORT) {
-            break;
-        }
-        for spec in &gen.specs {
-            let Spec::ImportSpec(imp) = spec else {
-                continue;
-            };
-            if imp.path.value == C_IMPORT {
-                continue;
-            }
-            let (start, end, name) = import_range(&f, imp, src.len());
-            // A parenthesized block owns everything up to its `)`. The *last*
-            // unparenthesized `import "x"` owns nothing past its own line: the
-            // next `//` line after it belongs to whatever follows (a
-            // `//go:embed`, a declaration's doc) and stays in the tail, so
-            // absorbing it duplicated that comment into the rewritten import
-            // block. An unparenthesized decl followed by another import decl
-            // keeps absorbing up to the next spec — that gap is not copied by
-            // anything else, and goimports keeps the comment.
-            decl_ends.push((
-                di,
-                if gen.lparen != NO_POS {
-                    pos_start(&f, gen.rparen)
-                } else {
-                    end
-                },
-            ));
-            // Run detection uses the path line (matches both sortImports' Pos/End
-            // and astutil.Imports' ValuePos gaps). Specs merged from a later decl
-            // adopt the first decl's line so they never open a spurious run.
-            let (pos_line, end_line) = if Some(di) == first_decl_idx {
-                (f.line(imp.path.value_pos), f.line(imp.path.end()))
-            } else {
-                (merge_line, merge_line)
-            };
-            imps.push(Imp {
-                name,
-                path: trim_quotes(&imp.path.value),
-                src_range: Some((start, end)),
-                end_off: Some(f.offset(imp.path.end()) as usize),
-                pos_line,
-                end_line,
-                head_off: Some((
-                    imp.name.as_ref().map_or_else(
-                        || pos_start(&f, imp.path.value_pos),
-                        |n| pos_start(&f, n.pos()),
-                    ),
-                    pos_start(&f, imp.path.value_pos),
-                )),
-                renamed: false,
-            });
-        }
-    }
-    let last_decl = decl_ends.last().map(|&(di, _)| di);
-    let decl_ends: Vec<usize> = decl_ends
-        .into_iter()
-        .map(|(di, end)| if Some(di) == last_decl { end } else { usize::MAX })
-        .collect();
-    absorb_orphan_line_comments(src, &mut imps, &decl_ends);
-    Ok(imps)
-}
-
-/// Fold free-floating `//` comments that sit on the lines after an import
-/// spec (before the next spec / blank-line gap) into that spec's `src_range`.
-///
-/// go/parser leaves these on `File.comments` rather than `ImportSpec.comment`
-/// when they are not same-line. System goimports keeps them; without this,
-/// reconstruct drops grafana-style `#nosec` notes inside the import block.
-fn absorb_orphan_line_comments(src: &[u8], imps: &mut [Imp], decl_ends: &[usize]) {
-    for i in 0..imps.len() {
-        let Some((start, mut end)) = imps[i].src_range else {
-            continue;
-        };
-        let limit = imps
-            .get(i + 1)
-            .and_then(|n| n.src_range.map(|(s, _)| s))
-            .unwrap_or(src.len())
-            .min(decl_ends.get(i).copied().unwrap_or(src.len()));
-        end = extend_through_line_comments(src, end, limit);
-        imps[i].src_range = Some((start, end));
-    }
-}
-
-fn extend_through_line_comments(src: &[u8], mut end: usize, limit: usize) -> usize {
-    let limit = limit.min(src.len());
-    while end < limit {
-        // Skip spaces/tabs on the current line remainder.
-        while end < limit && (src[end] == b' ' || src[end] == b'\t') {
-            end += 1;
-        }
-        if end >= limit {
-            break;
-        }
-        if src[end] == b'\r' {
-            end += 1;
-            continue;
-        }
-        if src[end] == b'\n' {
-            // Peek whether the next non-empty content is a line comment.
-            let mut j = end + 1;
-            while j < limit && (src[j] == b' ' || src[j] == b'\t') {
-                j += 1;
-            }
-            if j + 1 < limit && src[j] == b'/' && src[j + 1] == b'/' {
-                // Absorb newline + comment through end-of-line.
-                end = j + 2;
-                while end < limit && src[end] != b'\n' {
-                    if src[end] == b'\r' {
-                        end += 1;
-                        continue;
-                    }
-                    end += 1;
-                }
-                continue;
-            }
-            // Blank line or next spec — stop (keep `end` before this newline
-            // so inter-run blank detection still sees the gap).
-            break;
-        }
-        if end + 1 < limit && src[end] == b'/' && src[end + 1] == b'/' {
-            end += 2;
-            while end < limit && src[end] != b'\n' {
-                if src[end] == b'\r' {
-                    end += 1;
-                    continue;
-                }
-                end += 1;
-            }
-            continue;
-        }
-        break;
-    }
-    end
-}
-
-fn import_range(
-    file: &guff::File,
-    imp: &guff::ast::ImportSpec,
-    src_len: usize,
-) -> (usize, usize, String) {
-    let start = if let Some(doc) = &imp.doc {
-        pos_start(file, doc.pos())
-    } else if let Some(name) = &imp.name {
-        pos_start(file, name.pos())
-    } else {
-        pos_start(file, imp.path.value_pos)
-    };
-    let name = imp
-        .name
-        .as_ref()
-        .map(|n| n.name.clone())
-        .unwrap_or_default();
-    let end = if let Some(cg) = &imp.comment {
-        pos_gci_end(file, cg.end(), src_len)
-    } else {
-        pos_gci_end(file, imp.path.end(), src_len)
-    };
-    (start, end, name)
-}
-
 fn io_err(msg: String) -> AstFormatError {
     AstFormatError::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, msg))
-}
-
-fn trim_quotes(v: &str) -> String {
-    v.trim_matches('"').to_string()
-}
-
-fn pos_start(file: &guff::File, pos: Pos) -> usize {
-    file.offset(pos) as usize
-}
-
-fn pos_gci_end(file: &guff::File, pos: Pos, src_len: usize) -> usize {
-    (file.offset(pos) as usize + 1).min(src_len)
 }
 
 /// Port of `golang.org/x/tools/internal/imports.importGroup`.
 pub(crate) fn import_group(local_prefix: &str, import_path: &str) -> i32 {
     if !local_prefix.is_empty() {
         for p in local_prefix.split(',') {
-            let p = p.trim();
-            if p.is_empty() {
-                continue;
-            }
+            // As upstream: a blank after the comma is part of the prefix, and
+            // the empty one in `a,` is a prefix of everything.
             if import_path.starts_with(p) || p.trim_end_matches('/') == import_path {
                 return 3;
             }
@@ -912,210 +370,6 @@ pub(crate) fn import_group(local_prefix: &str, import_path: &str) -> i32 {
         return 1;
     }
     0
-}
-
-fn cmp_imp(local: &str, a: &Imp, b: &Imp) -> Ordering {
-    // Blank imports sort with their path group; Go keeps them in the block.
-    let ga = import_group(local, &a.path);
-    let gb = import_group(local, &b.path);
-    match ga.cmp(&gb) {
-        Ordering::Equal => {}
-        o => return o,
-    }
-    match a.path.cmp(&b.path) {
-        Ordering::Equal => {}
-        o => return o,
-    }
-    a.name.cmp(&b.name)
-}
-
-/// Contiguous source-order specs with no blank-line gap between them —
-/// goimports' unit of sorting (`sortImports`) and of group-blank insertion
-/// (`astutil.Imports` + `addImportSpaces`). Blank lines *between* runs are the
-/// user's and are preserved verbatim; blanks *within* a run are removed and
-/// re-inserted at import-group boundaries.
-fn detect_runs(imps: &[Imp]) -> Vec<(usize, usize)> {
-    let mut runs = Vec::new();
-    if imps.is_empty() {
-        return runs;
-    }
-    let mut start = 0;
-    for j in 1..imps.len() {
-        if imps[j].pos_line > 1 + imps[j - 1].end_line {
-            runs.push((start, j));
-            start = j;
-        }
-    }
-    runs.push((start, imps.len()));
-    runs
-}
-
-/// Source byte span `[min start .. max path-end]` of a run's *real* specs
-/// (synthetic adds contribute nothing). Order-independent, so it survives the
-/// in-run sort. Used to inspect the original inter-run separator.
-fn run_span(src_ranges: &[Imp], run: (usize, usize)) -> (Option<usize>, Option<usize>) {
-    let mut start: Option<usize> = None;
-    let mut end: Option<usize> = None;
-    for imp in &src_ranges[run.0..run.1] {
-        if let Some((s, _)) = imp.src_range {
-            start = Some(start.map_or(s, |v: usize| v.min(s)));
-        }
-        if let Some(e) = imp.end_off {
-            end = Some(end.map_or(e, |v: usize| v.max(e)));
-        }
-    }
-    (start, end)
-}
-
-fn reconstruct(src: &[u8], region: &ImportRegion, imps: &[Imp], local: &str) -> Vec<u8> {
-    // Detect runs on source order, then sort *within* each run only.
-    let runs = detect_runs(imps);
-    let mut ordered: Vec<Imp> = imps.to_vec();
-    for &(s, e) in &runs {
-        ordered[s..e].sort_by(|a, b| cmp_imp(local, a, b));
-    }
-
-    let mut head = src[..region.head_end.min(src.len())].to_vec();
-
-    for &(cs, ce) in &region.c_chunks {
-        let cs = cs.min(src.len());
-        let ce = ce.min(src.len()).max(cs);
-        if cs >= region.head_end {
-            head.extend_from_slice(&src[cs..ce]);
-            if !head.ends_with(b"\n") {
-                head.push(b'\n');
-            }
-        }
-    }
-
-    let use_paren = ordered.len() > 1 || (ordered.len() == 1 && region.had_paren);
-
-    let mut body: Vec<u8> = Vec::new();
-    if !ordered.is_empty() {
-        // When imports already existed, `head` ends at the original `import`
-        // keyword — keep whatever spacing/comments preceded it. Only when we
-        // are inserting a brand-new import block after `package` do we force
-        // a blank line.
-        if !region.saw_import {
-            ensure_blank_line_before_import(&mut head);
-        } else if !head.ends_with(b"\n") {
-            head.push(b'\n');
-        }
-        if use_paren {
-            head.extend_from_slice(b"import (");
-            head.push(b'\n');
-            for (ri, &run) in runs.iter().enumerate() {
-                if ri > 0 {
-                    // Inter-run separator: emit a blank line only if the source
-                    // had one (a bare comment between runs rides with its spec
-                    // and needs no synthesized blank).
-                    let prev = runs[ri - 1];
-                    let (_, prev_end) = run_span(&ordered, prev);
-                    let (cur_start, _) = run_span(&ordered, run);
-                    let blank = match (prev_end, cur_start) {
-                        (Some(pe), Some(cs)) if cs >= pe => {
-                            has_blank_line(&src[pe..cs.min(src.len())])
-                        }
-                        // Synthetic edge (no real spec): fall back to group.
-                        _ => {
-                            import_group(local, &ordered[prev.1 - 1].path)
-                                != import_group(local, &ordered[run.0].path)
-                        }
-                    };
-                    if blank {
-                        body.push(b'\n');
-                    }
-                }
-                // Within a run: sort order set above; insert a blank at each
-                // import-group change (addImportSpaces).
-                let mut first = true;
-                let mut last_group = -1i32;
-                for imp in &ordered[run.0..run.1] {
-                    let g = import_group(local, &imp.path);
-                    if !first && g != last_group {
-                        body.push(b'\n');
-                    }
-                    body.push(b'\t');
-                    body.extend_from_slice(&imp_bytes(src, imp));
-                    body.push(b'\n');
-                    first = false;
-                    last_group = g;
-                }
-            }
-            body.push(b')');
-            body.push(b'\n');
-        } else {
-            head.extend_from_slice(b"import ");
-            body.extend_from_slice(&imp_bytes(src, &ordered[0]));
-            body.push(b'\n');
-        }
-    }
-
-    let imps = &ordered;
-    let tail_start = region.tail_start.min(src.len());
-    let mut dist = Vec::with_capacity(head.len() + body.len() + src.len() - tail_start + 2);
-    dist.extend_from_slice(&head);
-    dist.extend_from_slice(&body);
-    if !imps.is_empty() && !body.is_empty() {
-        let tail = &src[tail_start..];
-        if !tail.is_empty() && !tail.starts_with(b"\n") && !dist.ends_with(b"\n\n") {
-            dist.push(b'\n');
-        }
-    }
-    dist.extend_from_slice(&src[tail_start..]);
-    dist
-}
-
-fn ensure_blank_line_before_import(head: &mut Vec<u8>) {
-    if !head.ends_with(b"\n") {
-        head.push(b'\n');
-    }
-    if head.len() < 2 || head[head.len() - 2] != b'\n' {
-        head.push(b'\n');
-    }
-}
-
-fn imp_bytes(src: &[u8], imp: &Imp) -> Vec<u8> {
-    if let Some((start, end)) = imp.src_range {
-        let start = start.min(src.len());
-        let end = end.min(src.len()).max(start);
-        // import_range end often lands past the trailing newline; strip so the
-        // caller can emit a single `\n` without creating blank lines.
-        //
-        // The tab matters as much as the newline. A spec that is not the last
-        // one in its block records a range ending `"fmt"\n\t` — the newline
-        // plus the *next* line's indentation. Stopping at `\n`/`\r` alone left
-        // the loop looking at the tab on its first step, so it never removed
-        // the newline either, and the caller's own `\n` then closed a line
-        // holding one tab. go/printer trims that to empty, which is why the
-        // symptom was a blank line appearing between two imports of the same
-        // group (compat/fmt goimports cases).
-        let mut slice = &src[start..end];
-        while matches!(slice.last(), Some(b'\n' | b'\r' | b'\t' | b' ')) {
-            slice = &slice[..slice.len() - 1];
-        }
-        if let (true, Some((head, path))) = (imp.renamed, imp.head_off) {
-            if start <= head && head <= path && path <= start + slice.len() {
-                let mut out = slice[..head - start].to_vec();
-                if !imp.name.is_empty() {
-                    out.extend_from_slice(imp.name.as_bytes());
-                    out.push(b' ');
-                }
-                out.extend_from_slice(&slice[path - start..]);
-                return out;
-            }
-        }
-        return slice.to_vec();
-    }
-    let mut out = Vec::new();
-    if !imp.name.is_empty() {
-        out.extend_from_slice(imp.name.as_bytes());
-        out.push(b' ');
-    }
-    out.push(b'"');
-    out.extend_from_slice(imp.path.as_bytes());
-    out.push(b'"');
-    out
 }
 
 #[cfg(test)]
@@ -1232,14 +486,13 @@ var _ = strings.TrimSpace
     }
 
     /// The two exits that keep the import block print the AST `format_inner_impl`
-    /// already parsed (`gofmt_parsed`) instead of re-parsing `src`. The output
-    /// must stay byte-identical to `go_format::source(src)` — what those exits
-    /// returned before — across the shapes where a second parse could differ:
-    /// CRLF line endings, `//line` directives, comments in and around the
-    /// import block, a file with no imports, a cgo-free `import ()`, and
-    /// bodies that need gofmt.
+    /// already parsed (`gofmt_parsed`) instead of re-parsing `src`, and then
+    /// format once more. The output must be `go_format::source` applied twice
+    /// across the shapes where a second parse could differ: CRLF line endings,
+    /// `//line` directives, comments in and around the import block, a file
+    /// with no imports, a cgo-free `import ()`, and bodies that need gofmt.
     #[test]
-    fn unchanged_import_exits_print_like_go_format_source() {
+    fn unchanged_import_exits_print_like_go_format_source_twice() {
         let cases: &[&[u8]] = &[
             // Imports correct, body needs gofmt.
             b"package p\n\nimport \"strings\"\n\ntype a struct {\n\tx  int // one\n\tyy strings.Builder // two\n}\n",
@@ -1251,19 +504,110 @@ var _ = strings.TrimSpace
             b"package p\n\nimport \"strings\"\n\n//line other.go:100\nvar _ = strings.TrimSpace\n\n//line :7:3\nfunc f() {   }\n",
             // Comments in the import block and a grouped, sorted block.
             b"package p\n\nimport (\n\t// c1\n\t\"fmt\"    // trailing\n\t\"strings\"\n)\n\nvar _ = fmt.Sprint\nvar _ = strings.TrimSpace\n",
-            // Empty parenthesised import decl.
-            b"package p\n\nimport ()\n\nvar x = 1\n",
+            // The second print differs from the first.
+            b"package p\n\nvar x = [ // c\n]int{1, 2}\n",
             // Already gofmt-clean.
             b"package p\n\nimport \"strings\"\n\nvar _ = strings.TrimSpace\n",
         ];
         for (i, src) in cases.iter().enumerate() {
-            let want = go_format::source(src).unwrap();
+            let want = go_format::source(&go_format::source(src).unwrap()).unwrap();
             let got = format(src, &opts("", "p.go")).unwrap();
             assert_eq!(
                 String::from_utf8_lossy(&got),
                 String::from_utf8_lossy(&want),
                 "case {i}"
             );
+        }
+    }
+
+    /// Comments between import declarations, or above a lone `import`, when the
+    /// imports are merged. Expected output measured with `imports.Process`; the
+    /// `fmt` tier has more of these (`goimports-*`).
+    #[test]
+    fn comments_between_merged_imports_stay() {
+        let block = "package a\n\nimport (\n\t_ \"image/png\"\n)\n\n// two\nimport (\n\t_ \"image/gif\"\n)\n";
+        let merged_block = "package a\n\nimport (\n\t_ \"image/png\"\n\n\t// two\n\n\t_ \"image/gif\"\n)\n";
+        for (src, want) in [
+            (
+                "package a\n\n// one\nimport _ \"image/png\"\n\n/* two */\nimport _ \"image/gif\"\n",
+                "package a\n\n// one\nimport (\n\t_ \"image/png\"\n\n\t/* two */\n\t_ \"image/gif\"\n)\n",
+            ),
+            (block, merged_block),
+            (&block.replace("// two\n", "// two\n\n"), merged_block),
+            (&block.replace("\n// two\n", "// two\n"), merged_block),
+            (
+                "package a\n\nimport \"os\"\nimport /* c */ \"fmt\"\n\nvar _ = fmt.Sprint(os.Args)\n",
+                "package a\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\n/* c */\n\nvar _ = fmt.Sprint(os.Args)\n",
+            ),
+        ] {
+            for got in [format(src.as_bytes(), &opts("", "p.go")), format_only(src.as_bytes(), &opts("", "p.go"))] {
+                assert_eq!(String::from_utf8_lossy(&got.unwrap()), want);
+            }
+        }
+    }
+
+    #[test]
+    fn documented_lone_import_gains_company_below_its_comment() {
+        let src = b"package a\n\n// doc\nimport \"os\"\n\nvar _ = fmt.Sprint(os.Args)\n";
+        let want = "package a\n\n// doc\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nvar _ = fmt.Sprint(os.Args)\n";
+        assert_eq!(String::from_utf8_lossy(&format(src, &opts("", "p.go")).unwrap()), want);
+    }
+
+    /// A `//line` in front of the imports gives them line numbers beyond the
+    /// file's line table. Upstream's `sortSpecs` then loops forever; here the
+    /// imports are sorted and lines are left unmerged.
+    #[test]
+    fn line_directive_above_unsorted_imports_terminates() {
+        let src = b"package a\n\n//line x.go:100\nimport (\n\t\"os\"\n\t\"fmt\"\n)\n\nvar _ = fmt.Sprint(os.Args)\n";
+        let out = String::from_utf8(format(src, &opts("", "p.go")).unwrap()).unwrap();
+        assert!(out.contains("import (\n\t\"fmt\"\n\t\"os\"\n)\n"), "{out}");
+    }
+
+    /// A change to a lone import that leaves it alone in its place keeps the
+    /// comment above it, so it needs no binary.
+    #[test]
+    fn documented_lone_import_is_renamed_or_removed_natively() {
+        for (src, want) in [
+            (
+                "package p\n\n// doc\nimport \"embed\"\n\n//go:embed x.txt\nvar s string\n",
+                "package p\n\n// doc\nimport _ \"embed\"\n\n//go:embed x.txt\nvar s string\n",
+            ),
+            ("package p\n\n// doc\nimport \"os\"\n\nvar x = 1\n", "package p\n\n// doc\n\nvar x = 1\n"),
+        ] {
+            let got = format(src.as_bytes(), &opts("", "p.go")).unwrap();
+            assert_eq!(String::from_utf8_lossy(&got), want);
+        }
+    }
+
+    #[test]
+    fn empty_import_declaration_is_removed() {
+        let src = b"package p\n\nimport ()\n\nvar x = 1\n";
+        let want = "package p\n\nvar x = 1\n";
+        assert_eq!(String::from_utf8_lossy(&format(src, &opts("", "p.go")).unwrap()), want);
+        assert_eq!(String::from_utf8_lossy(&format_only(src, &opts("", "p.go")).unwrap()), want);
+    }
+
+    /// goimports neither moves nor merges an `import` of "C", and leaves its
+    /// preamble alone. Expected output measured with `imports.Process`.
+    #[test]
+    fn cgo_imports_stay_in_place() {
+        let c = "/*\n#include <stdlib.h>\n*/\nimport \"C\"\n";
+        let free = "\nfunc F() { C.free(nil) }\n";
+        let unchanged = [
+            format!("package a\n\n{c}{free}"),
+            format!("package a\n\n{c}\nimport \"os\"\n\nvar _ = os.Args\n"),
+            format!("package a\n\nimport \"os\"\n\n{c}\nvar _ = os.Args\n"),
+            format!("package a\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\n{c}\nvar _ = fmt.Sprint(os.Args)\n"),
+            "package a\n\nimport (\n\t\"C\"\n\n\t\"fmt\"\n\n\t\"golang.org/x/y\"\n)\n\nvar _ = fmt.Sprint(y.Z)\n".into(),
+        ];
+        let moved = (
+            format!("package a\n\nimport \"os\"\n\n{c}\nimport (\n\t\"fmt\"\n\t\"golang.org/x/y\"\n)\n\nvar _ = fmt.Sprint(os.Args, y.Z)\n"),
+            format!("package a\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\n\t\"golang.org/x/y\"\n)\n\n{c}\nvar _ = fmt.Sprint(os.Args, y.Z)\n"),
+        );
+        for (src, want) in unchanged.iter().map(|s| (s, s)).chain([(&moved.0, &moved.1)]) {
+            for got in [format(src.as_bytes(), &opts("", "p.go")), format_only(src.as_bytes(), &opts("", "p.go"))] {
+                assert_eq!(String::from_utf8_lossy(&got.unwrap()), *want);
+            }
         }
     }
 
@@ -1475,14 +819,118 @@ func F() {
         assert_eq!(s, String::from_utf8(src.to_vec()).unwrap(), "got:\n{s}");
     }
 
+    /// datadog-agent's `goflowlib/logger.go`: an import looks unused, and a
+    /// sibling file has the name that is missing. goimports then reads the real
+    /// package names, and may only have to write the name down. Expected output
+    /// measured with golangci-lint 2.16.0's x/tools (v0.53.0).
     #[test]
-    fn cgo_defers_to_resolver() {
-        // Files importing "C" defer to the subprocess rather than risk a wrong
-        // cgo-preamble layout.
-        let src = b"package p\n\n// #include <stdlib.h>\nimport \"C\"\n\nfunc f() { C.free(nil) }\n";
-        match format_outcome(src, &opts("", "p.go")).unwrap() {
-            FormatOutcome::NeedsResolver => {}
-            FormatOutcome::Formatted(_) => panic!("cgo file should defer to resolver"),
+    fn add_with_delete_goes_by_real_package_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("go.mod", "module example.com/m\n\ngo 1.27\n");
+        write("log/def/x.go", "package log\n\ntype Component struct{}\n");
+        write("other/def/x.go", "package other\n\ntype Component struct{}\n");
+        write("nested/go.mod", "module example.com/m/nested\n");
+        write("nested/def/x.go", "package nested\n");
+        write("moved/go.mod", "module example.com/elsewhere\n");
+        write("moved/def/x.go", "package moved\n");
+        write("p/b.go", "package p\n\nimport log \"example.com/m/log/def\"\n\nvar _ log.Component\n");
+        let path = dir.path().join("p/a.go");
+        let outcome = |import: &str| {
+            let src = format!("package p\n\nimport (\n\t{import}\n)\n\ntype T struct{{ log.Component }}\n");
+            match format_outcome(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap() {
+                FormatOutcome::Formatted(out, _) => String::from_utf8(out).unwrap(),
+                FormatOutcome::NeedsResolver => "deferred".into(),
+            }
+        };
+        let body = "\n\ntype T struct{ log.Component }\n";
+        let named = "log \"example.com/m/log/def\"";
+        assert_eq!(outcome("\"example.com/m/log/def\""), format!("package p\n\nimport (\n\t{named}\n){body}"));
+        for unused in ["\"os\"", "\"example.com/m/other/def\"", "\"example.com/m/nested/def\""] {
+            assert_eq!(outcome(unused), format!("package p\n\nimport {named}{body}"), "{unused}");
+        }
+        // Of another module: its name takes the module graph to find.
+        for elsewhere in ["\"example.org/log/def\"", "\"example.com/m/moved/def\""] {
+            assert_eq!(outcome(elsewhere), "deferred", "{elsewhere}");
+        }
+        // With nobody to ask, the unknown name is guessed and the known one is
+        // still used.
+        let src = "package p\n\nimport (\n\t\"example.com/m/log/def\"\n\t\"example.org/x\"\n)\n\ntype T struct{ log.Component }\n";
+        let got = format_alone(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap();
+        assert_eq!(String::from_utf8_lossy(&got), format!("package p\n\nimport (\n\t{named}\n){body}"));
+    }
+
+    /// The third pass also runs when the guessed names leave something missing:
+    /// `v1` is what the path of an `api/v1` does not say. Expected output measured
+    /// with golangci-lint 2.16.0.
+    #[test]
+    fn missing_name_is_found_among_the_imports() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("api/v1")).unwrap();
+        std::fs::write(dir.path().join("go.mod"), "module example.com/m\n").unwrap();
+        std::fs::write(dir.path().join("api/v1/x.go"), "package v1\n\ntype T struct{}\n").unwrap();
+        let path = dir.path().join("p.go");
+        let file = |imports: &str| {
+            format!("package p\n\nimport (\n{imports}\n)\n\nfunc F() {{ fmt.Println(v1.T{{}}) }}\n")
+        };
+        let src = file("\t\"os\"\n\n\t\"example.com/m/api/v1\"");
+        let got = format(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&got),
+            file("\t\"fmt\"\n\n\tv1 \"example.com/m/api/v1\"")
+        );
+    }
+
+    /// The standard library's names are known without a module around the file.
+    #[test]
+    fn add_with_delete_of_stdlib_needs_no_module() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.go");
+        let src = "package p\n\nimport \"os\"\n\nvar _ = fmt.Sprint()\n";
+        let got = format(src.as_bytes(), &opts("", path.to_str().unwrap())).unwrap();
+        assert_eq!(String::from_utf8_lossy(&got), src.replace("\"os\"", "\"fmt\""));
+    }
+
+    fn native(src: &str) -> String {
+        match format_outcome(src.as_bytes(), &opts("", "p.go")).unwrap() {
+            FormatOutcome::Formatted(out, _) => String::from_utf8(out).unwrap(),
+            FormatOutcome::NeedsResolver => "deferred".into(),
+        }
+    }
+
+    /// `C.CString` looks like a missing package to goimports, which searches
+    /// the module cache for it and then goes on without. Expected outputs
+    /// measured with golangci-lint 2.16.0.
+    #[test]
+    fn exported_c_name_is_no_missing_import() {
+        let file = |imports: &str, uses: &str| {
+            format!("package p\n\nimport \"C\"\n\n{imports}var _ = C.CString(\"\")\n{uses}")
+        };
+        let clean = file("import \"os\"\n\n", "var _ = os.Args\n");
+        assert_eq!(native(&clean), clean);
+        let alone = file("", "");
+        assert_eq!(native(&alone), alone);
+        // The others are still added and deleted.
+        assert_eq!(native(&file("import \"os\"\n\n", "")), alone);
+        let swapped = native(&file("import \"fmt\"\n\n", "var _ = os.Args\n"));
+        assert_eq!(swapped, clean.replace("\"C\"\n\n", "\"C\"\n"));
+    }
+
+    #[test]
+    fn c_defers_when_something_else_is_unknown() {
+        for src in [
+            // The name of an import, without a module to look it up in.
+            "package p\n\nimport \"C\"\nimport \"example.com/x\"\n\nvar _ = C.CString(x.S)\n",
+            // Another reference.
+            "package p\n\nimport \"C\"\n\nvar _ = C.CString(nosuchpkg.S)\n",
+            // Not a cgo file.
+            "package p\n\nvar _ = C.CString(\"\")\n",
+        ] {
+            assert_eq!(native(src), "deferred", "{src}");
         }
     }
 

@@ -162,24 +162,8 @@ fn ident_name(expr: &Expr) -> Option<&str> {
     }
 }
 
-/// The source text a node occupies, which is what upstream's `Format` prints.
-///
-/// [`expr_text`] renders the tree by hand, and a hand-written printer has
-/// holes — a call with two arguments, a function literal, a composite literal.
-/// A hole there does not merely produce a worse fix: the caller drops the
-/// finding, because it cannot build one. Reading the bytes back has no holes.
-///
-/// syncthing `internal/db/sqlite/folderdb_update.go` is the shape that showed
-/// it: `globIdx := slices.IndexFunc(es, func(e fileRow) bool { … })` followed by
-/// `if globIdx < 0 { globIdx = 0 }` is a `max`, and the whole diagnostic went
-/// missing because the preceding call could not be rendered.
-fn node_text(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<String> {
-    String::from_utf8(node_bytes(pass, pos, end)?).ok()
-}
-
-/// The raw source bytes between two positions — [`node_text`] without the
-/// UTF-8 check, for callers that only scan the bytes (upstream's
-/// `pass.ReadFile` slices, which a Latin-1 comment does not stop).
+/// The raw source bytes between two positions, for callers that only scan them
+/// (upstream's `pass.ReadFile` slices, which a Latin-1 comment does not stop).
 fn node_bytes(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<Vec<u8>> {
     let fset = pass.fset();
     let file = fset.file(pos)?;
@@ -214,42 +198,12 @@ fn node_bytes(pass: &Pass<'_>, pos: guff::Pos, end: guff::Pos) -> Option<Vec<u8>
     Some(src[lo..hi].to_vec())
 }
 
-/// [`expr_text`], falling back to the node's own source text.
+/// `astutil.Format`: go/printer over the pass's `FileSet`. An operand broken
+/// over two lines stays broken in the fix, a comment inside it is dropped.
 fn expr_text_src(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
-    expr_text(expr).or_else(|| node_text(pass, expr.pos(), expr.end()))
+    code::node_text(pass, expr)
 }
 
-fn expr_text(expr: &Expr) -> Option<String> {
-    match expr {
-        Expr::Ident(id) => Some(id.name.clone()),
-        Expr::BasicLit(lit) => Some(lit.value.clone()),
-        Expr::SelectorExpr(sel) => {
-            let x = expr_text(&sel.x)?;
-            Some(format!("{x}.{}", sel.sel.name))
-        }
-        Expr::CallExpr(call) if call.args.len() == 1 => {
-            let fun = expr_text(&call.fun)?;
-            let arg = expr_text(&call.args[0])?;
-            Some(format!("{fun}({arg})"))
-        }
-        Expr::IndexExpr(ix) => {
-            let x = expr_text(&ix.x)?;
-            let index = expr_text(&ix.index)?;
-            Some(format!("{x}[{index}]"))
-        }
-        Expr::BinaryExpr(b) => {
-            let x = expr_text(&b.x)?;
-            let y = expr_text(&b.y)?;
-            Some(format!("{x} {} {y}", b.op))
-        }
-        Expr::UnaryExpr(u) => {
-            let x = expr_text(&u.x)?;
-            Some(format!("{}{x}", u.op))
-        }
-        Expr::ParenExpr(p) => expr_text(&p.x).map(|inner| format!("({inner})")),
-        _ => None,
-    }
-}
 
 fn exprs_equal(a: &Expr, b: &Expr) -> bool {
     match (a, b) {
@@ -396,8 +350,14 @@ fn check_forvar(
         return;
     }
     for stmt in &range_stmt.body.list {
-        let Stmt::AssignStmt(assign) = stmt else {
-            break;
+        let assign = match stmt {
+            Stmt::AssignStmt(assign) => assign,
+            // `if x := x; cond { … }`, when it is the loop's only statement.
+            Stmt::IfStmt(s) if range_stmt.body.list.len() == 1 => match s.init.as_deref() {
+                Some(Stmt::AssignStmt(assign)) => assign,
+                _ => break,
+            },
+            _ => break,
         };
         if !is_loop_var_redecl(assign, &loop_vars) {
             break;
@@ -421,12 +381,7 @@ fn check_forvar(
                 message: "Remove unneeded redeclaration".into(),
                 // `refactor.DeleteStmt`: a redeclaration on a line of its own
                 // takes the line with it.
-                text_edits: refactor::delete_with_line(
-                    file,
-                    refactor::file_source(pass, file),
-                    pos,
-                    end,
-                ),
+                text_edits: refactor::delete_stmt(pass, file, pos, end),
             }],
             related: Vec::new(),
             url: String::new(),
@@ -1817,7 +1772,21 @@ fn minmax_user_func_only_called_directly(pass: &Pass<'_>, func: ObjectId) -> boo
     !discarded && uses == direct
 }
 
-/// Every `if` that is the `else` branch of another `if`, by address.
+/// `allComments`: the comments written in `[start, end]`, one per line.
+fn all_comments(pass: &Pass<'_>, file: &File, start: u32, end: u32) -> String {
+    let mut comments = String::new();
+    for cg in guff_analysis::comments::file_comments(pass, file) {
+        for co in &cg.list {
+            // `astutil.Comments(file, start, end)`: overlapping the range.
+            if co.end().0 as u32 >= start && co.pos().0 as u32 <= end {
+                comments.push_str(&co.text);
+                comments.push('\n');
+            }
+        }
+    }
+    comments
+}
+
 /// `callArg`: a min/max argument preceded by the comments written in
 /// `[start, end]` of the statements it came from (`allComments`, one per line,
 /// on a line of their own), and by `, ` when it is the second.
@@ -1829,16 +1798,7 @@ fn minmax_call_arg(
     start: u32,
     end: u32,
 ) -> String {
-    let mut comments = String::new();
-    for cg in guff_analysis::comments::file_comments(pass, file) {
-        for co in &cg.list {
-            // `astutil.Comments(file, start, end)`: overlapping the range.
-            if co.end().0 as u32 >= start && co.pos().0 as u32 <= end {
-                comments.push_str(&co.text);
-                comments.push('\n');
-            }
-        }
-    }
+    let comments = all_comments(pass, file, start, end);
     format!(
         "{}{}{comments}{arg}",
         if second { ", " } else { "" },
@@ -1852,7 +1812,7 @@ struct FileScan<'a> {
     /// The `if`s that are another `if`'s `else` branch: minmax skips them
     /// (`curIfStmt.ParentEdgeKind() == edge.IfStmt_Else`).
     else_ifs: HashSet<*const IfStmt>,
-    /// The (unparenthesised) identifier on the LHS of every single-LHS `+=`,
+    /// The identifier on the LHS of every single-LHS `+=`,
     /// in preorder: stringsbuilder's candidate scan. Only filled when
     /// `want_add_assigns`.
     add_assign_lhs: Vec<&'a Ident>,
@@ -1872,7 +1832,9 @@ fn scan_file(file: &File, want_add_assigns: bool) -> FileScan<'_> {
             }
             NodeRef::AssignStmt(assign) if want_add_assigns => {
                 if assign.tok == Some(Token::AddAssign) && assign.lhs.len() == 1 {
-                    if let Expr::Ident(id) = unparen_expr(&assign.lhs[0]) {
+                    // `is[*ast.Ident](assign.Lhs[0])`: `(s) += x` is a use,
+                    // but it does not make `s` a candidate.
+                    if let Expr::Ident(id) = &assign.lhs[0] {
                         out.add_assign_lhs.push(id);
                     }
                 }
@@ -2155,15 +2117,11 @@ fn check_fmtappendf(pass: &Pass<'_>, call: &CallExpr, pending: &mut Vec<Diagnost
             }
         }
     }
-    // `expr_text_src`, not `expr_text`: the latter renders a call only when it
-    // has exactly one argument, so `fmt.Sprintf("x: %s", r.UserAgent())` came
-    // back `None` and the *diagnostic* went with it. Upstream splices source
-    // ranges and never has a rendering that can fail. Two of beats' cel tests
-    // are exactly that shape.
+    // The source as it is: upstream edits around the arguments.
     let args: Option<Vec<String>> = inner
         .args
         .iter()
-        .map(|a| expr_text_src(pass, a))
+        .map(|a| String::from_utf8(node_bytes(pass, a.pos(), a.end())?).ok())
         .collect();
     let Some(args) = args else {
         return;
@@ -3201,7 +3159,7 @@ fn slicescontains_cond(
             if !predicate_signature_matches_elem(pass, rng, &call.fun) {
                 return None;
             }
-            let pred_text = expr_text(&call.fun)?;
+            let pred_text = expr_text_src(pass, &call.fun)?;
             // The same `NoEffects(info, arg2)` as the needle above; arg2 is
             // the predicate expression here.
             if expr_has_effects(pass, &call.fun) {
@@ -3666,7 +3624,7 @@ fn check_mapsloop(
     text_edits.push(TextEdit {
         pos,
         end,
-        new_text: format!("{prefix}Copy({m_text}, {x_text})"),
+        new_text: format!("{}{prefix}Copy({m_text}, {x_text})", all_comments(pass, file, pos, end)),
         empty_non_nil: false,
     });
     pending.push(Diagnostic {
@@ -3721,18 +3679,7 @@ fn check_stringsseq(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<D
     let Some(seq_name) = split_or_fields_seq_name(pass, call) else {
         return;
     };
-    let Some(fun_text) = expr_text_src(pass, &call.fun) else {
-        return;
-    };
-    // strings.Split → strings.SplitSeq (replace the selector leaf).
-    let new_fun = if let Some(prefix) = fun_text.rsplit_once('.') {
-        format!("{}.{}", prefix.0, seq_name)
-    } else {
-        seq_name.to_string()
-    };
-    let _ = new_fun;
-    let old_fn_name = fun_text.rsplit_once('.').map_or(fun_text.as_str(), |p| p.1);
-    report_stringsseq(range_stmt, call, old_fn_name, seq_name, pending);
+    report_stringsseq(range_stmt, call, seq_name, pending);
 }
 
 /// The report both spellings share. Upstream names only the *function*, not the
@@ -3741,7 +3688,6 @@ fn check_stringsseq(pass: &Pass<'_>, range_stmt: &RangeStmt, pending: &mut Vec<D
 fn report_stringsseq(
     range_stmt: &RangeStmt,
     call: &CallExpr,
-    old_fn_name: &str,
     seq_name: &str,
     pending: &mut Vec<Diagnostic>,
 ) {
@@ -3776,7 +3722,7 @@ fn report_stringsseq(
         category: String::new(),
         message: format!("Ranging over {seq_name} is more efficient"),
         suggested_fixes: vec![SuggestedFix {
-            message: format!("Replace {old_fn_name} with {seq_name}"),
+            message: format!("Replace {} with {seq_name}", sel.sel.name),
             text_edits,
         }],
         related: Vec::new(),
@@ -3842,11 +3788,7 @@ fn check_stringsseq_block(pass: &Pass<'_>, block: &BlockStmt, pending: &mut Vec<
         let Some(seq_name) = split_or_fields_seq_name(pass, call) else {
             continue;
         };
-        let Some(fun_text) = expr_text_src(pass, &call.fun) else {
-            continue;
-        };
-        let old_fn_name = fun_text.rsplit_once('.').map_or(fun_text.as_str(), |p| p.1);
-        report_stringsseq(range_stmt, call, old_fn_name, seq_name, pending);
+        report_stringsseq(range_stmt, call, seq_name, pending);
     }
 }
 
@@ -4061,17 +4003,16 @@ fn check_waitgroupgo(
                     // `refactor.DeleteStmt`, which takes the line as well —
                     // leaving the span alone strands a line of whitespace where
                     // `wg.Add(1)` used to be.
-                    let src = refactor::file_source(pass, file);
-                    let mut edits = refactor::delete_with_line(
+                    let mut edits = refactor::delete_stmt(
+                        pass,
                         file,
-                        src,
                         add_stmt.x.pos().0 as u32,
                         add_stmt.x.end().0 as u32,
                     );
                     // `slices.Concat(DeleteStmt(add), DeleteStmt(done), …)`:
                     // the `wg.Done()` deletion comes before the `go` rewrite
                     // in the json, though it lies after it in the file.
-                    edits.extend(refactor::delete_with_line(file, src, done_pos, done_end));
+                    edits.extend(refactor::delete_stmt(pass, file, done_pos, done_end));
                     edits.push(TextEdit {
                         pos,
                         end: go_call.pos().0 as u32,
@@ -5210,7 +5151,8 @@ fn test_kind_prefix(name: &str) -> Option<&'static str> {
                 return Some(prefix);
             }
             let first = rest.chars().next()?;
-            if first.is_uppercase() {
+            // `testKind`: only a lower-case letter makes it another name.
+            if !first.is_lowercase() {
                 return Some(prefix);
             }
         }
@@ -5466,10 +5408,9 @@ fn check_testingcontext_list(
                         new_text: format!("{ctx_name} := {test_name}.Context()"),
                         empty_non_nil: false,
                     }];
-                    let src = refactor::file_source(pass, file);
-                    edits.extend(refactor::delete_with_line(
+                    edits.extend(refactor::delete_stmt(
+                        pass,
                         file,
-                        src,
                         defr.defer_.0 as u32,
                         defr.call.end().0 as u32,
                     ));
@@ -5554,11 +5495,11 @@ fn check_bloop(pass: &Pass<'_>, file: &File, pending: &mut Vec<Diagnostic>) {
             match n {
                 NodeRef::FuncLit(_) => false, // don't descend: b.Loop must be in Benchmark goroutine
                 NodeRef::ForStmt(for_stmt) => {
-                    check_bloop_for(pass, body, for_stmt, pending);
+                    check_bloop_for(pass, file, body, for_stmt, pending);
                     true
                 }
                 NodeRef::RangeStmt(range_stmt) => {
-                    check_bloop_range(pass, body, range_stmt, pending);
+                    check_bloop_range(pass, file, body, range_stmt, pending);
                     true
                 }
                 _ => true,
@@ -5603,8 +5544,8 @@ fn count_benchmark_n_refs(pass: &Pass<'_>, body: &BlockStmt) -> usize {
     n
 }
 
-fn is_testing_b_timer_call(pass: &Pass<'_>, call: &CallExpr) -> bool {
-    let Expr::SelectorExpr(sel) = &*call.fun else {
+fn is_testing_b_timer_call(pass: &Pass<'_>, call: &CallExpr, b: &Expr) -> bool {
+    let Expr::SelectorExpr(sel) = unparen_expr(&call.fun) else {
         return false;
     };
     if !matches!(
@@ -5613,10 +5554,17 @@ fn is_testing_b_timer_call(pass: &Pass<'_>, call: &CallExpr) -> bool {
     ) {
         return false;
     }
-    is_testing_b(pass, &sel.x)
+    is_testing_b(pass, &sel.x) && code::equal_syntax(&sel.x, b)
 }
 
-fn bloop_timer_edits(pass: &Pass<'_>, body: &BlockStmt, before: u32) -> Vec<TextEdit> {
+/// Deletes the timer calls on `b` before the loop, each with its line.
+fn bloop_timer_edits(
+    pass: &Pass<'_>,
+    file: &File,
+    body: &BlockStmt,
+    b: &Expr,
+    before: u32,
+) -> Vec<TextEdit> {
     let mut edits = Vec::new();
     walk::inspect(NodeRef::BlockStmt(body), |node| {
         let Some(node) = node else {
@@ -5627,13 +5575,9 @@ fn bloop_timer_edits(pass: &Pass<'_>, body: &BlockStmt, before: u32) -> Vec<Text
             NodeRef::ExprStmt(es) => {
                 if let Expr::CallExpr(call) = &es.x {
                     let pos = es.x.pos().0 as u32;
-                    if pos < before && is_testing_b_timer_call(pass, call) {
-                        edits.push(TextEdit {
-                            pos,
-                            end: es.x.end().0 as u32,
-                            new_text: String::new(),
-                            empty_non_nil: false,
-                        });
+                    if pos < before && is_testing_b_timer_call(pass, call, b) {
+                        let end = es.x.end().0 as u32;
+                        edits.extend(refactor::delete_stmt(pass, file, pos, end));
                     }
                 }
                 true
@@ -5666,6 +5610,7 @@ fn increment_loop_index(pass: &Pass<'_>, for_stmt: &ForStmt) -> Option<ObjectId>
 
 fn check_bloop_for(
     pass: &Pass<'_>,
+    file: &File,
     fn_body: &BlockStmt,
     for_stmt: &ForStmt,
     pending: &mut Vec<Diagnostic>,
@@ -5705,7 +5650,7 @@ fn check_bloop_for(
         }
     }
 
-    let mut edits = bloop_timer_edits(pass, fn_body, del_pos);
+    let mut edits = bloop_timer_edits(pass, file, fn_body, b_recv, del_pos);
     edits.push(TextEdit {
         pos: del_pos,
         end: del_end,
@@ -5731,6 +5676,7 @@ fn check_bloop_for(
 
 fn check_bloop_range(
     pass: &Pass<'_>,
+    file: &File,
     fn_body: &BlockStmt,
     range_stmt: &RangeStmt,
     pending: &mut Vec<Diagnostic>,
@@ -5752,7 +5698,7 @@ fn check_bloop_range(
 
     let del_pos = range_stmt.range_.0 as u32;
     let del_end = range_stmt.x.end().0 as u32;
-    let mut edits = bloop_timer_edits(pass, fn_body, del_pos);
+    let mut edits = bloop_timer_edits(pass, file, fn_body, b_recv, del_pos);
     edits.push(TextEdit {
         pos: del_pos,
         end: del_end,
@@ -8122,8 +8068,7 @@ fn check_errorsastype(
     );
 
     // `refactor.DeleteStmt`: the declaration goes with its line.
-    let mut text_edits =
-        refactor::delete_with_line(file, refactor::file_source(pass, file), decl_pos, decl_end);
+    let mut text_edits = refactor::delete_stmt(pass, file, decl_pos, decl_end);
     text_edits.extend([
         TextEdit {
             pos: call.pos().0 as u32,
@@ -8212,46 +8157,8 @@ fn unparen_expr(expr: &Expr) -> &Expr {
     }
 }
 
-fn expr_is_obj(pass: &Pass<'_>, expr: &Expr, obj: ObjectId) -> bool {
-    match unparen_expr(expr) {
-        Expr::Ident(id) => ident_obj(pass, id) == Some(obj),
-        _ => false,
-    }
-}
-
 fn is_empty_string_expr(pass: &Pass<'_>, expr: &Expr) -> bool {
     code::expr_to_string(pass, expr).is_some_and(|s| s.is_empty())
-}
-
-fn stmt_list_contains_assign<'a>(list: &'a [Stmt], assign: &AssignStmt) -> bool {
-    let want = assign.tok_pos.0;
-    list.iter().any(|s| match s {
-        Stmt::AssignStmt(a) => a.tok_pos.0 == want,
-        _ => false,
-    })
-}
-
-fn short_decl_in_unrestricted_list(file: &File, assign: &AssignStmt) -> bool {
-    let mut ok = false;
-    walk::inspect(NodeRef::File(file), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        match n {
-            NodeRef::BlockStmt(b) if stmt_list_contains_assign(&b.list, assign) => {
-                ok = true;
-            }
-            NodeRef::CaseClause(c) if stmt_list_contains_assign(&c.body, assign) => {
-                ok = true;
-            }
-            NodeRef::CommClause(c) if stmt_list_contains_assign(&c.body, assign) => {
-                ok = true;
-            }
-            _ => {}
-        }
-        true
-    });
-    ok
 }
 
 enum StringsBuilderDecl<'a> {
@@ -8312,366 +8219,189 @@ fn stringsbuilder_init_uses_outer(
     used
 }
 
-fn find_stringsbuilder_decl<'a>(
-    pass: &Pass<'_>,
-    file: &'a File,
+/// One candidate variable of `check_stringsbuilder`, with what
+/// `collect_stringsbuilder_vars` found about it: `index.Def(v)` when the
+/// declaration has a form the fix can rewrite, and `index.Uses(v)`.
+struct StringsBuilderVar<'a> {
     obj: ObjectId,
-) -> Option<StringsBuilderDecl<'a>> {
-    let mut found = None;
-    walk::inspect(NodeRef::File(file), |n| {
-        let Some(n) = n else {
-            return true;
-        };
-        match n {
-            NodeRef::AssignStmt(assign)
-                if assign.tok == Some(Token::DEFINE)
-                    && assign.lhs.len() == 1
-                    && assign.rhs.len() == 1
-                    && expr_is_obj(pass, &assign.lhs[0], obj) =>
-            {
-                if short_decl_in_unrestricted_list(file, assign) {
-                    found = Some(StringsBuilderDecl::Short {
-                        assign,
-                        empty_init: is_empty_string_expr(pass, &assign.rhs[0]),
-                    });
-                }
-            }
-            NodeRef::DeclStmt(ds) => {
-                let Decl::GenDecl(gd) = &ds.decl else {
-                    return true;
-                };
-                if gd.tok != Some(Token::VAR) {
-                    return true;
-                }
-                // Spec containing obj must be the last child (paren form constraint).
-                let Some(Spec::ValueSpec(spec)) = gd.specs.last() else {
-                    return true;
-                };
-                if spec.names.len() != 1 || ident_obj(pass, &spec.names[0]) != Some(obj) {
-                    return true;
-                }
-                // Reject multi-name specs earlier in the decl; only last may be ours.
-                if gd.specs.len() > 1 {
-                    for earlier in &gd.specs[..gd.specs.len() - 1] {
-                        if let Spec::ValueSpec(vs) = earlier {
-                            if vs.names.iter().any(|n| ident_obj(pass, n) == Some(obj)) {
-                                return true;
-                            }
-                        }
-                    }
-                }
-                found = Some(StringsBuilderDecl::Var { decl: gd, spec });
-            }
-            _ => {}
-        }
-        true
-    });
-    found
+    pos: u32,
+    name: String,
+    decl: Option<StringsBuilderDecl<'a>>,
+    /// In preorder, the order of `index.Uses`.
+    uses: Vec<StringsBuilderUse<'a>>,
 }
 
-struct StringsBuilderUses {
-    num_loop_assigns: usize,
-    first_loop_assign_pos: u32,
-    first_loop_assign_end: u32,
-    seen_rvalue: bool,
-    reject: bool,
+/// A use of a candidate, classified by the edge above its enclosing
+/// parentheses.
+enum StringsBuilderUse<'a> {
+    /// `s += expr`; `in_loop` if a loop stands between it and the declaration.
+    AddAssign { assign: &'a AssignStmt, in_loop: bool },
+    /// Any other assignment that has `s` on its left, or `&s`.
+    Reject,
+    /// Everything else, a range statement's `for s = range` included. `end` is
+    /// past the parentheses: `(s)` becomes `(s).String()`.
+    Rvalue { end: u32 },
+}
+
+/// Fills in `vars`, which are in source order, from one walk of each
+/// top-level declaration that holds any of them. A local variable is not
+/// visible outside the declaration it is in.
+fn collect_stringsbuilder_vars<'a>(
+    pass: &Pass<'_>,
+    file: &'a File,
+    vars: &mut [StringsBuilderVar<'a>],
+) {
+    let Some(info) = pass.types_info() else {
+        return;
+    };
+    let mut stack = Vec::new();
+    let mut rest = vars;
+    for decl in &file.decls {
+        let node = walk::decl_ref(decl);
+        let end = decl.end().0 as u32;
+        let n = rest.iter().take_while(|v| v.pos < end).count();
+        let (here, later) = std::mem::take(&mut rest).split_at_mut(n);
+        rest = later;
+        if !here.is_empty() {
+            walk::preorder_stack(node, &mut stack, |n, anc| {
+                let NodeRef::Ident(id) = n else {
+                    return true;
+                };
+                // Comparing names first leaves few identifiers to look up.
+                if !here.iter().any(|v| id.name == v.name) {
+                    return true;
+                }
+                if let Some(obj) = info.uses.get(&id.id) {
+                    if let Some(v) = here.iter_mut().find(|v| v.obj == *obj) {
+                        v.uses.push(stringsbuilder_use(id, anc, v.pos));
+                    }
+                } else if let Some(Some(obj)) = info.defs.get(&id.id) {
+                    if let Some(v) = here.iter_mut().find(|v| v.obj == *obj) {
+                        v.decl = stringsbuilder_decl(pass, anc);
+                    }
+                }
+                true
+            });
+        }
+        if rest.is_empty() {
+            return;
+        }
+    }
+}
+
+/// The declaration forms the fix can rewrite. `anc` is the path down to the
+/// defining identifier.
+fn stringsbuilder_decl<'a>(
+    pass: &Pass<'_>,
+    anc: &[NodeRef<'a>],
+) -> Option<StringsBuilderDecl<'a>> {
+    let [.., grandparent, parent] = *anc else {
+        return None;
+    };
+    match (grandparent, parent) {
+        // `if s := f(); …` has no room for two statements. These three do;
+        // upstream asks for the node only, so the `s := <-c` of a comm clause
+        // passes too.
+        (
+            NodeRef::BlockStmt(_) | NodeRef::CaseClause(_) | NodeRef::CommClause(_),
+            NodeRef::AssignStmt(assign),
+        ) if assign.lhs.len() == 1 && assign.rhs.len() == 1 => Some(StringsBuilderDecl::Short {
+            assign,
+            empty_init: is_empty_string_expr(pass, &assign.rhs[0]),
+        }),
+        // The spec must be the last of its group.
+        (NodeRef::GenDecl(decl), NodeRef::ValueSpec(spec))
+            if spec.names.len() == 1
+                && matches!(decl.specs.last(), Some(Spec::ValueSpec(last)) if std::ptr::eq(last, spec)) =>
+        {
+            Some(StringsBuilderDecl::Var { decl, spec })
+        }
+        _ => None,
+    }
+}
+
+/// `anc` is the path down to `id`, a use of the variable declared at `var_pos`.
+fn stringsbuilder_use<'a>(id: &Ident, anc: &[NodeRef<'a>], var_pos: u32) -> StringsBuilderUse<'a> {
+    // `curUse.UnparenEnclosing()`
+    let mut pos = id.pos().0;
+    let mut end = id.end().0;
+    let mut up = anc;
+    while let [above @ .., NodeRef::ParenExpr(p)] = up {
+        pos = p.lparen.0;
+        end = p.rparen.0 + 1;
+        up = above;
+    }
+    match up.last() {
+        Some(NodeRef::AssignStmt(assign)) if pos < assign.tok_pos.0 => {
+            if assign.tok != Some(Token::AddAssign) {
+                return StringsBuilderUse::Reject;
+            }
+            let in_loop = up.iter().any(|n| match n {
+                NodeRef::ForStmt(f) => f.for_.0 as u32 >= var_pos,
+                NodeRef::RangeStmt(r) => r.for_.0 as u32 >= var_pos,
+                _ => false,
+            });
+            StringsBuilderUse::AddAssign { assign, in_loop }
+        }
+        Some(NodeRef::UnaryExpr(u)) if u.op == Token::AND => StringsBuilderUse::Reject,
+        _ => StringsBuilderUse::Rvalue { end: end as u32 },
+    }
+}
+
+/// What the uses of an accepted variable come to.
+struct StringsBuilderFix<'a> {
+    /// The first `+=` within a loop, which is what gets reported.
+    loop_assign: &'a AssignStmt,
     edits: Vec<TextEdit>,
+    /// Closing parentheses, after every other edit: one may share its position
+    /// with a `.String()`, which has to come first.
     post_edits: Vec<TextEdit>,
 }
 
-/// `.String()` goes after the use with its parentheses
-/// (`astutil.UnparenEnclosingCursor`): `(s)` becomes `(s).String()`.
-fn record_rvalue_use(expr: &Expr, uses: &mut StringsBuilderUses) {
-    uses.seen_rvalue = true;
-    let end = expr.end().0 as u32;
-    uses.edits.push(TextEdit {
-        pos: end,
+/// Every use but the last ones is `s += expr`, at least one of them in a loop
+/// that does not hold the declaration, and what follows only reads `s`.
+fn stringsbuilder_fix<'a>(uses: &[StringsBuilderUse<'a>]) -> Option<StringsBuilderFix<'a>> {
+    let edit = |pos: u32, end: u32, new_text: &str| TextEdit {
+        pos,
         end,
-        new_text: ".String()".into(),
+        new_text: new_text.into(),
         empty_non_nil: false,
-    });
-}
-
-fn walk_expr_for_var_uses(
-    pass: &Pass<'_>,
-    expr: &Expr,
-    obj: ObjectId,
-    var_pos: u32,
-    in_loop: bool,
-    uses: &mut StringsBuilderUses,
-) {
-    match expr {
-        Expr::ParenExpr(p) => {
-            if matches!(unparen_expr(expr), Expr::Ident(id) if ident_obj(pass, id) == Some(obj)) {
-                record_rvalue_use(expr, uses);
-            } else {
-                walk_expr_for_var_uses(pass, &p.x, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::UnaryExpr(u) if u.op == Token::AND => {
-            if expr_is_obj(pass, &u.x, obj) {
-                uses.reject = true;
-                return;
-            }
-            walk_expr_for_var_uses(pass, &u.x, obj, var_pos, in_loop, uses);
-        }
-        Expr::Ident(id) => {
-            if ident_obj(pass, id) == Some(obj) {
-                record_rvalue_use(expr, uses);
-            }
-        }
-        Expr::CallExpr(c) => {
-            walk_expr_for_var_uses(pass, &c.fun, obj, var_pos, in_loop, uses);
-            for a in &c.args {
-                walk_expr_for_var_uses(pass, a, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::SelectorExpr(s) => walk_expr_for_var_uses(pass, &s.x, obj, var_pos, in_loop, uses),
-        Expr::IndexExpr(i) => {
-            walk_expr_for_var_uses(pass, &i.x, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &i.index, obj, var_pos, in_loop, uses);
-        }
-        Expr::SliceExpr(s) => {
-            walk_expr_for_var_uses(pass, &s.x, obj, var_pos, in_loop, uses);
-            if let Some(e) = &s.low {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-            if let Some(e) = &s.high {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-            if let Some(e) = &s.max {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::BinaryExpr(b) => {
-            walk_expr_for_var_uses(pass, &b.x, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &b.y, obj, var_pos, in_loop, uses);
-        }
-        Expr::StarExpr(s) => walk_expr_for_var_uses(pass, &s.x, obj, var_pos, in_loop, uses),
-        Expr::UnaryExpr(u) => walk_expr_for_var_uses(pass, &u.x, obj, var_pos, in_loop, uses),
-        Expr::KeyValueExpr(kv) => {
-            walk_expr_for_var_uses(pass, &kv.key, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &kv.value, obj, var_pos, in_loop, uses);
-        }
-        Expr::CompositeLit(c) => {
-            if let Some(t) = &c.ty {
-                walk_expr_for_var_uses(pass, t, obj, var_pos, in_loop, uses);
-            }
-            for e in &c.elts {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::FuncLit(f) => {
-            for s in &f.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::TypeAssertExpr(t) => {
-            walk_expr_for_var_uses(pass, &t.x, obj, var_pos, in_loop, uses);
-            if let Some(ty) = &t.ty {
-                walk_expr_for_var_uses(pass, ty, obj, var_pos, in_loop, uses);
-            }
-        }
-        Expr::IndexListExpr(i) => {
-            walk_expr_for_var_uses(pass, &i.x, obj, var_pos, in_loop, uses);
-            for idx in &i.indices {
-                walk_expr_for_var_uses(pass, idx, obj, var_pos, in_loop, uses);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn walk_stmt_for_var_uses(
-    pass: &Pass<'_>,
-    stmt: &Stmt,
-    obj: ObjectId,
-    var_pos: u32,
-    in_loop: bool,
-    uses: &mut StringsBuilderUses,
-) {
-    if uses.reject {
-        return;
-    }
-    match stmt {
-        Stmt::AssignStmt(assign) => {
-            let lhs_is_ours = assign.lhs.len() == 1 && expr_is_obj(pass, &assign.lhs[0], obj);
-            if lhs_is_ours {
-                if assign.tok == Some(Token::DEFINE) {
-                    // Declaration site of `obj` — not a later assignment.
-                    return;
+    };
+    let mut loop_assign = None;
+    let mut seen_rvalue = false;
+    let mut edits = Vec::new();
+    let mut post_edits = Vec::new();
+    for u in uses {
+        match *u {
+            StringsBuilderUse::Reject => return None,
+            StringsBuilderUse::AddAssign { assign, in_loop } => {
+                if seen_rvalue {
+                    return None;
                 }
-                if assign.tok == Some(Token::AddAssign) {
-                    if uses.seen_rvalue {
-                        uses.reject = true;
-                        return;
-                    }
-                    if in_loop {
-                        uses.num_loop_assigns += 1;
-                        if uses.first_loop_assign_pos == 0 {
-                            uses.first_loop_assign_pos = assign.lhs[0].pos().0 as u32;
-                            uses.first_loop_assign_end = assign
-                                .rhs
-                                .last()
-                                .map(|e| e.end().0 as u32)
-                                .unwrap_or(assign.tok_pos.0 as u32);
-                        }
-                    }
-                    // s +=          expr  →  s.WriteString(expr)
-                    uses.edits.push(TextEdit {
-                        pos: assign.lhs[0].end().0 as u32,
-                        end: assign.rhs[0].pos().0 as u32,
-                        new_text: ".WriteString(".into(),
-                        empty_non_nil: false,
-                    });
-                    let assign_end = assign
-                        .rhs
-                        .last()
-                        .map(|e| e.end().0 as u32)
-                        .unwrap_or(assign.tok_pos.0 as u32);
-                    uses.post_edits.push(TextEdit {
-                        pos: assign_end,
-                        end: assign_end,
-                        new_text: ")".into(),
-                        empty_non_nil: false,
-                    });
-                    if assign.rhs.len() == 1 {
-                        walk_expr_for_var_uses(pass, &assign.rhs[0], obj, var_pos, in_loop, uses);
-                    }
-                } else {
-                    // Direct assignment of s after decl — reject.
-                    uses.reject = true;
+                if in_loop && loop_assign.is_none() {
+                    loop_assign = Some(assign);
                 }
-                return;
+                let rhs = assign.rhs.first()?;
+                // s +=          expr  →  s.WriteString(expr)
+                edits.push(edit(
+                    assign.lhs[0].end().0 as u32,
+                    rhs.pos().0 as u32,
+                    ".WriteString(",
+                ));
+                let end = rhs.end().0 as u32;
+                post_edits.push(edit(end, end, ")"));
             }
-            for e in assign.lhs.iter().chain(assign.rhs.iter()) {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::DeclStmt(ds) => {
-            // Skip the defining ValueSpec for `obj`; still walk other inits.
-            if let Decl::GenDecl(gd) = &ds.decl {
-                for spec in &gd.specs {
-                    if let Spec::ValueSpec(vs) = spec {
-                        let defines_ours = vs.names.iter().any(|n| ident_obj(pass, n) == Some(obj));
-                        if defines_ours {
-                            continue;
-                        }
-                        for v in &vs.values {
-                            walk_expr_for_var_uses(pass, v, obj, var_pos, in_loop, uses);
-                        }
-                    }
-                }
+            StringsBuilderUse::Rvalue { end } => {
+                seen_rvalue = true;
+                edits.push(edit(end, end, ".String()"));
             }
         }
-        Stmt::ExprStmt(e) => walk_expr_for_var_uses(pass, &e.x, obj, var_pos, in_loop, uses),
-        Stmt::ReturnStmt(r) => {
-            for e in &r.results {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::GoStmt(g) => {
-            walk_expr_for_var_uses(pass, &g.call.fun, obj, var_pos, in_loop, uses);
-            for a in &g.call.args {
-                walk_expr_for_var_uses(pass, a, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::DeferStmt(d) => {
-            walk_expr_for_var_uses(pass, &d.call.fun, obj, var_pos, in_loop, uses);
-            for a in &d.call.args {
-                walk_expr_for_var_uses(pass, a, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::SendStmt(s) => {
-            walk_expr_for_var_uses(pass, &s.chan_, obj, var_pos, in_loop, uses);
-            walk_expr_for_var_uses(pass, &s.value, obj, var_pos, in_loop, uses);
-        }
-        Stmt::IncDecStmt(i) => walk_expr_for_var_uses(pass, &i.x, obj, var_pos, in_loop, uses),
-        Stmt::IfStmt(i) => {
-            if let Some(init) = &i.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, in_loop, uses);
-            }
-            walk_expr_for_var_uses(pass, &i.cond, obj, var_pos, in_loop, uses);
-            for s in &i.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-            if let Some(e) = &i.else_ {
-                walk_stmt_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::BlockStmt(b) => {
-            for s in &b.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::ForStmt(f) => {
-            let loop_now = in_loop || (f.for_.0 as u32) >= var_pos;
-            if let Some(init) = &f.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, loop_now, uses);
-            }
-            if let Some(cond) = &f.cond {
-                walk_expr_for_var_uses(pass, cond, obj, var_pos, loop_now, uses);
-            }
-            if let Some(post) = &f.post {
-                walk_stmt_for_var_uses(pass, post, obj, var_pos, loop_now, uses);
-            }
-            for s in &f.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, loop_now, uses);
-            }
-        }
-        Stmt::RangeStmt(r) => {
-            let loop_now = in_loop || (r.for_.0 as u32) >= var_pos;
-            walk_expr_for_var_uses(pass, &r.x, obj, var_pos, loop_now, uses);
-            for s in &r.body.list {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, loop_now, uses);
-            }
-        }
-        Stmt::SwitchStmt(s) => {
-            if let Some(init) = &s.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, in_loop, uses);
-            }
-            if let Some(tag) = &s.tag {
-                walk_expr_for_var_uses(pass, tag, obj, var_pos, in_loop, uses);
-            }
-            for c in &s.body.list {
-                walk_stmt_for_var_uses(pass, c, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::TypeSwitchStmt(s) => {
-            if let Some(init) = &s.init {
-                walk_stmt_for_var_uses(pass, init, obj, var_pos, in_loop, uses);
-            }
-            walk_stmt_for_var_uses(pass, &s.assign, obj, var_pos, in_loop, uses);
-            for c in &s.body.list {
-                walk_stmt_for_var_uses(pass, c, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::CaseClause(c) => {
-            for e in &c.list {
-                walk_expr_for_var_uses(pass, e, obj, var_pos, in_loop, uses);
-            }
-            for s in &c.body {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::SelectStmt(s) => {
-            for c in &s.body.list {
-                walk_stmt_for_var_uses(pass, c, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::CommClause(c) => {
-            if let Some(comm) = &c.comm {
-                walk_stmt_for_var_uses(pass, comm, obj, var_pos, in_loop, uses);
-            }
-            for s in &c.body {
-                walk_stmt_for_var_uses(pass, s, obj, var_pos, in_loop, uses);
-            }
-        }
-        Stmt::LabeledStmt(l) => {
-            walk_stmt_for_var_uses(pass, &l.stmt, obj, var_pos, in_loop, uses);
-        }
-        _ => {}
     }
+    Some(StringsBuilderFix {
+        loop_assign: loop_assign.filter(|_| seen_rvalue)?,
+        edits,
+        post_edits,
+    })
 }
 
 /// The declaration edits, with the `strings` import edits ahead of them.
@@ -8821,98 +8551,63 @@ fn check_stringsbuilder(
     }
 
     // Candidates: local string vars on the LHS of some `+=` (collected by
-    // `scan_file`).
-    let mut candidates: HashSet<ObjectId> = HashSet::new();
+    // `scan_file`), in source order.
+    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+        return;
+    };
+    let mut vars: Vec<StringsBuilderVar<'_>> = Vec::new();
     for id in add_assign_lhs {
         let Some(obj) = ident_obj(pass, id) else {
             continue;
         };
-        if is_local_string_var(pass, obj) {
-            candidates.insert(obj);
+        if is_local_string_var(pass, obj) && !vars.iter().any(|v| v.obj == obj) {
+            vars.push(StringsBuilderVar {
+                obj,
+                pos: obj.pos(&artifacts.objects),
+                name: obj.name(&artifacts.objects).to_string(),
+                decl: None,
+                uses: Vec::new(),
+            });
         }
     }
-
-    let mut ordered: Vec<ObjectId> = candidates.into_iter().collect();
-    if let Some(artifacts) = pass.pkg().type_artifacts.as_ref() {
-        ordered.sort_by_key(|o| o.pos(&artifacts.objects));
+    if vars.is_empty() {
+        return;
     }
+    vars.sort_by_key(|v| v.pos);
+    collect_stringsbuilder_vars(pass, file, &mut vars);
 
     let mut last_edit_end: Option<u32> = None;
-    for obj in ordered {
-        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-            continue;
-        };
-        let var_pos = obj.pos(&artifacts.objects);
-        let ObjectData::Var(v) = artifacts.objects.get(obj) else {
-            continue;
-        };
-        let var_name = v.name().to_string();
-
-        if let Some(end) = last_edit_end {
-            if var_pos < end {
-                continue; // overlapping fix span
-            }
+    for var in &vars {
+        if last_edit_end.is_some_and(|end| var.pos < end) {
+            continue; // overlapping fix span
         }
-
-        let Some(decl) = find_stringsbuilder_decl(pass, file, obj) else {
+        let Some(decl) = &var.decl else {
+            continue;
+        };
+        let Some(fix) = stringsbuilder_fix(&var.uses) else {
             continue;
         };
         // x/tools v0.53: declaring the Builder before the initializer would
         // shadow any reference to the outer object of the same name. An
         // empty string initializer is discarded, so its bindings do not
         // matter.
-        if stringsbuilder_init_uses_outer(pass, &decl, &var_name, var_pos) {
+        if stringsbuilder_init_uses_outer(pass, decl, &var.name, var.pos) {
             continue;
         }
-
-        let mut uses = StringsBuilderUses {
-            num_loop_assigns: 0,
-            first_loop_assign_pos: 0,
-            first_loop_assign_end: 0,
-            seen_rvalue: false,
-            reject: false,
-            edits: Vec::new(),
-            post_edits: Vec::new(),
-        };
-
-        // Walk the enclosing function body (or file decls) for uses.
-        walk::inspect(NodeRef::File(file), |n| {
-            let Some(n) = n else {
-                return true;
-            };
-            match n {
-                NodeRef::FuncDecl(fd) => {
-                    if let Some(body) = &fd.body {
-                        for s in &body.list {
-                            walk_stmt_for_var_uses(pass, s, obj, var_pos, false, &mut uses);
-                        }
-                    }
-                    false // don't descend via default; we handled body
-                }
-                NodeRef::FuncLit(_) => true, // handled via stmt walk when nested
-                _ => true,
-            }
-        });
-
-        if uses.reject || !uses.seen_rvalue || uses.num_loop_assigns == 0 {
-            continue;
-        }
-
-        let Some(mut edits) =
-            build_stringsbuilder_decl_edits(pass, file, &decl, &var_name, var_pos)
+        let Some(mut edits) = build_stringsbuilder_decl_edits(pass, file, decl, &var.name, var.pos)
         else {
             continue;
         };
-        edits.append(&mut uses.edits);
-        edits.append(&mut uses.post_edits);
+        edits.extend(fix.edits);
+        edits.extend(fix.post_edits);
 
         // `lastEditEnd = edits[len(edits)-1].End` — the last edit appended (a
         // `)` closing the last `+=`), not the furthest one.
         last_edit_end = edits.last().map(|e| e.end);
 
         pending.push(Diagnostic {
-            pos: uses.first_loop_assign_pos,
-            end: uses.first_loop_assign_end,
+            pos: fix.loop_assign.lhs[0].pos().0 as u32,
+            end: fix.loop_assign.rhs[0].end().0 as u32,
             category: String::new(),
             message: "using string += string in a loop is inefficient".into(),
             suggested_fixes: vec![SuggestedFix {
@@ -9802,6 +9497,10 @@ fn atomictypes_has_kv_key_use(pass: &Pass<'_>, obj: ObjectId) -> bool {
     hit
 }
 
+fn atomictypes_obj_pos(pass: &Pass<'_>, obj: ObjectId) -> u32 {
+    pass.pkg().type_artifacts.as_ref().map_or(0, |a| obj.pos(&a.objects))
+}
+
 fn atomictypes_use_count(pass: &Pass<'_>, obj: ObjectId) -> usize {
     let Some(info) = pass.types_info() else {
         return 0;
@@ -9902,6 +9601,9 @@ fn check_atomictypes(pass: &Pass<'_>, pending: &mut Vec<Diagnostic>) {
     // the atomic type. Such a literal names no field, so the field's uses
     // never show it.
     let unkeyed_fields = atomictypes_unkeyed_fields(pass);
+    // `for v, funcName := range vars`, a map: in source order here.
+    let mut cands: Vec<(ObjectId, AtomicCand<'_>)> = cands.into_iter().collect();
+    cands.sort_by_cached_key(|(obj, _)| atomictypes_obj_pos(pass, *obj));
     for (obj, cand) in cands {
         if unkeyed_fields.contains(&obj) {
             continue;

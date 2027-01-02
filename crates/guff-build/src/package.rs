@@ -39,6 +39,12 @@ pub struct Package {
     pub ignored_go_files: Vec<String>,
     /// `.go` files with detected problems.
     pub invalid_go_files: Vec<String>,
+    /// Sources that only a package with cgo or SWIG may have, in one that has
+    /// neither: the language `cmd/go` names in its error, and the files.
+    pub misplaced_sources: Option<(&'static str, Vec<String>)>,
+    /// `UsesSwig`, of a package without cgo files: the build adds a Go file for
+    /// each `.swig` and `.swigcxx`, so it needs none of its own.
+    pub uses_swig: bool,
     /// `_test.go` files in the package.
     pub test_go_files: Vec<String>,
     /// `_test.go` files with `package foo_test`.
@@ -109,6 +115,12 @@ impl Package {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoGoError {
     pub dir: PathBuf,
+    /// `IgnoredGoFiles`: what a build constraint or the file name leaves out.
+    /// Without the test files when those were not asked for.
+    pub ignored_go_files: Vec<String>,
+    /// `Name`: set by the files that import "C" when cgo is off, which are
+    /// read before they are left out.
+    pub name: String,
 }
 
 impl std::fmt::Display for NoGoError {
@@ -148,6 +160,9 @@ impl std::error::Error for MultiplePackageError {}
 pub enum BuildError {
     Io(std::io::Error),
     NoGo(NoGoError),
+    /// No file of the directory could be classified, and at least one of them
+    /// because its package clause does not parse.
+    InvalidGoFiles(PathBuf, Vec<String>),
     MultiplePackages(MultiplePackageError),
     Match(crate::match_file::MatchError),
     Import(String),
@@ -158,6 +173,9 @@ impl std::fmt::Display for BuildError {
         match self {
             BuildError::Io(e) => write!(f, "{e}"),
             BuildError::NoGo(e) => write!(f, "{e}"),
+            BuildError::InvalidGoFiles(dir, files) => {
+                write!(f, "invalid Go files in {}: {}", dir.display(), files.join(" "))
+            }
             BuildError::MultiplePackages(e) => write!(f, "{e}"),
             BuildError::Match(e) => write!(f, "{e}"),
             BuildError::Import(msg) => f.write_str(msg),
@@ -172,7 +190,7 @@ impl std::error::Error for BuildError {
             BuildError::NoGo(e) => Some(e),
             BuildError::MultiplePackages(e) => Some(e),
             BuildError::Match(e) => Some(e),
-            BuildError::Import(_) => None,
+            BuildError::Import(_) | BuildError::InvalidGoFiles(..) => None,
         }
     }
 }

@@ -5,13 +5,16 @@
 use std::sync::OnceLock;
 
 use guff_pattern::{must_parse, Pattern};
-use guff_analysis::callcheck::is_slice_type;
 use guff_analysis::passes::inspect;
 use guff_analysis::code;
 use guff_analysis::{
     entry_mask, match_pattern, match_pos, AnalysisResult, Analyzer, Diagnostic, Pass, RunError,
     RunFn, SuggestedFix, TextEdit,
 };
+
+use guff_types::TypeData;
+
+use crate::astutil::all_terms;
 
 static PAT: OnceLock<Pattern> = OnceLock::new();
 
@@ -43,10 +46,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         else {
             return;
         };
-        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-            return;
-        };
-        if !is_slice_type(&artifacts.types, typ) {
+        if !all_terms(pass, typ, |t| matches!(t, TypeData::Slice(_))) {
             return;
         }
         // `code.EditMatch` with `(CallExpr (Ident "copy") [(SliceExpr slice nil

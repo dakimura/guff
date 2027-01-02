@@ -15,7 +15,7 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
-use crate::render::{render_expr, render_node};
+use crate::render::render_expr;
 
 fn allowed_negation(value: i64, op: Token) -> Option<bool> {
     static ALLOWED: OnceLock<HashMap<i64, HashMap<Token, bool>>> = OnceLock::new();
@@ -84,24 +84,18 @@ fn check_binary(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(u32, String, Sugg
     }
 
     // `edit.ReplaceWithNode(fset, node, r)`: the whole comparison becomes the
-    // built node. The message keeps its own renderer; the fix prints through
-    // `format.Node`, as upstream's edit path does, because this text is written
-    // to the file.
-    let replacement = render_node(pass, &replacement_expr)
-        .unwrap_or_else(|| render_expr(&replacement_expr));
+    // built node, which the message quotes too.
+    let replacement = render_expr(pass, &replacement_expr);
     Some((
         expr.x.pos().0 as u32,
-        format!(
-            "should use {} instead",
-            render_expr(&replacement_expr)
-        ),
+        format!("should use {replacement} instead"),
         // `edit.Fix(fmt.Sprintf("Simplify use of %s", report.Render(pass,
         // call.Fun)), …)`: the callee as written — `strings.IndexRune`,
         // `bytes.Index` — not a fixed name.
         SuggestedFix {
             message: format!(
                 "Simplify use of {}",
-                render_node(pass, &call.fun).unwrap_or_else(|| render_expr(&call.fun))
+                render_expr(pass, &call.fun)
             ),
             text_edits: vec![TextEdit {
                 pos: expr.x.pos().0 as u32,

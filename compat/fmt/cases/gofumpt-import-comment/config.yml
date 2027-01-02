@@ -1,0 +1,7 @@
+# The rules see the imports in source order. Sorting them first moves the comment
+# behind the dot to another place.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

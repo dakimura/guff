@@ -4,21 +4,36 @@
 
 use std::sync::OnceLock;
 
-use guff_pattern::{must_parse, Pattern};
+use guff::ast::Expr;
+use guff::commentmap::node_end;
+use guff::walk::NodeRef;
 use guff_analysis::passes::inspect;
-use guff_analysis::code;
 use guff_analysis::{
     match_pos, matches, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix,
     TextEdit,
 };
+use guff_pattern::{must_parse, Pattern};
+use guff_types::arena::ObjectData;
 
-
-
+use crate::render::render_expr;
 
 static PAT: OnceLock<Pattern> = OnceLock::new();
 
 fn pat() -> &'static Pattern {
-    PAT.get_or_init(|| must_parse(r#"(UnaryExpr "-" (BasicLit "FLOAT" "0.0"))"#))
+    PAT.get_or_init(|| {
+        must_parse(
+            r#"(Or
+                (UnaryExpr
+                    "-"
+                    (BasicLit "FLOAT" "0.0"))
+                (UnaryExpr
+                    "-"
+                    (CallExpr conv@(Object (Or "float32" "float64")) lit@(Or (BasicLit "INT" "0") (BasicLit "FLOAT" "0.0"))))
+                (CallExpr
+                    conv@(Object (Or "float32" "float64"))
+                    (UnaryExpr "-" lit@(BasicLit "INT" "0"))))"#,
+        )
+    })
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -26,45 +41,54 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "SA4026 requires inspect analyzer".to_string())?
         .clone();
-    let mut pending: Vec<(u32, u32, String)> = Vec::new();
-    matches(pass, &inspect, pat(), |node, _| {
-        // `edit.ReplaceWithString(node, "math.Copysign(0, -1)")`. Upstream does
-        // not add the `math` import, so a file that lacks it stops compiling —
-        // its own choice, and matching it means making the same one.
-        let end = match node {
-            guff::walk::NodeRef::UnaryExpr(u) => u.x.end().0 as u32,
-            _ => 0,
+    let mut pending: Vec<Diagnostic> = Vec::new();
+    matches(pass, &inspect, pat(), |node, m| {
+        let expr = match node {
+            NodeRef::UnaryExpr(u) => Expr::UnaryExpr(u.clone()),
+            NodeRef::CallExpr(c) => Expr::CallExpr(c.clone()),
+            _ => return true,
         };
-        pending.push((
-            match_pos(node),
-            end,
-            "in Go, the floating-point literal '-0.0' is the same as '0.0', it does not produce a negative zero".into(),
-        ));
-        true
-    });
-    for (pos, end, message) in pending {
-        if end == 0 {
-            pass.reportf(pos, message);
-            continue;
-        }
-        pass.report(Diagnostic {
-            pos,
+        // `m.State["conv"].(*types.TypeName)`: a variable may be called float64.
+        let conv = m.state.get("conv").and_then(|v| v.as_object()).and_then(|obj| {
+            let objects = &pass.pkg().type_artifacts.as_ref()?.objects;
+            matches!(objects.get(obj), ObjectData::TypeName(_)).then(|| obj.name(objects))
+        });
+        let lit = m.state.get("lit").and_then(|v| v.as_expr());
+        let (message, new_text) = match conv.zip(lit) {
+            Some((conv, lit)) => (
+                format!(
+                    "in Go, the floating-point expression '{}' is the same as '{conv}({})', it does not produce a negative zero",
+                    render_expr(pass, &expr),
+                    render_expr(pass, lit),
+                ),
+                if conv == "float32" { "float32(math.Copysign(0, -1))" } else { "math.Copysign(0, -1)" },
+            ),
+            None => (
+                "in Go, the floating-point literal '-0.0' is the same as '0.0', it does not produce a negative zero".into(),
+                "math.Copysign(0, -1)",
+            ),
+        };
+        pending.push(Diagnostic {
+            pos: match_pos(node),
             message,
             suggested_fixes: vec![SuggestedFix {
                 message: "Use math.Copysign to create negative zero".into(),
                 text_edits: vec![TextEdit {
-                    pos,
-                    end,
-                    new_text: "math.Copysign(0, -1)".into(),
+                    pos: match_pos(node),
+                    end: node_end(node).0 as u32,
+                    new_text: new_text.into(),
                     empty_non_nil: false,
                 }],
             }],
             ..Diagnostic::default()
         });
+        true
+    });
+    for d in pending {
+        pass.report(d);
     }
     Ok(None)
 }
-
 
 fn sa4026_analyzer_impl() -> Analyzer {
     Analyzer {

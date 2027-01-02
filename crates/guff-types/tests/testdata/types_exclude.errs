@@ -98,7 +98,7 @@ a.go:165:6: operand for field selector a must be value of type S
 a.go:166:6: operand for field selector a must be value of type *S
 a.go:167:10: invalid use of len (built-in) in selector expression
 a.go:168:6: nothing() (no value) used as value or type
-a.go:169:6: cannot index len (built-in)
+a.go:169:9: cannot index len (built-in)
 a.go:171:6: *int (type) is not an expression
 a.go:172:7: invalid operation: cannot indirect len (built-in)
 a.go:179:7: len (built-in) must be called

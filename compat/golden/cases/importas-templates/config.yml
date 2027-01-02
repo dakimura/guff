@@ -1,0 +1,36 @@
+# Golden case: importas expands its aliases as `Regexp.ReplaceAllString` does:
+# `$1pkg` is the group named `1pkg`, `${` that does not close is text. The
+# pattern is `^pkg$`, so an alternation is not anchored as a whole, and the
+# first rule that matches a path is the only one asked.
+version: "2"
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - importas
+  settings:
+    importas:
+      no-unaliased: true
+      alias:
+        - {pkg: '(b)ufio', alias: '$1pkg'}
+        - {pkg: '(b)ytes', alias: '${1}pkg'}
+        - {pkg: 'crypto/(\w+)', alias: '$1_x'}
+        - {pkg: 'encoding/(?P<name>j\w+)', alias: '$name$1'}
+        - {pkg: 'encoding/(?P<1a>xm)l', alias: 'z$1a'}
+        - {pkg: 'fmt|net/http', alias: 'web'}
+        - {pkg: 'go/(ast)', alias: '$$1'}
+        - {pkg: '\Qgo/token\E', alias: 'tok'}
+        - {pkg: 'math/(b{,2}|big)', alias: 'm$1'}
+        - {pkg: 'net/(url)', alias: '${1'}
+        - {pkg: 's*', alias: 'never'}
+        - {pkg: 'os', alias: 'shadowed'}
+        - {pkg: '\<path/filepath', alias: 'fp'}
+        - {pkg: 'unicode/(utf)(\d)', alias: '$2$1é'}

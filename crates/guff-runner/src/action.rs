@@ -1438,17 +1438,7 @@ pub(crate) fn exec_all(
     // are collected after the run); the post-run sweep still clears them.
     let remaining = reverse_dep_counts(&order);
 
-    let workers = if sequential {
-        1
-    } else {
-        concurrency.unwrap_or_else(|| {
-            // Analyze SSA overlays are small vs the shared seed base; allow full
-            // ncpu here. Seed/target typecheck stay on the capped global pool.
-            std::thread::available_parallelism()
-                .map(|n| n.get())
-                .unwrap_or(1)
-        })
-    };
+    let workers = worker_count(sequential, concurrency);
     if workers <= 1 {
         // One worker, same schedule. `order` is analyzer-major — it runs every
         // package's `inspect`, then every package's `buildir` — which is the
@@ -1527,6 +1517,28 @@ pub(crate) fn exec_all(
             act.execute();
             release_finished_deps(act, &sched.remaining);
         }
+    }
+}
+
+/// The most workers a request gets on a machine with fewer CPUs than this.
+const MAX_WORKERS: usize = 256;
+
+/// Worker count for the action DAG. `Some(0)` is golangci-lint's default and
+/// means every CPU (`runtime.GOMAXPROCS(0)` changes nothing), the same as
+/// `None`: read as a number it would put the whole analysis on one thread.
+///
+/// A number far above the CPUs is cut: each worker is a thread with its own
+/// stack, started up front, and the system refuses them after some thousands.
+fn worker_count(sequential: bool, concurrency: Option<usize>) -> usize {
+    if sequential {
+        return 1;
+    }
+    // Analyze SSA overlays are small vs the shared seed base; allow full
+    // ncpu here. Seed/target typecheck stay on the capped global pool.
+    let ncpu = std::thread::available_parallelism().map_or(1, |n| n.get());
+    match concurrency {
+        None | Some(0) => ncpu,
+        Some(n) => n.min(ncpu.max(MAX_WORKERS)),
     }
 }
 
@@ -1761,6 +1773,17 @@ fn clone_result(result: &AnalysisResult) -> AnalysisResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_concurrency_means_every_cpu() {
+        let ncpu = std::thread::available_parallelism().map_or(1, |n| n.get());
+        assert_eq!(worker_count(false, None), ncpu);
+        assert_eq!(worker_count(false, Some(0)), ncpu);
+        assert_eq!(worker_count(false, Some(3)), 3);
+        assert_eq!(worker_count(false, Some(usize::MAX)), ncpu.max(MAX_WORKERS));
+        assert_eq!(worker_count(true, Some(0)), 1);
+        assert_eq!(worker_count(true, None), 1);
+    }
     use guff_analysis::{AnalysisResult, Pass, RunError};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::OnceLock;

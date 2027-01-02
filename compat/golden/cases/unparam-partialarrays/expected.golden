@@ -1,0 +1,36 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-partialarrays
+# Produced by running golangci-lint on compat/golden/cases/unparam-partialarrays/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+partialarrays/arrays.go:26:14:unparam::partial - a is unused
+partialarrays/arrays.go:32:12:unparam::keyed - a is unused
+partialarrays/arrays.go:38:16:unparam::constants - a is unused
+partialarrays/arrays.go:44:16:unparam::namedType - a is unused
+partialarrays/arrays.go:50:23:unparam::namedFromUnnamed - a is unused
+partialarrays/arrays.go:56:13:unparam::nested - a is unused
+partialarrays/arrays.go:62:12:unparam::empty - a is unused
+partialarrays/arrays.go:68:12:unparam::boxed - a is unused
+partialarrays/arrays.go:74:24:unparam::(holder).method - a is unused
+partialarrays/arrays.go:80:15:unparam::parallel - a is unused
+partialarrays/arrays.go:80:25:unparam::parallel - b is unused
+partialarrays/arrays.go:86:19:unparam::bothBranches - a is unused
+partialarrays/arrays.go:95:16:unparam::recursive - a is unused
+partialarrays/arrays.go:103:16:unparam::neverRead - a is unused
+partialarrays/arrays.go:108:11:unparam::full - a is unused
+partialarrays/arrays.go:114:16:unparam::blankAddr - a is unused
+partialarrays/arrays.go:129:12:unparam::localLit$1 - a is unused
+partialarrays/arrays.go:139:18:unparam::deadPointer - a is unused
+partialarrays/arrays.go:145:19:unparam::blankPointer - a is unused
+partialarrays/arrays.go:152:14:unparam::deadPhi - a is unused
+partialarrays/arrays.go:161:16:unparam::afterExit - a is unused
+partialarrays/arrays.go:225:13:unparam::helper - n always receives 7
+partialarrays/arrays.go:225:27:unparam::helper - result 0 (int) is never used
+partialarrays/arrays.go:243:25:unparam::onlyDeadPhi - result 0 (int) is never used
+partialarrays/arrays.go:265:19:unparam::deadPhiFuncA - a is unused
+partialarrays/arrays.go:267:19:unparam::deadPhiFuncB - a is unused
+partialarrays/arrays.go:273:27:unparam::(holder).deadThunk - a always receives 1
+partialarrays/arrays.go:289:19:unparam::funcPhis$1 - a is unused

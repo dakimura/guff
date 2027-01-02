@@ -1,0 +1,23 @@
+# Golden case: goimports with the vendor/ of `go work vendor`.
+#
+# Packages of modules that are not in the workspace come from vendor/, and not
+# from the directory that go.mod names: there "example.com/lib/k" is package "k",
+# while the vendored one is package "vendored". The modules of the workspace are
+# read where they are.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

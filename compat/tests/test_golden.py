@@ -52,9 +52,23 @@ class KeyTests(unittest.TestCase):
         self.assertEqual(escape("a\\b"), "a\\\\b")
         self.assertNotIn("\n", issue_key(issue(1, 1, "a\nb"), "/root"))
 
-    def test_related_information_rows_are_dropped(self):
-        rows = [issue(1, 1, "SA5011: x"), issue(2, 1, "SA5011(related information): y")]
+    def test_only_unmodelled_related_rows_are_dropped(self):
+        rows = [issue(1, 1, "SA4031: x"), issue(2, 1, "SA4031(related information): y")]
+        self.assertEqual(len(issue_keys(rows, "/root")), 2)
+        rows = [issue(1, 1, "x"), issue(2, 1, "grouper(related information): y")]
         self.assertEqual(len(issue_keys(rows, "/root")), 1)
+
+    def test_directory_of_the_linting_machine_is_replaced(self):
+        def text(name, tail):
+            return f"SA9007(related information): this call to os.{name} returns the user's home directory{tail}"
+
+        a, b, none = (
+            issue_key(issue(1, 1, text("UserHomeDir", tail)), "/root")
+            for tail in (", for example /home/a", ", for example /Users/b c", "")
+        )
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, none)
+        self.assertNotEqual(a, issue_key(issue(1, 1, text("TempDir", ", for example /tmp")), "/root"))
 
 
 class OrderTests(unittest.TestCase):

@@ -233,6 +233,8 @@ pub fn build_package_init(prog: &mut Program, pkg_id: PackageId, files: &[File])
                     .get(&obj)
                     .expect("SSA Global for package-level var");
                 b.emit_store(g, rval, pos);
+            } else {
+                b.emit_blank_store(rval);
             }
         } else {
             // n:1 initialization: var x, y = f()
@@ -383,9 +385,36 @@ pub fn file_before_go122(file_version: &str, pkg_version: &str) -> bool {
 /// functions present in the package's own syntax.
 pub fn build_package(prog: &mut Program, pkg_id: PackageId, files: &[File]) {
     // Build every function declared in syntax (package-level funcs and methods).
+    build_declared_functions(prog, pkg_id, files, |_| true);
+
+    // Build the synthesized package initializer.
+    build_package_init(prog, pkg_id, files);
+
+    // Build any instances/wrappers created on demand during the passes above.
+    prog.drain_build_queue();
+
+    // go/ssa runs sanityCheckPackage over the whole package under
+    // SanityCheckFunctions; we check the whole program's functions.
+    if prog.mode.contains(BuilderMode::SANITY_CHECK_FUNCTIONS) {
+        crate::sanity::sanity_check(prog);
+    }
+}
+
+/// The declared-function half of [`build_package`]: builds every top-level
+/// `FuncDecl` for which `wanted` holds, with the literals inside it. The
+/// package initializer and the queued instances and wrappers are the caller's.
+pub(crate) fn build_declared_functions(
+    prog: &mut Program,
+    pkg_id: PackageId,
+    files: &[File],
+    wanted: impl Fn(&FuncDecl) -> bool,
+) {
     for file in files {
         for decl in &file.decls {
             if let Decl::FuncDecl(fd) = decl {
+                if !wanted(fd) {
+                    continue;
+                }
                 let fid = prog
                     .info
                     .defs
@@ -401,18 +430,6 @@ pub fn build_package(prog: &mut Program, pkg_id: PackageId, files: &[File]) {
                 }
             }
         }
-    }
-
-    // Build the synthesized package initializer.
-    build_package_init(prog, pkg_id, files);
-
-    // Build any instances/wrappers created on demand during the passes above.
-    prog.drain_build_queue();
-
-    // go/ssa runs sanityCheckPackage over the whole package under
-    // SanityCheckFunctions; we check the whole program's functions.
-    if prog.mode.contains(BuilderMode::SANITY_CHECK_FUNCTIONS) {
-        crate::sanity::sanity_check(prog);
     }
 }
 
@@ -648,6 +665,13 @@ impl<'a> Builder<'a> {
         self.prog.emit_const(None, typ)
     }
 
+    /// The boxed message of a `Panic` the builder makes up itself. See
+    /// [`crate::emit::panic_message`].
+    pub(crate) fn panic_message(&mut self, msg: &str) -> Value {
+        let block = self.block.expect("no current block");
+        crate::emit::panic_message(self.prog, self.func_id, block, msg)
+    }
+
     /// set_block sets the current basic block.
     pub fn set_block(&mut self, block: Option<BlockId>) {
         self.block = block;
@@ -802,8 +826,31 @@ impl<'a> Builder<'a> {
                 object,
                 expr_id: e.id,
                 expr_descr: e.descr,
+                blank_store: false,
             }),
             e.pos,
+        );
+    }
+
+    /// Records that `v` was assigned to `_`. (Go: `blank.store`, honnef go/ir
+    /// v0.8.2 lvalue.go; go/ssa's does nothing.)
+    pub(crate) fn emit_blank_store(&mut self, v: Value) {
+        use crate::mode::BuilderMode;
+        if !self.debug_info() || !self.prog.mode.contains(BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS) {
+            return;
+        }
+        let block = self.block.expect("no current block");
+        crate::emit::emit(
+            self.func_mut(),
+            block,
+            InstrData::DebugRef(crate::instr::DebugRef {
+                x: v,
+                is_addr: false,
+                object: None,
+                expr_id: 0,
+                expr_descr: "blank store",
+                blank_store: true,
+            }),
         );
     }
 
@@ -1052,7 +1099,7 @@ impl<'a> Builder<'a> {
             crate::emit::emit_local(self.prog, fid, block, typ, cl.lbrace, "complit".to_string())
         };
         let mut sb = crate::lvalue::StoreBuf::new();
-        self.comp_lit(v, cl, true, &mut sb);
+        self.comp_lit(v, cl, true, &mut sb, None);
         sb.emit(self);
         Box::new(Address {
             addr: v,

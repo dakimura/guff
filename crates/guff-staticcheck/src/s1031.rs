@@ -11,58 +11,25 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{BinaryExpr, Expr, Ident, IfStmt, RangeStmt, Stmt};
-use guff::node_mask;
-use guff::token::Token;
-use guff::walk::NodeRef;
-use guff_analysis::code::{is_nil, object_of, unparen};
 use guff_analysis::passes::inspect;
-use guff_analysis::{match_pos, AnalysisResult, Analyzer, RunError, RunFn, Pass};
+use guff_analysis::{match_pos, matches, AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use guff_pattern::{must_parse, Pattern};
 use guff_types::TypeData;
 
-fn is_slice_or_map(pass: &Pass<'_>, obj: guff_types::ObjectId) -> bool {
-    let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
-        return false;
-    };
-    let Some(typ) = obj.typ(&artifacts.objects) else {
-        return false;
-    };
-    let u = typ.underlying(&artifacts.types);
-    matches!(
-        artifacts.types.get(u),
-        TypeData::Slice(_) | TypeData::Map(_)
-    )
-}
+use crate::astutil::all_terms;
 
-fn check_if(pass: &Pass<'_>, ifs: &IfStmt) -> Option<()> {
-    // `(IfStmt nil cond [range] nil)` — the trailing `nil` is the else branch.
-    // With one, dropping the check is not the same program: dapr's
-    // `default_bulksub.go` runs the "all messages failed" path instead.
-    if ifs.init.is_some() || ifs.else_.is_some() {
-        return None;
-    }
-    let Expr::BinaryExpr(BinaryExpr { x, op, y, .. }) = unparen(&ifs.cond) else {
-        return None;
-    };
-    if *op != Token::NEQ || !is_nil(pass, y) {
-        return None;
-    };
-    let Expr::Ident(id) = unparen(x) else {
-        return None;
-    };
-    if ifs.body.list.len() != 1 {
-        return None;
-    };
-    let Stmt::RangeStmt(rs) = &ifs.body.list[0] else {
-        return None;
-    };
-    let Expr::Ident(range_var) = unparen(&rs.x) else {
-        return None;
-    };
-    if object_of(pass, id) != object_of(pass, range_var) && id.name != range_var.name {
-        return None;
-    }
-    Some(())
+static PAT: OnceLock<Pattern> = OnceLock::new();
+
+fn pat() -> &'static Pattern {
+    PAT.get_or_init(|| {
+        must_parse(
+            r#"(IfStmt
+                nil
+                (BinaryExpr x@(Object _) "!=" (Builtin "nil"))
+                [(RangeStmt _ _ _ x _)]
+                nil)"#,
+        )
+    })
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -72,26 +39,21 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .clone();
 
     let mut pending: Vec<(u32, String)> = Vec::new();
-    inspect.preorder_typed(node_mask!(IfStmt), pass.files(), |node| {
-        let NodeRef::IfStmt(ifs) = node else {
-            return;
-        };
-        if check_if(pass, ifs).is_none() {
-            return;
+    matches(pass, &inspect, pat(), |node, m| {
+        // Channels and iterator functions block or panic when they are nil.
+        let ok = m
+            .state
+            .get("x")
+            .and_then(|v| v.as_object())
+            .zip(pass.pkg().type_artifacts.as_ref())
+            .and_then(|(obj, artifacts)| obj.typ(&artifacts.objects))
+            .is_some_and(|typ| {
+                all_terms(pass, typ, |t| matches!(t, TypeData::Slice(_) | TypeData::Map(_)))
+            });
+        if ok {
+            pending.push((match_pos(node), "unnecessary nil check around range".into()));
         }
-        let Expr::BinaryExpr(BinaryExpr { x, .. }) = unparen(&ifs.cond) else {
-            return;
-        };
-        let Expr::Ident(id) = unparen(x) else {
-            return;
-        };
-        let Some(obj) = object_of(pass, id) else {
-            return;
-        };
-        if !is_slice_or_map(pass, obj) {
-            return;
-        }
-        pending.push((match_pos(node), "unnecessary nil check around range".into()));
+        true
     });
     for (pos, message) in pending {
         pass.report_unless_generated(pos, message);

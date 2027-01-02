@@ -1,0 +1,19 @@
+# Golden case: a dependency with a type error and a function without a body.
+#
+# The compiler stops at the type error, so that is the text. In a package
+# importing it, the missing body is not reached at all.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

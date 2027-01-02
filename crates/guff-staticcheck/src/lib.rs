@@ -4,11 +4,14 @@
 //! and `honnef.co/go/tools/simple`). Analyzers plug into [`guff_runner`] like any
 //! other `go/analysis` pass.
 
+mod astutil;
 mod doc_reparse;
 mod fakejson;
 mod fakexml;
 pub mod gostd;
+mod receivers;
 mod redundant_type_decl;
+mod irsource;
 mod render;
 mod sideeffects;
 mod structtag;

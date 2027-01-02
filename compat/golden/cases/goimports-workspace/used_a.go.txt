@@ -1,0 +1,11 @@
+package used
+
+import (
+	"os"
+
+	"example.com/lib/go-odd"
+)
+
+var _ = os.Args
+
+var _ = strange.X

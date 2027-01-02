@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gomodguard_v2-local-replace
+# Produced by running golangci-lint on compat/golden/cases/gomodguard_v2-local-replace/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+self.go:5:2:gomodguard_v2::import of package `example.com/a` is blocked because the module has a local replace directive.
+self.go:5:2:gomodguard_v2::import of package `example.com/a` is blocked because the module is in the blocked modules list. and the replacement, too.
+self.go:6:2:gomodguard_v2::import of package `example.com/a/pkg` is blocked because the module has a local replace directive.
+self.go:6:2:gomodguard_v2::import of package `example.com/a/pkg` is blocked because the module is in the blocked modules list. and the replacement, too.
+self.go:13:2:gomodguard_v2::import of package `example.com/ind` is blocked because the module has a local replace directive.

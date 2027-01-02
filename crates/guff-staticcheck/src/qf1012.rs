@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use guff::ast::{CallExpr, Expr};
 use guff::node_mask;
 use guff::walk::NodeRef;
+use guff::token::Token;
 use guff_analysis::code::{is_call_to_any, is_method_val};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
@@ -23,18 +24,19 @@ use guff_types::new_pointer;
 use guff_types::scope::lookup;
 use guff_types::TypeId;
 
+use crate::astutil::{self, unparen};
 use crate::render::render_expr;
 
 const SPRINT_FNS: &[&str] = &["fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln"];
 
 fn is_byte_slice_conv(fun: &Expr) -> bool {
-    let Expr::ArrayType(arr) = fun else {
+    let Expr::ArrayType(arr) = unparen(fun) else {
         return false;
     };
     if arr.len.is_some() {
         return false;
     }
-    matches!(arr.elt.as_ref(), Expr::Ident(id) if id.name == "byte" || id.name == "uint8")
+    matches!(unparen(&arr.elt), Expr::Ident(id) if id.name == "byte")
 }
 
 fn expr_type(pass: &Pass<'_>, expr: &Expr) -> Option<TypeId> {
@@ -162,7 +164,7 @@ fn match_write_bytes_sprintf<'a>(
     pass: &Pass<'_>,
     call: &'a CallExpr,
 ) -> Option<(&'a Expr, &'static str, &'static str, &'a [Expr])> {
-    let Expr::SelectorExpr(sel) = &*call.fun else {
+    let Expr::SelectorExpr(sel) = unparen(&call.fun) else {
         return None;
     };
     if sel.sel.name != "Write" || !is_method_val(pass, sel, "Write") {
@@ -171,13 +173,13 @@ fn match_write_bytes_sprintf<'a>(
     if call.args.len() != 1 {
         return None;
     }
-    let Expr::CallExpr(conv) = &call.args[0] else {
+    let Expr::CallExpr(conv) = unparen(&call.args[0]) else {
         return None;
     };
     if !is_byte_slice_conv(&conv.fun) || conv.args.len() != 1 {
         return None;
     }
-    let Expr::CallExpr(inner) = &conv.args[0] else {
+    let Expr::CallExpr(inner) = unparen(&conv.args[0]) else {
         return None;
     };
     if !is_call_to_any(pass, inner, SPRINT_FNS) {
@@ -195,13 +197,13 @@ fn match_write_string_sprintf<'a>(
     pass: &Pass<'_>,
     call: &'a CallExpr,
 ) -> Option<(&'a Expr, &'static str, &'static str, &'a [Expr])> {
-    let Expr::SelectorExpr(sel) = &*call.fun else {
+    let Expr::SelectorExpr(sel) = unparen(&call.fun) else {
         return None;
     };
     if sel.sel.name != "WriteString" || call.args.len() != 1 {
         return None;
     }
-    let Expr::CallExpr(inner) = &call.args[0] else {
+    let Expr::CallExpr(inner) = unparen(&call.args[0]) else {
         return None;
     };
 
@@ -236,17 +238,6 @@ fn match_write_string_sprintf<'a>(
     None
 }
 
-fn render_args(args: &[Expr]) -> String {
-    let mut s = String::new();
-    for (i, a) in args.iter().enumerate() {
-        if i > 0 {
-            s.push_str(", ");
-        }
-        s.push_str(&render_expr(a));
-    }
-    s
-}
-
 fn fprint_to_sprint(fprint: &str) -> &'static str {
     match fprint {
         "Fprint" => "Sprint",
@@ -279,17 +270,13 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         };
         // Whatever the interface check took the address of, the fix has to
         // take the address of too.
-        let recv_s = if recv_is_addressed(pass, recv) {
-            format!("&{}", render_expr(recv))
-        } else {
-            render_expr(recv)
-        };
-        let args_s = render_args(args);
-        let replacement = if args_s.is_empty() {
-            format!("fmt.{fprint}({recv_s})")
-        } else {
-            format!("fmt.{fprint}({recv_s}, {args_s})")
-        };
+        let mut first = unparen(recv).clone();
+        if recv_is_addressed(pass, recv) {
+            first = astutil::unary(Token::AND, first);
+        }
+        let fun = astutil::selector(astutil::ident("fmt"), fprint);
+        let args = std::iter::once(first).chain(args.iter().cloned()).collect();
+        let replacement = render_expr(pass, &astutil::call(fun, args));
         // Match upstream / golangci phrasing exactly (compat finding-set keys).
         let sprint = fprint_to_sprint(fprint);
         let inner = format!("fmt.{sprint}(...)");

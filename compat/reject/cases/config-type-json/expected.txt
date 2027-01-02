@@ -1,0 +1,6 @@
+can't load config: can't unmarshal config by viper (flags, file): 4 error(s) decoding:
+
+* 'issues' expected a map, got 'float64'
+* 'linters.enable[0]' expected type 'string', got unconvertible type 'map[string]interface {}', value: 'map[a:<nil> b:1]'
+* 'linters.settings.lll.line-length' expected type 'int', got unconvertible type '[]interface {}', value: '[1 2.5 1e+30 100000]'
+* 'severity' expected a map, got 'float64'

@@ -71,7 +71,7 @@ a.go:33:36: too many return values
 	want (int)
 a.go:34:35: undefined: nosuch
 a.go:35:27: cannot use recover() (value of type interface{}) as int value in variable declaration: need type assertion
-a.go:36:19: cannot index recover() (value of type interface{})
+a.go:36:28: cannot index recover() (value of type interface{})
 a.go:37:26: cannot use recover() (value of type interface{}) as int value in return statement: need type assertion
 a.go:38:46: cannot use x (variable of type interface{}) as string value in variable declaration: need type assertion
 a.go:39:24: g() (no value) used as value

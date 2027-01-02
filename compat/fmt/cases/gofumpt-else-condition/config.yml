@@ -1,0 +1,7 @@
+# A block keeps its leading empty line under a condition of several lines. The
+# parent of an `else` block is the same `if`, so it keeps its own too.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

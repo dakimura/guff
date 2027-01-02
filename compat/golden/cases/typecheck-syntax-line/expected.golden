@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-syntax-line
+# Produced by running golangci-lint on compat/golden/cases/typecheck-syntax-line/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-syntax-line\n./a.go:1:26: syntax error: missing condition in if statement

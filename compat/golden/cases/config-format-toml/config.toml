@@ -1,0 +1,31 @@
+# Golden case: the config in TOML. The keys of a table may be written with dots,
+# quoted or not, and in any case. An integer is an `int64` in Go where YAML's is
+# an `int`, and gosec takes a file mode from the former only: 0o755 and 493 are
+# in force here and ignored in config-format-json.
+version = 2
+"issues.max-issues-per-linter" = 0
+"issues.max-same-issues" = 0
+"issues.uniq-by-line" = false
+
+[linters]
+default = "none"
+enable = ["errcheck", "forbidigo", "gosec", "lll", "revive"]
+
+[linters.settings]
+LLL = { line-length = 60, tab-width = 1 }
+gosec.includes = ["G301", "G306"]
+gosec.config.G301 = 493
+gosec.config.G306 = 0o755
+revive.rules = [
+  { name = "argument-limit", arguments = [2] }, # an inline table can end here
+]
+
+[[linters.settings.forbidigo.forbid]]
+pattern = '^fmt\.Print.*$'
+msg = """
+no \
+  print"""
+
+[[linters.exclusions.rules]]
+linters = ["errcheck"]
+text = 'os\.Setenv'

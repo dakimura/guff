@@ -1,0 +1,75 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-naming-shapes
+# Produced by running golangci-lint on compat/golden/cases/revive-naming-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cg/cg.go:12:18:revive:warning:var-naming: don't use underscores in Go names; func parameter the_arg should be theArg
+cg/cg.go:19:6:revive:warning:var-naming: don't use underscores in Go names; func cb_plain should be cbPlain
+crlf/crlf.go:12:6:revive:warning:var-naming: don't use underscores in Go names; func crlf_none should be crlfNone
+lined/lined.go:5:0:revive:warning:var-naming: don't use underscores in Go names; func plain_line should be plainLine
+misc/confusing.go:9:6:revive:warning:confusing-naming: Method 'doiT' differs only by capitalization to function 'doit' in the same source file
+misc/confusing.go:16:6:revive:warning:confusing-naming: Method 'sendiT' differs only by capitalization to function 'sendIt' in the same source file
+misc/confusing.go:21:6:revive:warning:confusing-naming: Method 'runIt' differs only by capitalization to function 'RunIt' in the same source file
+misc/confusing.go:26:6:revive:warning:confusing-naming: Method 'readit' differs only by capitalization to function 'readIt' in the same source file
+misc/confusing.go:33:13:revive:warning:confusing-naming: Method 'goit' differs only by capitalization to method 'goIt' in the same source file
+misc/confusing.go:37:6:revive:warning:confusing-naming: Method 'éTÉ' differs only by capitalization to function 'été' in the same source file
+misc/confusing.go:46:3:revive:warning:confusing-naming: Field 'aA' differs only by capitalization to other field in the struct type inner
+misc/confusing.go:49:27:revive:warning:confusing-naming: Field 'bB' differs only by capitalization to other field in the struct type deeper
+misc/confusing.go:55:6:revive:warning:confusing-naming: Field 'É' differs only by capitalization to other field in the struct type outer
+misc/confusing.go:58:6:revive:warning:var-naming: don't use underscores in Go names; func _cgo_thing should be _cgoThing
+misc/confusing.go:60:6:revive:warning:var-naming: don't use underscores in Go names; func runtime_throw should be runtimeThrow
+misc/confusing.go:62:6:revive:warning:var-naming: don't use underscores in Go names; func _Cfunc_a_b should be _CfuncAB
+misc/confusing.go:62:17:revive:warning:var-naming: don't use underscores in Go names; func parameter _cgo_param should be _cgoParam
+plain/plain.go:5:18:revive:warning:var-naming: don't use underscores in Go names; func parameter this_param should be thisParam
+plain/plain.go:5:35:revive:warning:var-naming: don't use underscores in Go names; func result out_value should be outValue
+plain/plain.go:23:6:revive:warning:var-naming: don't use underscores in Go names; func indented_line should be indentedLine
+plain/plain.go:30:6:revive:warning:var-naming: don't use underscores in Go names; func right_name should be rightName
+plain/plain.go:33:6:revive:warning:var-naming: don't use underscores in Go names; func trailing_space should be trailingSpace
+plain/plain.go:36:6:revive:warning:var-naming: don't use underscores in Go names; func trailing_word should be trailingWord
+plain/plain.go:39:6:revive:warning:var-naming: don't use underscores in Go names; func spaced_out should be spacedOut
+plain/plain.go:43:6:revive:warning:var-naming: don't use underscores in Go names; func detached_doc should be detachedDoc
+plain/plain.go:48:13:revive:warning:var-naming: don't use underscores in Go names; method on_method should be onMethod
+plain/plain.go:48:23:revive:warning:var-naming: don't use underscores in Go names; method parameter bad_param should be badParam
+plain/plain.go:51:6:revive:warning:var-naming: don't use underscores in Go names; func Exported_name should be ExportedName
+plain/plain.go:54:6:revive:warning:var-naming: don't use underscores in Go names; func Été_name should be ÉtéName
+plain/plain.go:59:6:revive:warning:var-naming: don't use underscores in Go names; func body_comment should be bodyComment
+plain/plain.go:63:6:revive:warning:var-naming: don't use underscores in Go names; func line_comment should be lineComment
+plain/plain.go:69:6:revive:warning:var-naming: don't use underscores in Go names; func double_space should be doubleSpace
+plain/plain.go:72:26:revive:warning:var-naming: don't use underscores in Go names; func parameter in_value should be inValue
+plain/plain.go:75:6:revive:warning:var-naming: don't use ALL_CAPS in Go names; use CamelCase
+plain/plain.go:81:6:revive:warning:var-naming: don't use underscores in Go names; func prefix_name should be prefixName
+plain/plain.go:85:5:revive:warning:var-naming: don't use underscores in Go names; var this_var should be thisVar
+plain/plain.go:88:6:revive:warning:var-naming: don't use underscores in Go names; type this_type should be thisType
+uni/uni.go:4:6:revive:warning:var-naming: don't use underscores in Go names; func Été_name should be ÉtéName
+uni/uni.go:4:17:revive:warning:unexported-naming: the symbol Ñu is local, its name should start with a lowercase letter
+uni/uni.go:4:26:revive:warning:var-naming: don't use underscores in Go names; func parameter ñu_x should be ñuX
+uni/uni.go:4:38:revive:warning:unexported-naming: the symbol Ωm is local, its name should start with a lowercase letter
+uni/uni.go:8:19:revive:warning:var-naming: don't use underscores in Go names; var ßa_ß should be ßaß
+uni/uni.go:8:27:revive:warning:var-naming: don't use underscores in Go names; var a_ß should be aß
+uni/uni.go:8:33:revive:warning:var-naming: don't use underscores in Go names; var a_é should be aÉ
+uni/uni.go:8:39:revive:warning:var-naming: don't use underscores in Go names; var a_ᾳ should be aᾼ
+uni/uni.go:8:46:revive:warning:var-naming: don't use underscores in Go names; var x_ŉ should be xŉ
+uni/uni.go:8:52:revive:warning:var-naming: don't use underscores in Go names; var x_ª should be xª
+uni/uni.go:8:63:revive:warning:var-naming: don't use underscores in Go names; var É_ should be É
+uni/uni.go:8:68:revive:warning:var-naming: don't use underscores in Go names; var a_٣_٤ should be a٣_٤
+uni/uni.go:8:77:revive:warning:var-naming: don't use underscores in Go names; var a٣__٤b should be a٣_٤b
+uni/uni.go:8:87:revive:warning:var-naming: don't use underscores in Go names; var aǅ_b should be aǅB
+uni/uni.go:8:100:revive:warning:var-naming: var éId should be éID
+uni/uni.go:8:112:revive:warning:var-naming: don't use underscores in Go names; var 日本_語 should be 日本語
+uni/uni.go:8:124:revive:warning:var-naming: don't use underscores in Go names; var x_日本 should be x日本
+uni/uni.go:8:134:revive:warning:var-naming: don't use underscores in Go names; var foo_İx should be fooİx
+uni/uni.go:8:143:revive:warning:var-naming: don't use underscores in Go names; var a_ӏb should be aӀb
+uni/uni.go:10:7:revive:warning:var-naming: don't use underscores in Go names; const ÀÉ_ÎÕ should be ÀÉÎÕ
+uni/uni.go:10:18:revive:warning:var-naming: don't use underscores in Go names; const É_X_ABC should be ÉXABC
+uni/uni.go:12:6:revive:warning:var-naming: don't use underscores in Go names; type Ünder_t should be ÜnderT
+uni/uni.go:13:2:revive:warning:var-naming: don't use underscores in Go names; struct field é_f should be éF
+uni/uni.go:13:8:revive:warning:confusing-naming: Field 'É_f' differs only by capitalization to other field in the struct type Ünder_t
+uni/uni.go:13:8:revive:warning:var-naming: don't use underscores in Go names; struct field É_f should be ÉF
+uni/uni.go:15:6:revive:warning:confusing-naming: Field 'S' differs only by capitalization to other field in the struct type Ünder_t
+uni/uni.go:15:9:revive:warning:confusing-naming: Field 's' differs only by capitalization to other field in the struct type Ünder_t
+uni/uni.go:16:9:revive:warning:confusing-naming: Field 'I' differs only by capitalization to other field in the struct type Ünder_t
+uni/uni.go:16:12:revive:warning:confusing-naming: Field 'ı' differs only by capitalization to other field in the struct type Ünder_t
+uni/uni.go:20:2:revive:warning:unexported-naming: the symbol Éa is local, its name should start with a lowercase letter

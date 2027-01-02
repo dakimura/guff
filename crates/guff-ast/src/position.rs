@@ -182,6 +182,11 @@ impl File {
         self.base + self.size
     }
 
+    /// Whether adjusted positions in this file can differ from the raw ones.
+    pub fn has_line_directives(&self) -> bool {
+        !self.mutable.read().unwrap().infos.is_empty()
+    }
+
     pub fn line_count(&self) -> usize {
         self.mutable.read().unwrap().lines.len()
     }

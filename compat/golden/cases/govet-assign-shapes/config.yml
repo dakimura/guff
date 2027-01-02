@@ -1,0 +1,28 @@
+# Golden case: how govet assign, atomic and sigchanyzer compare and look up
+# expressions. assign and atomic compare the text go/printer writes, so
+# parentheses, the elements of a literal and a line break count; a map index is
+# never a self-assignment, whatever name its type has. sigchanyzer finds the
+# declaration of a channel, or of a variable holding signal.Notify, in the same
+# file only (sig/b.go declares both in another one). The fix tier holds the
+# edits: part of an assignment, and the buffered make.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - assign
+        - atomic
+        - sigchanyzer
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

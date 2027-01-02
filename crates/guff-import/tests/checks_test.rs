@@ -231,7 +231,7 @@ fn gomodguard_renders_every_block_reason_shape() {
                     reason: "No recommendations at all, with a %s and a %%literal".into(),
                 },
             ],
-            local_replace_directives: false,
+            ..GomodguardOptions::default()
         },
     );
     let mut messages = support::run_analyzer_with_settings(
@@ -293,7 +293,7 @@ fn gomodguard_flags_blocked_via_settings() {
                 recommendations: vec!["log/slog".into()],
                 reason: "use log/slog".into(),
             }],
-            local_replace_directives: false,
+            ..GomodguardOptions::default()
         },
     );
     let messages = support::run_analyzer_with_settings(
@@ -506,7 +506,7 @@ fn importas_regex_capture_alias() {
         ImportasOptions {
             alias: vec![ImportasAlias {
                 pkg: r"net/(\w+)".into(),
-                alias: "$1pkg".into(),
+                alias: "${1}pkg".into(),
             }],
             no_unaliased: false,
             no_extra_aliases: false,

@@ -2,18 +2,12 @@
 
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
-use regex::Regex;
-use std::sync::OnceLock;
 
 use crate::failure::Failure;
 use crate::settings::RuleArgument;
+use crate::util::{go_regex, GoRegex};
 
 const DEFAULT_ALLOW: &str = "^[a-z][a-z0-9]{0,}$";
-
-fn default_allow() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(DEFAULT_ALLOW).expect("valid regex"))
-}
 
 /// `Configure`: `arguments[0]` is either a string — the allow expression — or a
 /// map with `allowRegex` / `denyRegex`.
@@ -36,21 +30,21 @@ fn default_allow() -> &'static Regex {
 /// An expression that does not compile is a configuration *error* upstream;
 /// here it leaves that side unset, so a typo cannot silently reject every
 /// alias.
-fn configure(pass: &Pass<'_>) -> (Option<Regex>, Option<Regex>) {
+fn configure(pass: &Pass<'_>) -> (Option<GoRegex>, Option<GoRegex>) {
     let args = crate::config::rule_arguments(pass, "import-alias-naming");
-    let mut allow: Option<Regex> = None;
-    let mut deny: Option<Regex> = None;
+    let mut allow: Option<GoRegex> = None;
+    let mut deny: Option<GoRegex> = None;
     match args.first() {
-        Some(RuleArgument::String(s)) => allow = Regex::new(s).ok(),
+        Some(RuleArgument::String(s)) => allow = go_regex(s),
         Some(RuleArgument::Map(m)) => {
             for (k, v) in m {
                 let RuleArgument::String(s) = v else {
                     continue;
                 };
                 if crate::config::rule_option_matches(k, "allowRegex") {
-                    allow = Regex::new(s).ok();
+                    allow = go_regex(s);
                 } else if crate::config::rule_option_matches(k, "denyRegex") {
-                    deny = Regex::new(s).ok();
+                    deny = go_regex(s);
                 }
             }
         }
@@ -60,8 +54,8 @@ fn configure(pass: &Pass<'_>) -> (Option<Regex>, Option<Regex>) {
 }
 
 pub struct Checker {
-    allow: Option<Regex>,
-    deny: Option<Regex>,
+    allow: Option<GoRegex>,
+    deny: Option<GoRegex>,
     failures: Vec<Failure>,
 }
 
@@ -69,7 +63,7 @@ impl Checker {
     pub fn new(pass: &Pass<'_>) -> Self {
         let (mut allow, deny) = configure(pass);
         if allow.is_none() && deny.is_none() {
-            allow = Some(default_allow().clone());
+            allow = go_regex(DEFAULT_ALLOW);
         }
         Self {
             allow,

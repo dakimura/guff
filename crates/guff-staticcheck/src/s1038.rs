@@ -26,13 +26,14 @@ use std::sync::OnceLock;
 
 use guff::ast::{CallExpr, Expr};
 use guff::node_mask;
+use guff::position::Pos;
 use guff::walk::NodeRef;
 use guff_analysis::code::{call_name_in_package, is_call_to, type_func_name, type_func_name_is, unparen};
 use guff_analysis::passes::inspect;
 use guff_analysis::{match_pos, AnalysisResult, Analyzer, Pass, RunError, RunFn};
+use crate::render::render_expr;
 use guff_types::arena::ObjectData;
 use guff_types::arena::ObjectId;
-use guff_types::exprstring::expr_string;
 use guff_types::lookup::{lookup_field_or_method, LookupResult};
 use guff_types::OperandMode;
 
@@ -206,10 +207,18 @@ fn method_message(pass: &Pass<'_>, call: &CallExpr) -> Option<String> {
     if alt_key != format!("{recv_name}.{alt}") {
         return None;
     }
+    // The selector's `Ident` is synthesised without a position, so the `.`
+    // keeps no line break in the suggestion where the original does. Its `X` is
+    // the pattern's `recv`, which the matcher binds without parentheses.
+    let mut alternative = sel.clone();
+    *alternative.x = recv.clone();
+    alternative.sel.name = alt.to_string();
+    alternative.sel.name_pos = Pos::default();
+    let alternative = Expr::SelectorExpr(alternative);
     Some(format!(
-        "should use {recv_src}.{alt}(...) instead of {sel_src}(fmt.Sprintf(...))",
-        recv_src = expr_string(recv),
-        sel_src = expr_string(&Expr::SelectorExpr(sel.clone())),
+        "should use {}(...) instead of {}(fmt.Sprintf(...))",
+        render_expr(pass, &alternative),
+        render_expr(pass, &Expr::SelectorExpr(sel.clone())),
     ))
 }
 

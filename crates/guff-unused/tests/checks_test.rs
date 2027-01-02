@@ -646,3 +646,209 @@ fn unused_no_copy_sentinels_are_named_types_with_lock_methods_only() {
         ]
     );
 }
+
+/// One file of `testdata/fieldpaths`, sorted. The golden cases
+/// `unused-field-paths` and `unused-field-paths-nowrite` gate the whole
+/// directory.
+fn field_paths(name: &str, field_writes_are_uses: bool) -> Vec<String> {
+    let dir = support::testdata("fieldpaths");
+    let pkg = support::typecheck_pkg(
+        &format!("example.com/unused/{name}"),
+        &dir.join(format!("{name}.go")),
+    );
+    let mut messages = support::run_analyzer_with_settings(
+        analyzer(),
+        &pkg,
+        "unused",
+        guff_unused::Options {
+            field_writes_are_uses,
+            ..guff_unused::Options::default()
+        },
+    );
+    messages.sort();
+    messages
+}
+
+/// `namedType` runs for `type S = struct{…}` too, so the alias owns the fields
+/// it writes out and the ones nothing reads are findings.
+#[test]
+fn unused_reports_the_fields_of_an_alias_of_a_struct() {
+    assert_eq!(
+        field_paths("aliases", true),
+        vec![
+            "field a is unused",
+            "field a is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field c is unused",
+            "field coreAl9 is unused",
+            "field leafAl3 is unused",
+            "func coreAl9.run is unused",
+            "func deadAl2 is unused",
+            "type coreAl9 is unused",
+        ]
+    );
+}
+
+/// The inner literal of `[]*T{{…}}` has the type `*T`, which upstream does not
+/// take for a struct: `{1, 2}` uses no field.
+#[test]
+fn unused_does_not_see_a_struct_in_an_elided_pointer_literal() {
+    assert_eq!(
+        field_paths("literals", true),
+        vec![
+            "field f is unused",
+            "field f is unused",
+            "field f is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field w is unused",
+            "field y is unused",
+        ]
+    );
+}
+
+/// For the same reason the key of `[]*T{{f: 1}}` is read, not written, when
+/// writes are not uses.
+#[test]
+fn unused_reads_the_keys_of_an_elided_pointer_literal() {
+    assert_eq!(
+        field_paths("literals", false),
+        vec![
+            "field a is unused",
+            "field f is unused",
+            "field f is unused",
+            "field f is unused",
+            "field f is unused",
+            "field f is unused",
+            "field f is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field g is unused",
+            "field v is unused",
+            "field w is unused",
+            "field w is unused",
+            "field x is unused",
+            "field y is unused",
+            "field z is unused",
+        ]
+    );
+}
+
+/// A function literal that initializes a package variable is walked with the
+/// variable, type declarations included. A struct declared in there still owns
+/// its fields.
+#[test]
+fn unused_reports_the_fields_of_a_struct_in_an_initializer() {
+    assert_eq!(
+        field_paths("initializers", true),
+        vec![
+            "field a is unused",
+            "field a is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field b is unused",
+            "field c is unused",
+            "field f is unused",
+            "field f is unused",
+            "field l is unused",
+            "field r is unused",
+            "field z is unused",
+            "field z is unused",
+            "type leafFl11 is unused",
+            "type leafFl2 is unused",
+            "type leafFl9 is unused",
+            "var deadFl6 is unused",
+        ]
+    );
+}
+
+fn var_init(name: &str) -> Vec<String> {
+    let path = support::testdata("varinit").join(format!("{name}.go"));
+    let pkg = support::typecheck_pkg(&format!("example.com/unused/{name}"), &path);
+    let mut messages = support::run_analyzer(analyzer(), &pkg);
+    messages.sort();
+    messages
+}
+
+/// `names[i]` reads `values[i]`; one value is read by every name, and what is
+/// declared in it is quiet as soon as one of them is unused. The golden cases
+/// `unused-var-init` and `unused-var-init-all` gate the whole directory.
+#[test]
+fn unused_pairs_the_names_of_a_spec_with_its_values() {
+    assert_eq!(
+        var_init("names"),
+        vec![
+            "field dead is unused",
+            "func help2 is unused",
+            "func help3 is unused",
+            "type gone is unused",
+            "type gone is unused",
+            "type gone is unused",
+            "type gone is unused",
+            "type gone2 is unused",
+            "var a2 is unused",
+            "var a5 is unused",
+            "var a6 is unused",
+            "var b1 is unused",
+            "var b10 is unused",
+            "var b3 is unused",
+            "var b5 is unused",
+            "var b8 is unused",
+            "var b9 is unused",
+        ]
+    );
+}
+
+/// `type _ leaf` in a function is used by the function, not by the package.
+#[test]
+fn unused_blank_declarations_are_used_by_their_function() {
+    assert_eq!(
+        var_init("blank"),
+        vec![
+            "const base1 is unused",
+            "const base3 is unused",
+            "const x is unused",
+            "field l is unused",
+            "func dead1 is unused",
+            "func dead5 is unused",
+            "func dead9 is unused",
+            "type leaf1 is unused",
+            "type leaf11 is unused",
+            "type leaf2 is unused",
+            "type leaf4 is unused",
+            "type leaf5 is unused",
+            "type leaf9 is unused",
+            "var b11 is unused",
+            "var dead3 is unused",
+            "var dead7 is unused",
+        ]
+    );
+}
+
+/// golangci-lint drops a finding when an object in use has the same name on
+/// the same line.
+#[test]
+fn unused_drops_a_finding_named_like_a_used_object_on_its_line() {
+    let messages = var_init("sameline");
+    assert!(!messages.contains(&"field cfg1 is unused".to_string()), "{messages:?}");
+    assert!(messages.contains(&"field cfg3 is unused".to_string()), "{messages:?}");
+}

@@ -1,0 +1,3 @@
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+compare/compare.go  crates/guff-gostaticanalysis/tests/testdata/binopconv/compare/compare.go
+errs/errs.go        crates/guff-gostaticanalysis/tests/testdata/binopconv/errs/errs.go

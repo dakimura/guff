@@ -1,0 +1,5 @@
+module example.com/excluded/y
+
+go 1.22
+
+require example.com/excluded/x v1.2.0

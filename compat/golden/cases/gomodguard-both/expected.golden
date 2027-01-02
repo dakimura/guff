@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gomodguard-both
+# Produced by running golangci-lint on compat/golden/cases/gomodguard-both/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+self.go:5:2:gomodguard::import of package `example.com/a` is blocked because the module has a local replace directive.
+self.go:5:2:gomodguard::import of package `example.com/a` is blocked because the module is in the blocked modules list. v1.
+self.go:6:2:gomodguard::import of package `example.com/a/pkg` is blocked because the module has a local replace directive.
+self.go:6:2:gomodguard::import of package `example.com/a/pkg` is blocked because the module is in the blocked modules list. v1.
+self.go:7:2:gomodguard::import of package `example.com/ab` is blocked because the module has a local replace directive.
+self.go:7:2:gomodguard_v2::import of package `example.com/ab` is blocked because the module is in the blocked modules list. v2, 100%!s(MISSING)ure.
+self.go:8:2:gomodguard::import of package `example.com/Mixed/Case` is blocked because the module has a local replace directive.
+self.go:9:2:gomodguard::import of package `example.com/v` is blocked because the module has a local replace directive.
+self.go:10:2:gomodguard::import of package `example.com/v/pkg` is blocked because the module has a local replace directive.
+self.go:11:2:gomodguard::import of package `example.com/v/v2` is blocked because the module has a local replace directive.
+self.go:12:2:gomodguard::import of package `example.com/v/v2/pkg` is blocked because the module has a local replace directive.
+self.go:13:2:gomodguard::import of package `example.com/ind` is blocked because the module has a local replace directive.
+self.go:14:2:gomodguard::import of package `example.com/pre` is blocked because the module has a local replace directive.
+self.go:15:2:gomodguard::import of package `example.com/pseudo` is blocked because the module has a local replace directive.
+self.go:16:2:gomodguard::import of package `example.com/inc` is blocked because the module has a local replace directive.

@@ -3,14 +3,14 @@
 //! Port of golangci-lint `pkg/result/processors/fixer.go` and go/analysis fix
 //! application (offset-descending, overlap rejection).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::path::Path;
 
 use guff_runner::ResolvedFix;
 
-use crate::exclude::Issue;
+use crate::exclude::{absolutize, clean_slash, Issue};
 
 #[derive(Debug)]
 pub enum FixError {
@@ -126,6 +126,11 @@ fn validate_edits(mut edits: Vec<ResolvedEdit>) -> (Vec<ResolvedEdit>, bool) {
 /// `p.formatter.Format(path, out)`. Pass `None` only where no formatting is
 /// wanted at all.
 ///
+/// A formatter's issue has no edits: its file is formatted, once, and the issue
+/// is fixed. That is why the format checks' issues go through the filter with
+/// the rest under `--fix` too — a file whose issue was excluded, or is outside
+/// the `--new*` diff, is left as it is.
+///
 /// Returns `(remaining_issues, fixes_applied)`.
 pub fn apply_fixes(
     issues: &[Issue],
@@ -135,7 +140,25 @@ pub fn apply_fixes(
     // upstream iterates a Go map here, whose order is randomized.
     let mut by_file: BTreeMap<String, BTreeMap<String, Vec<ResolvedEdit>>> = BTreeMap::new();
 
+    let mut applied_issues: HashSet<usize> = HashSet::new();
+    // The format checks and the analysis spell one file's path differently.
+    let one_name = |path: &str| {
+        let path = path.replace('\\', "/");
+        clean_slash(&absolutize(&path).unwrap_or(path))
+    };
+    let mut to_format: BTreeSet<String> = BTreeSet::new();
+    // Formatters that keep their hands off a file, whose issues there stay.
+    let mut refused: HashSet<(String, String)> = HashSet::new();
+    let mut note = |filename: &str, names: Vec<String>| {
+        refused.extend(names.into_iter().map(|name| (one_name(filename), name)));
+    };
+
     for (issue_idx, issue) in issues.iter().enumerate() {
+        if guff_fmt::is_formatter(&issue.from_linter) {
+            to_format.insert(one_name(&issue.filename));
+            applied_issues.insert(issue_idx);
+            continue;
+        }
         let fixes = &issue.fixes;
         if fixes.is_empty() || skip_no_text_edit(fixes) {
             continue;
@@ -171,8 +194,6 @@ pub fn apply_fixes(
             }
         }
     }
-
-    let mut applied_issues: HashSet<usize> = HashSet::new();
 
     for (filename, by_linter) in by_file {
         let linters: Vec<String> = by_linter.keys().cloned().collect();
@@ -231,13 +252,36 @@ pub fn apply_fixes(
         // text keeps the indentation of the replacement string rather than the
         // file's.
         let out = match formatter {
-            Some(f) => f
-                .format(&filename, content.as_bytes())
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or(content),
+            Some(f) => match f.format_to_write(&filename, content.as_bytes()) {
+                Ok((out, names)) => {
+                    note(&filename, names);
+                    String::from_utf8_lossy(&out).into_owned()
+                }
+                Err(_) => content,
+            },
             None => content,
         };
         fs::write(path, &out).map_err(FixError::Io)?;
+        to_format.remove(&one_name(&filename));
+    }
+
+    if let Some(formatter) = formatter {
+        for filename in &to_format {
+            let content = fs::read(filename).map_err(FixError::Io)?;
+            if let Ok((out, names)) = formatter.format_to_write(filename, &content) {
+                note(filename, names);
+                if out != content {
+                    fs::write(filename, out).map_err(FixError::Io)?;
+                }
+            }
+        }
+    }
+
+    if !refused.is_empty() {
+        applied_issues.retain(|&i| {
+            let issue = &issues[i];
+            !refused.contains(&(one_name(&issue.filename), issue.from_linter.clone()))
+        });
     }
 
     let remaining: Vec<Issue> = issues
@@ -276,6 +320,7 @@ mod tests {
             column: 1,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 suggested_fixes: fixes
@@ -348,6 +393,7 @@ mod tests {
             column: 1,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 suggested_fixes: vec![SuggestedFix {

@@ -64,9 +64,10 @@ def ask(a):
                    capture_output=True, text=True, timeout=60)
     footer = (
         "\n\n---\n"
-        "**答え方**: この issue にコメントで判断を書いてください。"
-        "リポジトリ所有者のコメントだけが取り込まれます。driver が数分以内に journal の "
-        "`HUMAN-DECISION` に転記し、この issue を close して次のイテレーションから従います。\n"
+        "**How to answer**: comment on this issue with your decision. Only comments by the "
+        "repository owner are taken. Within a few minutes the driver copies the answer into its "
+        "journal as a `HUMAN-DECISION`, closes this issue, and follows the decision from the "
+        "next iteration.\n"
         f"{MARK}"
     )
     url = gh("issue", "create", "-R", a.repo, "--title", full_title, "--label", LABEL,
@@ -103,7 +104,7 @@ def ingest(a):
         with open(a.seen, "a") as f:
             f.writelines(f"{c['id']}\n" for c in answers)
         gh("issue", "comment", str(n), "-R", a.repo, "--body",
-           f"{MARK}\njournal に `HUMAN-DECISION` として取り込みました。次のイテレーションから従います。")
+           f"{MARK}\nRecorded in the journal as a `HUMAN-DECISION`. The next iteration will follow it.")
         gh("issue", "close", str(n), "-R", a.repo, "--reason", "completed")
         print(f"ingested #{n} {title}")
     return 0

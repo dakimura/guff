@@ -12,8 +12,10 @@ static RE_HOST: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"([[:alnum:]-]+\.)+[[:alpha:]]{2,63}").unwrap());
 static RE_BACKSLASH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\[[:lower:]]").unwrap());
+/// Upstream's `\s` and `\S`, written out: Go's are ASCII-only (and leave `\v`
+/// out), so a URL runs through U+00A0 or U+3000 there.
 static RE_URL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(https?|ftp)://(-\.)?([^\s/?.#]+\.?)+(/\S*)?").unwrap()
+    Regex::new(r"(?i)(https?|ftp)://(-\.)?([^\t\n\f\r /?.#]+\.?)+(/[^\t\n\f\r ]*)?").unwrap()
 });
 
 fn replace_with_blanks(s: &str) -> String {
@@ -29,6 +31,8 @@ fn replace_host(s: &str) -> Option<String> {
     }
 }
 
+/// Port of `RemovePath`: what decides is the byte *before* the slash, so
+/// `/usr/bin` after a space is a path and `and/or` is two words.
 fn remove_path(s: &str) -> Cow<'_, str> {
     if !s.as_bytes().contains(&b'/') {
         return Cow::Borrowed(s);
@@ -36,18 +40,20 @@ fn remove_path(s: &str) -> Cow<'_, str> {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while !rest.is_empty() {
-        let Some(idx) = rest.find('/') else {
+        let Some(slash) = rest.find('/') else {
             out.push_str(rest);
             break;
         };
+        // May land inside a multi-byte character, which is the default branch.
+        let idx = slash.saturating_sub(1);
         let chclass = match rest.as_bytes().get(idx) {
             Some(b'/') | Some(b' ') | Some(b'\n') | Some(b'\t') | Some(b'\r') => " \n\r\t",
             Some(b'[') => "]\n",
             Some(b'(') => ")\n",
             _ => {
-                let take = (idx + 2).min(rest.len());
-                out.push_str(&rest[..take]);
-                rest = &rest[take..];
+                // Not reached with `slash == 0`: the byte is a slash then.
+                out.push_str(&rest[..slash + 1]);
+                rest = &rest[slash + 1..];
                 continue;
             }
         };
@@ -109,6 +115,9 @@ fn strip_url(s: Cow<'_, str>) -> Cow<'_, str> {
 }
 
 /// Blank out substrings that should not be spell-checked.
+///
+/// `s` is a line **with its newline**: `RE_EMAIL` needs a character after the
+/// address, and a path with nothing after it is not blanked.
 ///
 /// Returns `Cow::Borrowed` when the line needs no redaction, avoiding the
 /// previous per-line chain of ~5 owned `String`s on the common path.
@@ -251,6 +260,37 @@ mod tests {
         for line in lines {
             assert_eq!(remove_not_words(line).as_ref(), reference(line), "{line:?}");
         }
+    }
+
+    #[test]
+    fn paths_depend_on_the_byte_before_the_slash() {
+        for (line, want) in [
+            ("and/recieve x\n", "and/recieve x\n"),
+            ("a /usr/lib b\n", "a          b\n"),
+            ("/usr/lib b\n", "/        b\n"),
+            ("(/x y) z\n", "(    ) z\n"),
+            ("[/x y] z\n", "[    ] z\n"),
+            // Unclosed: up to the end of the line.
+            ("(/x y z\n", "(      \n"),
+            // Nothing ends the path.
+            ("a /usr/lib", "a /usr/lib"),
+            // The slash follows a multi-byte character.
+            ("\u{e9}/lib /b\n", "\u{e9}/lib   \n"),
+        ] {
+            assert_eq!(remove_path(line), want, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn url_ends_at_ascii_space_only() {
+        let s = "https://a.example/b\u{3000}c\u{a0}d e\n";
+        assert_eq!(remove_not_words(s), format!("{} e\n", " ".repeat(s.len() - 3)));
+    }
+
+    #[test]
+    fn email_needs_a_byte_after_it() {
+        assert_eq!(remove_not_words("me@ab.cd\n"), " ".repeat(9));
+        assert_eq!(remove_not_words("me@Ab.cd"), "me@Ab.cd");
     }
 
     #[test]

@@ -60,6 +60,10 @@ for p in prs:
         print(f"    - reviewer on {sha[:10]}: {verdict}{extra}")
 ' "$STATE"
 
+# --- issues (outside reports first; issues.py, no tokens) ----------------------
+python3 "$(dirname "${BASH_SOURCE[0]}")/issues.py" signals --repo "$REPO" --state "$STATE" 2>/dev/null \
+  || echo "- open issues: (could not list)"
+
 # --- main health (local-only gate steps on origin/main, run by the driver) -------
 if [[ -f "$STATE/main-health.tsv" ]]; then
   hsha="$(sed -n 's/^#sha	//p' "$STATE/main-health.tsv")"

@@ -46,12 +46,29 @@ impl From<&str> for PluginError {
 /// Factory signature — golangci `NewPlugin` / `func(any) (LinterPlugin, error)`.
 pub type NewPluginFn = fn(&Value) -> Result<Box<dyn LinterPlugin>, PluginError>;
 
+/// What a plugin's analyzers need — golangci `register.LoadModeSyntax` /
+/// `register.LoadModeTypesInfo`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoadMode {
+    /// The syntax trees alone. The plugin is in the `fast` set, and a run of
+    /// nothing but such linters does not depend on the code type-checking.
+    Syntax,
+    /// Type information too.
+    #[default]
+    TypesInfo,
+}
+
 /// A module plugin that can build `go/analysis`-style analyzers.
 ///
 /// Equivalent to golangci's `register.LinterPlugin`.
 pub trait LinterPlugin: Send + Sync {
     /// Build analyzers for this plugin instance (after settings were applied in `New`).
     fn build_analyzers(&self) -> Result<Vec<&'static Analyzer>, PluginError>;
+
+    /// What the analyzers need (golangci `GetLoadMode`).
+    fn load_mode(&self) -> LoadMode {
+        LoadMode::TypesInfo
+    }
 
     /// Optional one-line description for `guff linters` (config may override).
     fn description(&self) -> &'static str {
@@ -92,8 +109,27 @@ pub fn decode_settings<T: DeserializeOwned>(settings: &Value) -> Result<T, Plugi
         return serde_yaml::from_value(Value::Mapping(serde_yaml::Mapping::new()))
             .map_err(|e| PluginError(format!("decode settings: {e}")));
     }
-    serde_yaml::from_value(settings.clone())
-        .map_err(|e| PluginError(format!("decode settings: {e}")))
+    let mut settings = settings.clone();
+    whole_floats_to_integers(&mut settings);
+    serde_yaml::from_value(settings).map_err(|e| PluginError(format!("decode settings: {e}")))
+}
+
+/// Upstream goes through encoding/json, which writes the `float64` 3 as `3`, and
+/// every number of a JSON config is a `float64`. An integer still decodes into a
+/// float field.
+fn whole_floats_to_integers(value: &mut Value) {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            // Up to 2^53, where a float is exactly one integer.
+            let whole = n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_992.0);
+            if let Some(f) = whole {
+                *n = (f as i64).into();
+            }
+        }
+        Value::Sequence(seq) => seq.iter_mut().for_each(whole_floats_to_integers),
+        Value::Mapping(map) => map.values_mut().for_each(whole_floats_to_integers),
+        _ => {}
+    }
 }
 
 fn manual_factories() -> &'static Mutex<HashMap<&'static str, NewPluginFn>> {
@@ -150,6 +186,7 @@ pub fn registered_names() -> Vec<&'static str> {
 struct Instantiated {
     analyzers: Vec<&'static Analyzer>,
     description: String,
+    load_mode: LoadMode,
 }
 
 fn instance_cache() -> &'static Mutex<HashMap<String, Instantiated>> {
@@ -166,7 +203,8 @@ pub fn clear_instances() {
 
 /// Instantiate (or reuse) a plugin by name with the given YAML settings.
 ///
-/// Mirrors golangci calling `New(settings)` then `BuildAnalyzers()`.
+/// Mirrors golangci calling `New(settings)` then `BuildAnalyzers()`; an error
+/// starts with the step that failed, as upstream's does.
 /// `description_override` is used when the plugin returns an empty description
 /// (typically from `linters.settings.custom.<name>.description`).
 pub fn instantiate(
@@ -194,12 +232,14 @@ pub fn instantiate_with_description(
     let new_fn = factory_for(name).ok_or_else(|| {
         PluginError(format!("plugin {name:?} is not registered in this binary"))
     })?;
-    let plugin = new_fn(settings)?;
+    let plugin = new_fn(settings).map_err(|e| PluginError(format!("newPlugin {e}")))?;
     let mut description = plugin.description().to_string();
     if description.is_empty() && !description_override.is_empty() {
         description = description_override.to_string();
     }
-    let analyzers = plugin.build_analyzers()?;
+    let analyzers =
+        plugin.build_analyzers().map_err(|e| PluginError(format!("BuildAnalyzers {e}")))?;
+    let load_mode = plugin.load_mode();
 
     let mut guard = instance_cache()
         .lock()
@@ -209,6 +249,7 @@ pub fn instantiate_with_description(
         Instantiated {
             analyzers: analyzers.clone(),
             description,
+            load_mode,
         },
     );
     Ok(analyzers)
@@ -220,6 +261,19 @@ pub fn instantiated_description(name: &str) -> Option<String> {
         .lock()
         .ok()
         .and_then(|g| g.get(name).map(|i| i.description.clone()))
+}
+
+/// Load mode of a previously instantiated plugin, if any.
+pub fn instantiated_load_mode(name: &str) -> Option<LoadMode> {
+    instance_cache().lock().ok().and_then(|g| g.get(name).map(|i| i.load_mode))
+}
+
+/// Load mode of the instantiated plugin that built `analyzer`; `None` when no
+/// plugin did.
+pub fn analyzer_load_mode(analyzer: &Analyzer) -> Option<LoadMode> {
+    let guard = instance_cache().lock().ok()?;
+    let owner = guard.values().find(|i| i.analyzers.iter().any(|a| std::ptr::eq(*a, analyzer)))?;
+    Some(owner.load_mode)
 }
 
 /// Analyzers from a previously instantiated plugin, if any.

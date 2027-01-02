@@ -18,39 +18,88 @@ use guff::token::Token;
 /// Returns `true` if any Alloc was lifted. The CFG is never changed, so
 /// the dominator tree built before lifting stays valid.
 /// (Go: `lift`)
+///
+/// go/ssa, whose shape this gives the function, emits nothing for `_ = &x`, and
+/// `x` becomes a register. In go/ir the `BlankStore` keeps `x` in memory, which
+/// cannot be told once its cell is gone. For a buildir program such a function
+/// is therefore lifted a second time with those cells left alone, for
+/// [`crate::irview`] to start from.
+///
+/// The reverse holds for `x = [3]int{1}`, which the builder fills in place as
+/// go/ir does: go/ssa's body is lifted separately (see [`crate::literal_temps`]).
 pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     let f = prog.functions.get_mut(func_id);
     if f.blocks.is_empty() {
         return false;
     }
 
-    f.compute_referrers();
+    // Most instructions are a value something mentions.
+    f.compute_referrers_sized(f.instrs.len());
+    if prog.mode.contains(crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS)
+        && blank_stores_a_cell(f)
+    {
+        let mut other = Box::new(crate::irview::copy_body(f));
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        lift_cells(prog, func_id, true);
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        prog.functions.get_mut(func_id).lift_notes.get_or_insert_default().blank_cells_kept = Some(other);
+    }
+    let f = prog.functions.get_mut(func_id);
+    let lits = f.lift_notes.as_mut().map(|n| std::mem::take(&mut n.literals));
+    if let Some(lits) = lits.filter(|l| !l.is_empty()) {
+        let mut other = Box::new(crate::literal_temps::copy_with_params(f));
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        crate::literal_temps::use_temporaries(prog, func_id, &lits);
+        lift_cells(prog, func_id, false);
+        std::mem::swap(prog.functions.get_mut(func_id), &mut *other);
+        prog.functions.get_mut(func_id).lift_notes.get_or_insert_default().go_ssa_body = Some(other);
+    }
+    lift_cells(prog, func_id, false)
+}
+
+/// Whether the function has a `_ = &x` on a variable or `new(T)` itself.
+fn blank_stores_a_cell(f: &Function) -> bool {
+    f.live_blocks().any(|(_, block)| {
+        block.instrs.iter().any(|&id| match f.instrs.get(id) {
+            InstrData::DebugRef(d) if d.blank_store => {
+                matches!(d.x, Value::Instr(x) if matches!(f.instrs.get(x), InstrData::Alloc(_)))
+            }
+            _ => false,
+        })
+    })
+}
+
+/// `keep_blank`: a cell whose address is stored to `_` is not lifted.
+fn lift_cells(prog: &mut Program, func_id: FuncId, keep_blank: bool) -> bool {
+    let f = prog.functions.get_mut(func_id);
     let df = DomFrontier::build(f);
 
-    let mut instr_to_block = HashMap::default();
+    // Indexed by instruction: every one the function has now is in the arena.
+    let mut instr_to_block: Vec<Option<BlockId>> = vec![None; f.instrs.len()];
     for (id, block) in f.blocks.iter() {
         if block.deleted {
             continue;
         }
         for &instr_id in &block.instrs {
-            instr_to_block.insert(instr_id, id);
+            instr_to_block[instr_id.index()] = Some(id);
         }
     }
 
     let mut new_phis = HashMap::default();
     let mut num_allocs = 0;
+    // buildir's program is read as honnef's IR, whose `liftAlloc` places a φ
+    // only where a load of the cell can still follow. Without debug info the
+    // others are dead and removed below, but a DebugRef for the cell's address
+    // (the `x` of `x = T{…}`) would keep one, and SA4009 would then take its
+    // edge from a parameter for a use.
+    let prune = prog.mode.contains(crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS);
 
     // A deferred call can assign to a named result, so those cells stay
     // addressable in a function that defers — their stores must survive as
     // stores. (Go: `liftAlloc`'s `fn.Recover != nil` guard; honnef's IR spells
     // the same condition `fn.hasDefer`.) Without this, SA4006 reads the
     // overwritten value as dead and reports rclone's `startRc`.
-    let has_defer = f.blocks.iter().any(|(_, b)| {
-        !b.deleted
-            && b.instrs
-                .iter()
-                .any(|&id| matches!(f.instrs.get(id), InstrData::Defer(_)))
-    });
+    let has_recover = f.has_recover;
 
     // Determine which allocs we can lift and number them densely.
     let block_ids: Vec<_> = f
@@ -63,10 +112,10 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
         let instrs = f.blocks.get(block_id).instrs.clone();
         for instr_id in instrs {
             if let InstrData::Alloc(_) = f.instrs.get(instr_id) {
-                if has_defer && f.named_results.contains(&Value::Instr(instr_id)) {
+                if has_recover && f.named_results.contains(&Value::Instr(instr_id)) {
                     continue;
                 }
-                if lift_alloc(f, &prog.type_arena, &df, instr_id, &instr_to_block, &mut new_phis) {
+                if lift_alloc(f, prune, keep_blank, &prog.type_arena, &df, instr_id, &instr_to_block, &mut new_phis) {
                     if let InstrData::Alloc(alloc) = f.instrs.get_mut(instr_id) {
                         alloc.index = num_allocs;
                         num_allocs += 1;
@@ -77,6 +126,10 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     }
 
     if num_allocs == 0 {
+        // These referrers stay with the function.
+        if let Some(referrers) = prog.functions.get_mut(func_id).referrers.as_mut() {
+            referrers.shrink_to_fit();
+        }
         return false;
     }
 
@@ -84,7 +137,24 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     let root_id = f.blocks.iter().next().map(|(id, _)| id).unwrap();
     rename(prog, func_id, root_id, &mut renaming, &new_phis);
 
-    remove_dead_phis(prog, func_id, &mut new_phis);
+    let dropped = remove_dead_phis(prog, func_id, &mut new_phis);
+    if prune && !dropped.is_empty() {
+        let kept = new_phis.values().flatten().map(|np| np.phi_id);
+        let phis: Vec<InstrId> = kept.chain(dropped.iter().copied()).collect();
+        let replaced = crate::irview::useless_phis(
+            &crate::irview::Consts { prog, zeros: Vec::new() },
+            prog.functions.get(func_id),
+            phis,
+        );
+        let uses: Vec<Value> = dropped
+            .iter()
+            .filter_map(|id| replaced.get(id).copied())
+            .filter(|v| !matches!(v, Value::Const(_)))
+            .collect();
+        if !uses.is_empty() {
+            prog.functions.get_mut(func_id).lift_notes.get_or_insert_default().useless_phi_uses = uses;
+        }
+    }
 
     let f = prog.functions.get_mut(func_id);
     for (block_id, block) in f.blocks.iter_mut() {
@@ -144,7 +214,7 @@ pub fn lift(prog: &mut Program, func_id: FuncId) -> bool {
     // (e.g. SA4006 has_use) see post-lift use-def only — but keep the order
     // rename appended them in, which is go/ssa's (see `keep_rename_order`).
     let renamed = f.referrers.take();
-    f.compute_referrers();
+    f.compute_referrers_sized(renamed.as_ref().map_or(0, |r| r.len()));
     if let Some(renamed) = renamed {
         keep_rename_order(f, &renamed);
     }
@@ -221,10 +291,12 @@ struct NewPhi {
 
 fn lift_alloc(
     f: &mut Function,
+    prune: bool,
+    keep_blank: bool,
     type_arena: &guff_types::TypeArena,
     df: &DomFrontier,
     alloc_id: InstrId,
-    instr_to_block: &HashMap<InstrId, BlockId>,
+    instr_to_block: &[Option<BlockId>],
     new_phis: &mut HashMap<BlockId, Vec<NewPhi>>,
 ) -> bool {
     let referrers = f.referrers.as_ref().unwrap().get(&Value::Instr(alloc_id));
@@ -233,6 +305,7 @@ fn lift_alloc(
     }
 
     let mut def_blocks = HashSet::default();
+    let mut load_blocks = Vec::new();
     for &instr_id in referrers.unwrap() {
         let instr = f.instrs.get(instr_id);
         match instr {
@@ -240,15 +313,17 @@ fn lift_alloc(
                 if s.val == Value::Instr(alloc_id) {
                     return false;
                 }
-                def_blocks.insert(*instr_to_block.get(&instr_id).expect("block not found"));
+                def_blocks.insert(instr_to_block[instr_id.index()].expect("block not found"));
             }
-            InstrData::UnOp(u) if u.op == Token::MUL => {}
-            InstrData::DebugRef(_) => {}
+            InstrData::UnOp(u) if u.op == Token::MUL => {
+                load_blocks.push(instr_to_block[instr_id.index()].expect("block not found"));
+            }
+            InstrData::DebugRef(d) if !(keep_blank && d.blank_store) => {}
             _ => return false,
         }
     }
 
-    let alloc_block_id = *instr_to_block.get(&alloc_id).expect("alloc block not found");
+    let alloc_block_id = instr_to_block[alloc_id.index()].expect("alloc block not found");
     def_blocks.insert(alloc_block_id);
 
     let mut has_already = HashSet::default();
@@ -273,9 +348,26 @@ fn lift_alloc(
     // missing for every `if … { ctx = context.Background() }`.
     let alloc_pos = f.pos(alloc_id);
 
+    // The blocks a load can follow; only worked out once a φ is wanted.
+    let mut before_load: Option<HashSet<BlockId>> = None;
     while let Some(u_id) = w.pop() {
         for &v_id in &df.frontier[u_id.index()] {
             if has_already.insert(v_id) {
+                if prune {
+                    let reaches = before_load.get_or_insert_with(|| {
+                        let mut seen = HashSet::default();
+                        let mut stack = std::mem::take(&mut load_blocks);
+                        while let Some(b) = stack.pop() {
+                            if seen.insert(b) {
+                                stack.extend(f.blocks.get(b).preds.iter().copied());
+                            }
+                        }
+                        seen
+                    });
+                    if !reaches.contains(&v_id) {
+                        continue;
+                    }
+                }
                 let v = f.blocks.get(v_id);
                 let phi = Phi {
                     edges: vec![None; v.preds.len()],
@@ -460,7 +552,13 @@ fn replace_all(f: &mut Function, x: Value, y: Value) {
     }
 }
 
-fn remove_dead_phis(prog: &mut Program, func_id: FuncId, new_phis: &mut HashMap<BlockId, Vec<NewPhi>>) {
+/// Drops the φs nothing reads and returns them.
+fn remove_dead_phis(
+    prog: &mut Program,
+    func_id: FuncId,
+    new_phis: &mut HashMap<BlockId, Vec<NewPhi>>,
+) -> Vec<InstrId> {
+    let mut dropped = Vec::new();
     let f = prog.functions.get_mut(func_id);
     let mut live_phis = HashSet::default();
     
@@ -502,10 +600,12 @@ fn remove_dead_phis(prog: &mut Program, func_id: FuncId, new_phis: &mut HashMap<
                         remove_referrer(f, val, np.phi_id);
                     }
                 }
+                dropped.push(np.phi_id);
                 false
             }
         });
     }
+    dropped
 }
 
 fn phi_has_direct_referrer(f: &Function, phi_id: InstrId) -> bool {

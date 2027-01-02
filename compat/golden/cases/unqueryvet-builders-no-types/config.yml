@@ -1,0 +1,15 @@
+# Golden case: unqueryvet-builders-no-types.
+#
+# The same source with no linter on that needs types. golangci-lint then checks
+# none, and the builders are not recognized. What is left are the literals the
+# plain check of arguments sees.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet, revive]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

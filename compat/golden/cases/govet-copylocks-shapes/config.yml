@@ -1,0 +1,26 @@
+# Golden case: every form govet copylocks tells apart. format.go and
+# comments.go: the expression each message names, printed by go/printer.
+# lockers.go: which types are a lock (a struct whose pointer, and not whose
+# value, has `Lock()` and `Unlock()`), and the path through arrays, aliases and
+# generic types. commaok.go: map index, receive and type assertion in one- and
+# two-value contexts, and range variables that are not identifiers.
+# typeparams.go: the terms of a constraint.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - copylocks
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

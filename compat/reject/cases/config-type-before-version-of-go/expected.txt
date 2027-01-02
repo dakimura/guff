@@ -1,0 +1,3 @@
+can't load config: can't unmarshal config by viper (flags, file): 1 error(s) decoding:
+
+* cannot parse 'run.tests' as bool: strconv.ParseBool: parsing "perhaps": invalid syntax

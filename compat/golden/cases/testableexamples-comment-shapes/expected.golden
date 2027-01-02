@@ -1,0 +1,13 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh testableexamples-comment-shapes
+# Produced by running golangci-lint on compat/golden/cases/testableexamples-comment-shapes/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+crlf_test.go:13:25:testableexamples::missing output for example, go test can't validate it
+ex_test.go:22:25:testableexamples::missing output for example, go test can't validate it
+ex_test.go:28:26:testableexamples::missing output for example, go test can't validate it
+ex_test.go:46:23:testableexamples::missing output for example, go test can't validate it
+ex_test.go:59:22:testableexamples::missing output for example, go test can't validate it

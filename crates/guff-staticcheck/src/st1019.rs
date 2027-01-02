@@ -30,6 +30,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                 .push(imp);
         }
 
+        // A map upstream too; the paths come in the order they are first imported.
+        let mut imports: Vec<_> = imports.into_iter().collect();
+        imports.sort_unstable_by_key(|(_, specs)| specs[0].path.value_pos);
         for (path, specs) in imports {
             // `path[1:len(path)-1]`: a raw `` `unsafe` `` is `unsafe` too.
             let unquoted = path.get(1..path.len().saturating_sub(1)).unwrap_or(path);

@@ -1,0 +1,23 @@
+# Golden case: checks that read the constraint of a type parameter (SA5008,
+# SA6001), with constraints that are a single type (`[P int]`), instantiated
+# and not; and the uses of a converted key that keep SA6001 quiet.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - SA5008
+        - SA6001
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

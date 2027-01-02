@@ -6,7 +6,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{type_string, unparen};
+use crate::util::type_string;
 
 pub struct Checker<'a> {
     pass: &'a Pass<'a>,
@@ -28,7 +28,7 @@ impl<'a> Checker<'a> {
         let Some(recv) = f.recv.as_ref().and_then(|r| r.list.first()) else {
             return;
         };
-        if matches!(unparen(&recv.ty.as_ref().expect("recv type")), Expr::StarExpr(_)) {
+        if matches!(&recv.ty.as_ref().expect("recv type"), Expr::StarExpr(_)) {
             return;
         }
         let recv_name = recv
@@ -44,7 +44,11 @@ impl<'a> Checker<'a> {
                 .types_info()
                 .and_then(|info| info.types.get(&e.id()).map(|t| t.typ))
         }) {
-            let ty = type_string(self.pass, typ);
+            // The underlying type: `type S []int` is a slice too.
+            let Some(artifacts) = self.pass.pkg().type_artifacts.as_ref() else {
+                return;
+            };
+            let ty = type_string(self.pass, typ.underlying(&artifacts.types));
             if ty.starts_with("[]") || ty.starts_with("map[") {
                 return;
             }
@@ -110,7 +114,7 @@ fn returns_receiver(recv_name: &str, body: &guff::ast::BlockStmt) -> bool {
             return true;
         };
         for result in &ret.results {
-            match unparen(result) {
+            match result {
                 Expr::Ident(Ident { name, .. }) if name == recv_name => found = true,
                 Expr::SelectorExpr(sel) => {
                     if receiver_name(&sel.x) == Some(recv_name) {
@@ -132,7 +136,7 @@ fn returns_receiver(recv_name: &str, body: &guff::ast::BlockStmt) -> bool {
 
 fn modifies_receiver(recv_name: &str, assign: &AssignStmt) -> bool {
     for lhs in &assign.lhs {
-        match unparen(lhs) {
+        match lhs {
             Expr::IndexExpr(_) | Expr::StarExpr(_) => continue,
             Expr::SelectorExpr(sel) if receiver_name(&sel.x) == Some(recv_name) => return true,
             Expr::Ident(Ident { name, .. }) if name == recv_name => return true,
@@ -143,14 +147,14 @@ fn modifies_receiver(recv_name: &str, assign: &AssignStmt) -> bool {
 }
 
 fn receiver_selector<'a>(recv_name: &str, expr: &'a Expr) -> Option<&'a SelectorExpr> {
-    match unparen(expr) {
+    match expr {
         Expr::SelectorExpr(sel) if receiver_name(&sel.x) == Some(recv_name) => Some(sel),
         _ => None,
     }
 }
 
 fn receiver_name(expr: &Expr) -> Option<&str> {
-    match unparen(expr) {
+    match expr {
         Expr::Ident(Ident { name, .. }) => Some(name.as_str()),
         _ => None,
     }

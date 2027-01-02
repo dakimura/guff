@@ -1,0 +1,10 @@
+2:11: underscore in numeric literal requires go1.13 or later
+3:11: binary literal requires go1.13 or later
+4:11: 0o/0O-style octal literal requires go1.13 or later
+5:11: hexadecimal floating-point literal requires go1.13 or later
+8:11: underscore in numeric literal requires go1.13 or later
+9:11: binary literal requires go1.13 or later
+10:8: binary literal requires go1.13 or later
+11:8: underscore in numeric literal requires go1.13 or later
+12:18: binary literal requires go1.13 or later
+13:8: 0o/0O-style octal literal requires go1.13 or later

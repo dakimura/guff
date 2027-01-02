@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::context::Context;
 use crate::embed::parse_go_embeds;
-use crate::go_source::parse_go_file_info;
+use crate::go_source::{header_is_plain, parse_go_file_info, rest_after_plain_header};
 use crate::package::{
     BuildError, Directive, EmbedPattern, MultiplePackageError, NoGoError, Package,
 };
@@ -45,6 +45,26 @@ impl Context {
         Ok(pkg)
     }
 
+    /// [`Context::import_dir_with`] for a caller that knows which module the
+    /// directory belongs to: `import_path` stays `"."`, and `root` and
+    /// `goroot` are left unset.
+    ///
+    /// Finding them resolves the links of GOROOT, GOPATH and the directory,
+    /// and parses the module's go.mod, once per package.
+    pub fn scan_dir(
+        &self,
+        dir: impl AsRef<Path>,
+        include_tests: bool,
+    ) -> Result<Package, BuildError> {
+        let mut pkg = Package {
+            dir: abs_or_canonicalize(dir.as_ref())?,
+            import_path: ".".to_string(),
+            ..Package::default()
+        };
+        self.load_package_files(&mut pkg, include_tests)?;
+        Ok(pkg)
+    }
+
     /// Classifies `.go` files in `pkg.dir` into [`Package`] file lists.
     pub(crate) fn load_package_files(
         &self,
@@ -69,12 +89,23 @@ impl Context {
 
         let entries = fs::read_dir(&pkg.dir)?;
         let mut names: Vec<String> = entries
-            .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                // A directory can be called `x.go`, and so can a link to one.
+                let is_dir = name.ends_with(".go")
+                    && e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir()));
+                (!is_dir).then_some(name)
+            })
             .collect();
         names.sort();
 
+        let mut foreign: Vec<String> = Vec::new();
         for name in names {
             if !name.ends_with(".go") {
+                if foreign_language(&name).is_some() {
+                    foreign.push(name);
+                }
                 continue;
             }
             // Go's matchFile rejects these without reading; keep them out of
@@ -96,13 +127,22 @@ impl Context {
             // reads dominate listing of GOMODCACHE (C-3c). 64 KiB covers large
             // leading block comments (e.g. math/big/natdiv.go places `package`
             // past 24 KiB) while still avoiding a full read of huge std files.
-            let content = match read_go_header(&path) {
+            let mut content = match read_go_header(&path) {
                 Ok(c) => c,
                 Err(e) => {
                     pkg.invalid_go_files.push(name);
                     return Err(BuildError::Io(e));
                 }
             };
+
+            // A header can be longer still: the preamble of `import "C"` in
+            // libvirt's generated files, the comment of cmd/go's alldocs.go.
+            // `import` may be cut in two, so a few bytes must be left over.
+            if content.len() as u64 == GO_HEADER_BYTES
+                && rest_after_plain_header(&content).is_none_or(|rest| rest.len() < "import ".len())
+            {
+                content = fs::read(&path)?;
+            }
 
             let matched = match self.match_file(&name, &content) {
                 Ok(m) => m,
@@ -112,7 +152,13 @@ impl Context {
                 }
             };
 
+            let plain = header_is_plain(&content);
             if !matched {
+                // `cmd/go`'s module index reads the header before it looks at
+                // the constraint: an error there is the package's all the same.
+                if !plain {
+                    pkg.invalid_go_files.push(name.clone());
+                }
                 pkg.ignored_go_files.push(name);
                 continue;
             }
@@ -125,16 +171,22 @@ impl Context {
                 }
             };
 
+            let is_test = name.ends_with("_test.go");
+            // `badGoFile`: the file stays in its list, and the package has an
+            // error. The second is `use of cgo in test … not supported`.
+            if !plain || (is_test && info.imports_c) {
+                pkg.invalid_go_files.push(name.clone());
+            }
+
             if info.package_name == "documentation" {
                 pkg.ignored_go_files.push(name);
                 continue;
             }
 
-            let is_test = name.ends_with("_test.go");
             let mut pkg_name = info.package_name.clone();
             let is_xtest = is_test && pkg_name.ends_with("_test") && pkg.name != pkg_name;
             if is_xtest {
-                pkg_name = pkg_name.trim_end_matches("_test").to_string();
+                pkg_name.truncate(pkg_name.len() - "_test".len());
             }
 
             if pkg.name.is_empty() {
@@ -157,8 +209,8 @@ impl Context {
             // without the import contributes no pattern and `go list` stays
             // silent about it (the compiler is what rejects that program).
             // A header read that stopped short of `GO_HEADER_BYTES` holds the
-            // whole file.
-            let whole_file = (content.len() as u64) < GO_HEADER_BYTES;
+            // whole file, and so does one that had to go past it.
+            let whole_file = content.len() as u64 != GO_HEADER_BYTES;
             let file_embeds = if info.imports.iter().any(|imp| imp == "embed") {
                 if whole_file {
                     parse_go_embeds(&content)
@@ -246,13 +298,82 @@ impl Context {
             && pkg.test_go_files.is_empty()
             && pkg.xtest_go_files.is_empty()
         {
+            if !pkg.invalid_go_files.is_empty() {
+                return Err(BuildError::InvalidGoFiles(
+                    pkg.dir.clone(),
+                    std::mem::take(&mut pkg.invalid_go_files),
+                ));
+            }
             return Err(BuildError::NoGo(NoGoError {
                 dir: pkg.dir.clone(),
+                ignored_go_files: std::mem::take(&mut pkg.ignored_go_files),
+                name: std::mem::take(&mut pkg.name),
             }));
         }
 
+        if !foreign.is_empty() && pkg.cgo_files.is_empty() {
+            (pkg.uses_swig, pkg.misplaced_sources) = self.foreign_sources(&pkg.dir, &foreign)?;
+        }
         Ok(())
     }
+
+    /// [`Package::uses_swig`] and [`Package::misplaced_sources`]. `names` are the
+    /// sources of a package without cgo files in the languages of
+    /// [`foreign_language`], sorted.
+    #[allow(clippy::type_complexity)]
+    fn foreign_sources(
+        &self,
+        dir: &Path,
+        names: &[String],
+    ) -> Result<(bool, Option<(&'static str, Vec<String>)>), BuildError> {
+        let mut built: Vec<(&'static str, &String)> = Vec::new();
+        for name in names {
+            let Some(language) = foreign_language(name) else { continue };
+            if name.starts_with(['_', '.']) || !(self.use_all_files || self.good_os_arch_file(name, &mut None)) {
+                continue;
+            }
+            let path = dir.join(name);
+            if path.is_dir() {
+                continue;
+            }
+            // One that cannot be read has no constraint either.
+            let content = fs::read(&path).unwrap_or_default();
+            if self.use_all_files || self.should_build_other(&content)? {
+                built.push((language, name));
+            }
+        }
+        // Without cgo `cmd/go` forgets about all of them but Fortran.
+        if self.cgo_enabled && built.iter().any(|(language, _)| *language == SWIG) {
+            return Ok((true, None));
+        }
+        let languages: &[&'static str] =
+            if self.cgo_enabled { &["C", "C++", "Objective-C", "Fortran"] } else { &["Fortran"] };
+        let misplaced = languages.iter().find_map(|wanted| {
+            let files: Vec<String> =
+                built.iter().filter(|(language, _)| language == wanted).map(|(_, name)| (*name).clone()).collect();
+            (!files.is_empty()).then_some((*wanted, files))
+        });
+        Ok((false, misplaced))
+    }
+}
+
+/// Whether [`Package::misplaced_sources`] or [`Package::uses_swig`] may depend on a file of this name.
+pub fn is_foreign_source(name: &str) -> bool {
+    foreign_language(name).is_some()
+}
+
+const SWIG: &str = "SWIG";
+
+/// `fileListForExt`, for the files that `cmd/go` takes with cgo or SWIG alone.
+fn foreign_language(name: &str) -> Option<&'static str> {
+    Some(match name.rsplit_once('.')?.1 {
+        "c" => "C",
+        "cc" | "cpp" | "cxx" => "C++",
+        "m" => "Objective-C",
+        "f" | "F" | "for" | "f90" => "Fortran",
+        "swig" | "swigcxx" => SWIG,
+        _ => return None,
+    })
 }
 
 /// Bytes to read from each `.go` file for build-tag / package / import scan.

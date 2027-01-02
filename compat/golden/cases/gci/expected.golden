@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gci
+# Produced by running golangci-lint on compat/golden/cases/gci/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+gci/no_import.go:4:1:gci::File is not properly formatted
+gci/one_import.go:5:1:gci::File is not properly formatted
+gci/one_import_block.go:4:1:gci::File is not properly formatted
+gci/sorted.go:8:1:gci::File is not properly formatted
+gci/two_decls.go:3:1:gci::File is not properly formatted
+gci/unsorted.go:4:1:gci::File is not properly formatted

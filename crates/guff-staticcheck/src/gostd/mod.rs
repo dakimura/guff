@@ -9,7 +9,6 @@
 //! different message. The only way to match is to port the Go parser, so that
 //! is what lives here.
 
-mod regexp_table;
 mod unicode_table;
 
 // `strconv` moved to `guff-gostd` so `dupword` in guff-comment can reach the
@@ -17,10 +16,11 @@ mod unicode_table;
 // 74). Re-exported under its old path: every `gostd::strconv::…` call site in
 // this crate reads the same as before.
 pub use guff_gostd::strconv;
+// So did `regexp`, for the patterns in revive's settings.
+pub use guff_gostd::regexp;
 
 pub mod fmt;
 pub mod netip;
-pub mod regexp;
 pub mod template;
 pub mod time;
 pub mod unicode;

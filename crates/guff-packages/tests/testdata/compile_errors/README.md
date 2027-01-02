@@ -4,7 +4,8 @@ golangci-lint asks `go list -export` to compile a root when a linter needs
 export data; a type error then becomes the package's `go list` error, printed
 as one `typecheck` issue on line 1 of the first file, and every other finding
 of the run is dropped. guff rebuilds that text from its own type checker
-(`compile_error` in `crates/guff-packages/src/typecheck.rs`).
+(`compile_error` in `crates/guff-packages/src/typecheck.rs`). For a package that
+does not parse it asks the compiler (`compiler_syntax_errors`).
 
 | dir | shape | golden case |
 |---|---|---|
@@ -17,12 +18,30 @@ of the run is dropped. guff rebuilds that text from its own type checker
 | `goversion` | version errors under `go 1.20` in go.mod, in files with and without `//go:build` (issue #350) | `typecheck-compile-goversion` |
 | `instcycletype`, `instcyclemethod` | unbounded recursive instantiation through a type and through generic methods | `typecheck-instcycle-type`, `typecheck-instcycle-method` |
 | `callposition` | constraint errors for inferred type arguments, reported at the call's `(` | `typecheck-call-position` |
+| `argcount` | argument counts, `...`, `make` and sends, reported at the last argument or the start of the call or statement | `typecheck-arg-count` |
+| `startpos` | operands that start with a slice expression, `cannot index`, and one message twice on a line | `typecheck-start-position` |
+| `redeclaredparam` | a receiver, parameter or result whose name is taken by a type parameter or by one before it | `typecheck-redeclared-param` |
+| `duplicatemember` | a field and a method of one name; a method an interface declares twice or embeds with two signatures | `typecheck-duplicate-member` |
+| `redeclared` | the `other declaration of x` line for package-level, local, field, type parameter and import names; `already declared at` for methods | `typecheck-redeclared` |
+| `nolint` | `//nolint` on the line the compiler's report is placed on, next to a package that compiles | `typecheck-nolint` |
+| `nolintimport` | `//nolint` on imports that cannot be resolved, one per form of the directive | `typecheck-nolint-import` |
+| `generated` | a type error in a generated file | `typecheck-generated` |
+| `excluded` | a type error covered by every kind of exclusion | `typecheck-exclusions` |
+| `syntax` | syntax errors in two files, with a type error that is not reached and a `//line` directive | `typecheck-syntax` |
+| `syntaxtest` | a syntax error in a `_test.go` file | `typecheck-syntax-testfile` |
+| `syntaxline` | a syntax error on line 1, with `uniq-by-line` | `typecheck-syntax-line` |
+| `syntaxcgo` | a syntax error next to a file that uses cgo | `typecheck-syntax-cgo` |
+| `lexical` | a malformed number and a type error: the compiler goes on to check the types | `typecheck-syntax-lexical` |
+| `params` | parameter lists where a name or a type is missing | `typecheck-params` |
 | `instvalid` | recursive generic types that compile, one of them with 5040 instances | `recursive-instances` |
 
-Not covered by a golden case, because guff does not phrase them: the
-compiler's own syntax-error line (printed besides the `go/parser` one when the
-run compiles), branch errors (`label L defined and not used` — cmd/compile's
-syntax checker, not types2), the `other declaration of f` part of a
-redeclaration. A broken package that is only imported is reported on its
-importers as `could not import …` (issue #351, `typecheck-dep-compile`); a
-syntax error there carries go/parser's wording.
+Not covered by a golden case, because guff does not phrase them: what only the
+compiler's parser refuses, in a package go/parser accepts (`switch t = t.(type)`,
+branch errors such as `label L defined and not used`), the `other declaration of X` line when `X` comes
+from another package (a dot-import), the `X refers to Y` lines of a cycle. A
+broken package that is only imported is reported on its
+importers as `could not import …` (issue #351, `typecheck-dep-compile`,
+`typecheck-dep-syntax`). The importer's other errors are
+go/types' (`typecheck-dep-own-errors`), and there the two missing pieces are the
+`X refers to Y` lines, each an issue of its own, and the wording of a type
+argument that cannot be inferred.

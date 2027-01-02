@@ -67,6 +67,8 @@ pub fn typecheck_with_deps(
         check.add_dependency_source(*import_path, vec![file]);
     }
     check.check_files(vec![main_file.clone()]);
+    // What a real load keeps for `revive_types` to type-check again with.
+    let predeclared = Some(Arc::new(check.universe()));
 
     let ill_typed = !check.errors.is_empty();
     let errors: Vec<Error> = check
@@ -114,6 +116,7 @@ pub fn typecheck_with_deps(
         errors,
         imports: HashMap::new(),
         types_sizes: Some(default_sizes()),
+        predeclared,
         ..Package::default()
     })
 }
@@ -161,6 +164,7 @@ pub fn typecheck_fixture_dir(name: &str, subdir: &str, pkg_id: &str) -> Arc<Pack
         check.add_dependency_source(import_path, vec![file]);
     }
     check.check_files(syntax.clone());
+    let predeclared = Some(Arc::new(check.universe()));
 
     let pkg_name = syntax[0].name.name.clone();
     Arc::new(Package {
@@ -186,6 +190,7 @@ pub fn typecheck_fixture_dir(name: &str, subdir: &str, pkg_id: &str) -> Arc<Pack
         errors: Vec::new(),
         imports: HashMap::new(),
         types_sizes: Some(default_sizes()),
+        predeclared,
         ..Package::default()
     })
 }

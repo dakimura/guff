@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unparam-reachgate
+# Produced by running golangci-lint on compat/golden/cases/unparam-reachgate/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+foreignholds/foreignholds.go:78:13:unparam::(t5).m - a always receives 1
+foreignholds/foreignholds.go:112:13:unparam::(t7).m - a always receives 1
+foreignholds/foreignholds.go:154:14:unparam::(t10).m - a always receives 1
+foreignvalue/foreignvalue.go:14:12:unparam::(t).m - a always receives 1
+foreignvalue/foreignvalue.go:24:17:unparam::res - result 0 (error) is always nil
+genericfunc/genericfunc.go:12:35:unparam::unreached - result 0 (error) is always nil
+instonly/instonly.go:20:27:unparam::(h[T]).helper - result 0 (error) is always nil
+invoke/invoke.go:9:12:unparam::(t).m - a always receives 1
+twostep/twostep.go:14:30:unparam::(g[T]).unreached - result 0 (error) is always nil
+twostep/twostep.go:28:25:unparam::(g[T]).none - result 0 (error) is always nil

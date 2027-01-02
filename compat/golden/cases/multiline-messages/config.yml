@@ -1,0 +1,57 @@
+# Golden case: what a message quotes when the expression is broken over lines or
+# has a comment inside. Upstream prints the node with go/printer, over the
+# pass's FileSet (the breaks stay) or over an empty one (they go).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - durationcheck
+    - err113
+    - fatcontext
+    - forbidigo
+    - gocritic
+    - gosec
+    - govet
+    - modernize
+    - nestif
+    - revive
+    - staticcheck
+    - testifylint
+    - wsl_v5
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: ^fmt\.Println$
+        - pattern: String(Label)?$
+    gocritic:
+      enable-all: true
+    gosec:
+      includes: [G402]
+    govet:
+      disable-all: true
+      enable: [inline]
+    nestif:
+      min-complexity: 1
+    revive:
+      rules:
+        - name: confusing-results
+        - name: errorf
+        - name: if-return
+        - name: increment-decrement
+        - name: time-naming
+    staticcheck:
+      checks: [S1038, S1028, SA4022]
+    testifylint:
+      enable: [suite-thelper]
+    wsl_v5:
+      default: none
+      enable: [decl]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

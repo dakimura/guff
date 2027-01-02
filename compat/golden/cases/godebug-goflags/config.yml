@@ -1,0 +1,22 @@
+# Golden case: an invalid `//go:debug`, and a `-mod` in GOFLAGS (`env`).
+#
+# guff leaves the listing to `go list` for `-mod=mod`, and asks it
+# for no build, so what only a build shows has to be added to the answer. The
+# same package as `godebug-unknown`, which guff lists itself.
+#
+# Before: errorlint's finding in `other/`, and nothing about the directive.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

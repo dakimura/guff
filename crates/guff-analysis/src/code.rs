@@ -5,7 +5,7 @@
 
 use guff::ast::{is_generated, BasicLit, CallExpr, Expr, Ident, SelectorExpr};
 use guff::position::{FileSet, Pos};
-use guff_constant::{bool_val, int64_val, string_val, Kind};
+use guff_constant::{bool_val, compare, int64_val, string_val, Kind, Value};
 use guff_types::arena::{ObjectArena, ObjectData, ObjectId, PackageArena, TypeArena, TypeData};
 use guff_types::basic::BasicKind;
 use guff_types::operand::OperandMode;
@@ -408,20 +408,32 @@ pub fn is_integer_constant(pass: &Pass<'_>, expr: &Expr, value: i64) -> bool {
 /// — a named constant that happens to be zero — read as `l >= 0` (velero,
 /// SA4003; S1004, SA4024 and SA4028 had the same shape).
 pub fn is_integer_literal(pass: &Pass<'_>, expr: &Expr, value: i64) -> bool {
-    fn is_literal_shape(expr: &Expr) -> bool {
-        match expr {
-            Expr::BasicLit(lit) => lit.kind == Some(guff::token::Token::INT),
-            Expr::UnaryExpr(u) => {
-                matches!(u.op, guff::token::Token::ADD | guff::token::Token::SUB)
-                    && is_literal_shape(&u.x)
-            }
-            // `pattern.match` strips parentheses before dispatching, so `(0)`
-            // is an integer literal to upstream as well.
-            Expr::ParenExpr(p) => is_literal_shape(&p.x),
-            _ => false,
+    is_integer_literal_syntax(expr) && expr_to_int(pass, expr) == Some(value)
+}
+
+/// [`is_integer_literal`] for a value that may not fit an `i64`, such as
+/// `math.MaxUint64`.
+pub fn is_integer_literal_value(pass: &Pass<'_>, expr: &Expr, value: &Value) -> bool {
+    is_integer_literal_syntax(expr)
+        && pass
+            .types_info()
+            .and_then(|info| info.types.get(&expr.id())?.val.clone())
+            .is_some_and(|v| compare(v, guff::token::Token::EQL, value.clone()))
+}
+
+/// The syntactic half of [`is_integer_literal`].
+pub fn is_integer_literal_syntax(expr: &Expr) -> bool {
+    match expr {
+        Expr::BasicLit(lit) => lit.kind == Some(guff::token::Token::INT),
+        Expr::UnaryExpr(u) => {
+            matches!(u.op, guff::token::Token::ADD | guff::token::Token::SUB)
+                && is_integer_literal_syntax(&u.x)
         }
+        // `pattern.match` strips parentheses before dispatching, so `(0)`
+        // is an integer literal to upstream as well.
+        Expr::ParenExpr(p) => is_integer_literal_syntax(&p.x),
+        _ => false,
     }
-    is_literal_shape(expr) && expr_to_int(pass, expr) == Some(value)
 }
 
 /// Which generator produced the file `pos` lies in, if any.
@@ -990,7 +1002,10 @@ pub fn is_of_pointer_to_type_with_name_id(pass: &Pass<'_>, expr_id: u32, want: &
     let guff_types::arena::TypeData::Pointer(p) = artifacts.types.get(typ) else {
         return false;
     };
-    type_with_name(pass, p.elem(), want)
+    // `typeutil.IsTypeWithName` answers for an alias and for what it stands for.
+    let elem = p.elem();
+    type_with_name(pass, elem, want)
+        || type_with_name(pass, guff_types::alias::unalias_readonly(&artifacts.types, elem), want)
 }
 
 /// Reports whether `typ` renders as `want` (e.g. `"context.Context"`).
@@ -1449,6 +1464,16 @@ pub fn remap_reparsed_pos(
 pub fn node_text(pass: &Pass<'_>, expr: &Expr) -> Option<String> {
     let mut buf: Vec<u8> = Vec::new();
     guff::printer::fprint(&mut buf, pass.fset(), guff::printer::PrintNode::Expr(expr)).ok()?;
+    String::from_utf8(buf).ok()
+}
+
+/// `format.Node(&buf, token.NewFileSet(), n)`: with an **empty** `FileSet` no
+/// position resolves, so the line breaks and the comments of the source are
+/// gone.
+pub fn node_text_unlined(expr: &Expr) -> Option<String> {
+    let mut buf: Vec<u8> = Vec::new();
+    let fset = FileSet::new();
+    guff::format::node(&mut buf, &fset, guff::printer::PrintNode::Expr(expr)).ok()?;
     String::from_utf8(buf).ok()
 }
 

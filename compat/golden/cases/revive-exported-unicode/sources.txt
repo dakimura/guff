@@ -1,0 +1,4 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+accent/accent.go  crates/guff-revive/tests/testdata/revive/exported-unicode/accent/accent.go
+short/short.go  crates/guff-revive/tests/testdata/revive/exported-unicode/short/short.go

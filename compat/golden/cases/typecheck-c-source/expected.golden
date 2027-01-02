@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-c-source
+# Produced by running golangci-lint on compat/golden/cases/typecheck-c-source/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p/p.go:1:0:typecheck::: C source files not allowed when not using cgo or SWIG: main.c

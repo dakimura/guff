@@ -1,0 +1,6 @@
+# goimports takes `C.CString` for a reference to a package that is not imported,
+# finds none, and still adds and deletes the other imports.
+version: "2"
+formatters:
+  enable:
+    - goimports

@@ -286,7 +286,7 @@ impl Function {
             // Unstamped / hand-built node: it could never have been recorded.
             return None;
         }
-        for (_, block) in self.blocks.iter() {
+        for (_, block) in self.live_blocks() {
             for &instr_id in &block.instrs {
                 if let InstrData::DebugRef(dr) = self.instrs.get(instr_id) {
                     if dr.expr_id == target {
@@ -338,7 +338,7 @@ impl ExprValueIndex {
         let mut values: Vec<ExprValue> = Vec::new();
         for (order, &fid) in src_funcs.iter().enumerate() {
             let f = prog.functions.get(fid);
-            for (_, block) in f.blocks.iter() {
+            for (_, block) in f.live_blocks() {
                 for &instr_id in &block.instrs {
                     let InstrData::DebugRef(dr) = f.instrs.get(instr_id) else {
                         continue;
@@ -371,7 +371,11 @@ impl ExprValueIndex {
 
     /// The first `src_funcs` entry holding a value for `e`.
     pub fn get(&self, e: &Expr) -> Option<ExprValue> {
-        let target = unparen(e).id();
+        self.get_id(unparen(e).id())
+    }
+
+    /// [`Self::get`] by the node id of an unparenthesized expression.
+    pub fn get_id(&self, target: u32) -> Option<ExprValue> {
         if target == 0 {
             return None;
         }

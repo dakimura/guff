@@ -1,0 +1,124 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh unqueryvet-builders-some
+# Produced by running golangci-lint on compat/golden/cases/unqueryvet-builders-some/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:46:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:47:14:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:72:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:72:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:74:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:74:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:75:2:unqueryvet::GORM Select() contains SELECT * - specify columns explicitly
+a.go:76:12:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:77:2:unqueryvet::GORM Select() contains SELECT * - specify columns explicitly
+a.go:78:12:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:79:2:unqueryvet::GORM Select() contains SELECT * - specify columns explicitly
+a.go:84:9:unqueryvet::avoid SELECT * in concatenated query - explicitly specify needed columns
+a.go:85:9:unqueryvet::avoid SELECT * in format string - explicitly specify needed columns
+a.go:86:2:unqueryvet::GORM Exec() with SELECT * - specify columns explicitly
+a.go:88:11:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:90:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:90:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:91:2:unqueryvet::GORM Model() with Find/First without Select() defaults to SELECT *
+a.go:92:2:unqueryvet::GORM Model() with Find/First without Select() defaults to SELECT *
+a.go:94:2:unqueryvet::GORM Model() with Find/First without Select() defaults to SELECT *
+a.go:94:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:94:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:95:2:unqueryvet::GORM Model() with Find/First without Select() defaults to SELECT *
+a.go:97:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:97:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:98:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:98:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:99:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:99:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:100:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:100:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:101:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:101:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:102:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:102:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:105:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:105:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:106:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:106:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:107:11:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:108:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:108:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:109:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:109:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:110:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:110:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:111:26:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:111:26:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:112:18:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:112:18:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:113:8:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:113:8:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:114:5:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:114:5:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:118:2:unqueryvet::GORM Select("*") - explicitly specify columns
+a.go:118:2:unqueryvet::GORM Select("*") in chain - specify columns explicitly
+a.go:123:19:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:124:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:125:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:126:16:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:127:19:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:128:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:129:19:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:130:20:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:131:40:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:134:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:135:22:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:141:6:unqueryvet::ent Query() with All/Only without Select() fetches all columns - use Select() to specify columns
+a.go:142:6:unqueryvet::ent Query() with All/Only without Select() fetches all columns - use Select() to specify columns
+a.go:144:6:unqueryvet::ent Query() with All/Only without Select() fetches all columns - use Select() to specify columns
+a.go:148:19:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:149:22:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:150:18:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:152:21:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:152:33:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:153:29:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:154:23:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:155:23:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:156:14:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:157:39:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:158:20:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:159:24:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:165:6:unqueryvet::bun Column("*") - explicitly specify columns
+a.go:165:6:unqueryvet::bun Column("*") in chain - specify columns explicitly
+a.go:166:6:unqueryvet::bun Column("*") in chain - specify columns explicitly
+a.go:166:6:unqueryvet::bun ColumnExpr("*") - explicitly specify columns
+a.go:167:6:unqueryvet::bun Column("*") - explicitly specify columns
+a.go:167:6:unqueryvet::bun Column("*") in chain - specify columns explicitly
+a.go:168:6:unqueryvet::bun Column("*") - explicitly specify columns
+a.go:168:6:unqueryvet::bun Column("*") in chain - specify columns explicitly
+a.go:168:6:unqueryvet::bun ColumnExpr("*") - explicitly specify columns
+a.go:170:6:unqueryvet::bun NewSelect() with Scan/Exec without Column() defaults to SELECT *
+a.go:172:6:unqueryvet::bun NewSelect() with Scan/Exec without Column() defaults to SELECT *
+a.go:173:6:unqueryvet::bun Raw() with SELECT * - specify columns explicitly
+a.go:203:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:203:6:unqueryvet::Jet SELECT with AllColumns/STAR - specify columns explicitly
+a.go:204:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:204:6:unqueryvet::Jet SELECT with AllColumns/STAR - specify columns explicitly
+a.go:205:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:205:6:unqueryvet::Jet SELECT with AllColumns/STAR - specify columns explicitly
+a.go:206:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:206:6:unqueryvet::Jet SELECT with AllColumns/STAR - specify columns explicitly
+a.go:206:13:unqueryvet::Jet AllColumns fetches all columns (SELECT *) - specify columns explicitly
+a.go:207:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:207:6:unqueryvet::Jet SELECT with AllColumns/STAR - specify columns explicitly
+a.go:207:13:unqueryvet::Jet Star() - avoid SELECT * and specify columns explicitly
+a.go:208:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:208:6:unqueryvet::Jet SELECT with AllColumns/STAR - specify columns explicitly
+a.go:210:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:211:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:213:6:unqueryvet::Jet SELECT chain contains AllColumns/STAR - specify columns explicitly
+a.go:214:6:unqueryvet::Jet RawStatement with SELECT * - specify columns explicitly
+a.go:216:28:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability
+a.go:217:6:unqueryvet::Jet Raw/RawStatement with SELECT * - specify columns explicitly
+a.go:218:6:unqueryvet::Jet Raw/RawStatement with SELECT * - specify columns explicitly
+a.go:232:20:unqueryvet::avoid SELECT * - explicitly specify needed columns for better performance, maintainability and stability

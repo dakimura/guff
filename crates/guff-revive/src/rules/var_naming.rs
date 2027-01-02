@@ -10,7 +10,7 @@
 //!      `skipPackageNameCollisionWithGoStd` — accepted but ignored
 //!      (upstream revive moved package checks to `package-naming`)
 
-use guff::ast::{AssignStmt, Expr, FuncDecl, GenDecl, RangeStmt, Spec, TypeSpec, ValueSpec};
+use guff::ast::{AssignStmt, Expr, File, FuncDecl, GenDecl, RangeStmt, Spec, TypeSpec, ValueSpec};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
@@ -19,19 +19,9 @@ use crate::config;
 use crate::failure::Failure;
 use crate::names::{canonical_name_with_lists, is_upper_underscore};
 use crate::settings::RuleArgument;
-use crate::util::{is_blank, unparen};
+use crate::util::{is_blank, CgoExports};
 
 const KNOWN_EXCEPTIONS: &[&str] = &["LastInsertId", "kWh"];
-
-fn is_cgo_generated_name(name: &str) -> bool {
-    name.starts_with("_cgo")
-        || name.starts_with("__cgo")
-        || name.starts_with("_Cfunc_")
-        || name.starts_with("_Ctype_")
-        || name.starts_with("_C2func_")
-        || name.starts_with("_cgoexp_")
-        || name == "runtime_throw"
-}
 
 struct Options {
     allowlist: Vec<String>,
@@ -40,23 +30,39 @@ struct Options {
     upper_case_const: bool,
 }
 
-pub struct Checker {
+pub struct Checker<'a> {
+    pass: &'a Pass<'a>,
+    /// `w.file.IsTest()`: only a test file's `TestX_y` is exempt.
+    file_is_test: bool,
+    /// The file being walked, and what it exports to C.
+    file: Option<&'a File>,
+    cgo_exports: CgoExports,
     opts: Options,
     failures: Vec<Failure>,
 }
 
-impl Checker {
-    pub fn new(pass: &Pass<'_>) -> Self {
+impl<'a> Checker<'a> {
+    pub fn new(pass: &'a Pass<'a>) -> Self {
         Self {
+            pass,
+            file_is_test: false,
+            file: None,
+            cgo_exports: CgoExports::default(),
             opts: parse_options(pass),
             failures: Vec::new(),
         }
     }
 
-    pub fn visit(&mut self, n: NodeRef<'_>) {
+    pub fn visit(&mut self, n: NodeRef<'a>) {
         match n {
             NodeRef::AssignStmt(a) => check_assign(a, &self.opts, &mut self.failures),
-            NodeRef::FuncDecl(f) => check_func(f, &self.opts, &mut self.failures),
+            NodeRef::File(file) => {
+                self.file_is_test = crate::util::file_is_test(self.pass, file);
+                self.file = Some(file);
+                self.cgo_exports = CgoExports::default();
+            }
+            NodeRef::FuncDecl(f) if self.file_is_test && is_test_func(&f.name.name) => {}
+            NodeRef::FuncDecl(f) => self.check_func(f),
             NodeRef::GenDecl(g) => check_gen(g, &self.opts, &mut self.failures),
             NodeRef::RangeStmt(r) => check_range(r, &self.opts, &mut self.failures),
             NodeRef::StructType(s) => {
@@ -73,7 +79,7 @@ impl Checker {
                     let Some(ty) = field.ty.as_ref() else {
                         continue;
                     };
-                    let Expr::FuncType(ft) = unparen(ty) else {
+                    let Expr::FuncType(ft) = ty else {
                         continue;
                     };
                     if let Some(params) = &ft.params {
@@ -95,6 +101,24 @@ impl Checker {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn check_func(&mut self, f: &FuncDecl) {
+        let thing = if f.recv.is_some() { "method" } else { "func" };
+        let before = self.failures.len();
+        check(&f.name, thing, &self.opts, &mut self.failures);
+        // Asked last: the answer may take a reparse of the file.
+        if self.failures.len() > before
+            && self.file.is_some_and(|file| self.cgo_exports.exempts(self.pass, file, f))
+        {
+            self.failures.truncate(before);
+        }
+        if let Some(params) = &f.ty.params {
+            check_field_list(params, &format!("{thing} parameter"), &self.opts, &mut self.failures);
+        }
+        if let Some(results) = &f.ty.results {
+            check_field_list(results, &format!("{thing} result"), &self.opts, &mut self.failures);
         }
     }
 
@@ -194,21 +218,6 @@ fn check_assign(a: &AssignStmt, opts: &Options, failures: &mut Vec<Failure>) {
     }
 }
 
-fn check_func(f: &FuncDecl, opts: &Options, failures: &mut Vec<Failure>) {
-    let name = &f.name.name;
-    if is_test_func(name) {
-        return;
-    }
-    let thing = if f.recv.is_some() { "method" } else { "func" };
-    check(&f.name, thing, opts, failures);
-    if let Some(params) = &f.ty.params {
-        check_field_list(params, &format!("{thing} parameter"), opts, failures);
-    }
-    if let Some(results) = &f.ty.results {
-        check_field_list(results, &format!("{thing} result"), opts, failures);
-    }
-}
-
 fn is_test_func(name: &str) -> bool {
     name.starts_with("Example")
         || name.starts_with("Test")
@@ -268,12 +277,6 @@ fn check(id: &guff::ast::Ident, thing: &str, opts: &Options, failures: &mut Vec<
     if is_blank(id) || KNOWN_EXCEPTIONS.contains(&id.name.as_str()) {
         return;
     }
-    // cgo-generated names (`_cgoexp_…`, `runtime_throw`, …) — positions often
-    // remap onto the original `import "C"` file, so generated-file exclusion
-    // alone does not drop them.
-    if is_cgo_generated_name(&id.name) {
-        return;
-    }
     // #851 upperCaseConst support
     if thing == "const" && opts.upper_case_const && is_upper_case_const(&id.name) {
         return;
@@ -294,7 +297,7 @@ fn check(id: &guff::ast::Ident, thing: &str, opts: &Options, failures: &mut Vec<
     if id.name == should {
         return;
     }
-    if id.name.len() > 2 && id.name[1..].contains('_') {
+    if id.name.len() > 2 && id.name.as_bytes()[1..].contains(&b'_') {
         failures.push(Failure {
             rule: "var-naming",
             pos: id.name_pos.0 as u32,

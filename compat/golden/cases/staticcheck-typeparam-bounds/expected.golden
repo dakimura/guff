@@ -1,0 +1,106 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-typeparam-bounds
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-typeparam-bounds/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+sa5008/called/called.go:15:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:18:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:21:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:27:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:33:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:39:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:46:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:47:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:56:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:59:13:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:84:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:92:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/called/called.go:104:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:17:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:20:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:23:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:29:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:35:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:41:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:48:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:49:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:58:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:61:13:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:86:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:94:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa5008/uncalled/uncalled.go:106:7:staticcheck::SA5008: invalid appearance of `string` tag option; it is only intended for fields of numeric types or pointers to those
+sa6001/shapes/shapes.go:37:27:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:41:27:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:83:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:90:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:107:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:112:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:117:10:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:122:10:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:127:17:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:132:17:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:138:6:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:144:6:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:149:13:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:154:13:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:159:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:164:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:169:8:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:174:8:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:211:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:217:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:283:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:291:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:299:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:301:6:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:306:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:308:6:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:315:8:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:324:8:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:332:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:341:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:389:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:397:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:405:10:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:412:10:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:419:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:425:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:431:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:437:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:443:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:452:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:493:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:498:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:515:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:521:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:527:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:533:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:539:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:544:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:549:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:554:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:559:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:564:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:569:14:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:577:14:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:585:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:595:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:622:8:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:630:8:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:682:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:688:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/shapes/shapes.go:702:55:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:8:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:13:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:18:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:23:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:33:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:39:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:47:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:52:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:57:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:64:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+sa6001/typeparam/typeparam.go:70:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]

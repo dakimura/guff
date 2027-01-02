@@ -1,0 +1,12 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh tagliatelle-order
+# Produced by running golangci-lint on compat/golden/cases/tagliatelle-order/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+order.go:7:18:tagliatelle::yaml(snake): got 'KeyLast' want 'key_last'
+order.go:8:18:tagliatelle::yaml(snake): got 'KeyFirst' want 'key_first'
+order.go:9:18:tagliatelle::json(camel): got 'OnlyJSON' want 'onlyJson'
+order.go:10:18:tagliatelle::yaml(snake): got 'OnlyYAML' want 'only_yaml'

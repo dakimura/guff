@@ -1,0 +1,20 @@
+# package-naming with arguments: a convention of the user's own and lists left out. One file per
+# package, because upstream picks the file it reports at random.
+version: "2"
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: package-naming
+          arguments:
+            - convention-name-check-regex: "^[a-z]{3,4}$"
+              skipCollisionWithCommonStd: true
+              skip-default-bad-name-check: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

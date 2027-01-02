@@ -19,7 +19,7 @@ use guff_types::sizes_for;
 use guff_types::{Checker, ExportSeed, WorkerOverlays};
 
 use crate::load_mode::LoadMode;
-use crate::package::{Error, ErrorKind, Package, TypecheckArtifacts};
+use crate::package::{Error, ErrorKind, Module, Package, TypecheckArtifacts};
 
 /// Sub-phase accounting inside [`typecheck_package_with_seed`], summed across
 /// rayon workers (so the totals are CPU, not wall — `PERF_TASKS.md` §1.6).
@@ -97,6 +97,14 @@ pub struct TypecheckEnv {
     /// (`WithLoadForGoAnalysis`); otherwise nothing is compiled and a type
     /// error is never seen (issue #332). Default `false`.
     pub compile_errors: bool,
+    /// The flags of the listing ([`crate::Config::build_flags`]), for a
+    /// `go list` the type check runs itself.
+    pub build_flags: Vec<String>,
+    /// By package id, the import paths whose import fails although guff may
+    /// well resolve them (`guff_types::Checker::broken_imports`). Filled for the
+    /// second check of the roots that import a package that does not build,
+    /// whose own errors golangci-lint prints next to `could not import …`.
+    pub broken_imports: Arc<HashMap<String, Vec<String>>>,
 }
 
 impl Default for TypecheckEnv {
@@ -110,6 +118,8 @@ impl Default for TypecheckEnv {
             skip_object_resolution: false,
             syntax_only_run: false,
             compile_errors: false,
+            build_flags: Vec::new(),
+            broken_imports: Arc::default(),
         }
     }
 }
@@ -140,6 +150,8 @@ impl TypecheckEnv {
             skip_object_resolution: false,
             syntax_only_run: false,
             compile_errors: false,
+            build_flags: Vec::new(),
+            broken_imports: Arc::default(),
         }
     }
 
@@ -460,6 +472,13 @@ fn collect_export_paths(by_id: &HashMap<String, Arc<Package>>) -> HashMap<String
     out
 }
 
+/// Make `msg` the `go list` error of `pkg`, which has one at most. First, as
+/// go/packages has it: `uniq-by-line` keeps that one of a line.
+fn set_compiler_report(pkg: &mut Package, msg: String) {
+    pkg.errors.retain(|e| e.kind != ErrorKind::List);
+    pkg.errors.insert(0, Error { pos: String::new(), msg, kind: ErrorKind::List });
+}
+
 /// The compiler stops at its tenth error with `too many errors` at that
 /// error's position (`base.ErrorfAt`; `go build` passes no `-e`).
 const MAX_COMPILE_ERRORS: usize = 10;
@@ -477,7 +496,8 @@ const MAX_COMPILE_ERRORS: usize = 10;
 ///
 /// `errors` are guff's type errors in the order the checker reported them,
 /// which stands in for types2's. The compiler (`base.ErrorfAt`) counts every
-/// report and exits at the tenth with `too many errors`; `FlushErrors` then
+/// report, except one that repeats the last on its line, and exits at the
+/// tenth with `too many errors`; `FlushErrors` then
 /// sorts what it has by position — a file ranks by the order its first error
 /// was reported (its `PosBase` is registered then), lines and columns within
 /// it — and drops a line equal to the one before. `reportCmd` finally rewrites
@@ -507,7 +527,7 @@ fn compile_error(
     for (pos, msg) in errors {
         match (msg.strip_prefix('\t'), joined.last_mut()) {
             (Some(part), Some((_, prev))) => {
-                prev.push_str(&format!("\n\t{}:{}:{}: {part}", pos.filename, pos.line, pos.column));
+                prev.push_str(&format!("\n\t{}: {part}", compiler_pos(pos)));
             }
             _ if is_version_error(msg) => {
                 joined.push((pos.clone(), format!("{msg} {}", hint(&pos.filename))));
@@ -515,6 +535,11 @@ fn compile_error(
             _ => joined.push((pos.clone(), (*msg).to_string())),
         }
     }
+    // `ErrorfAt` does not count a report equal to the one just before it on the
+    // same line, whatever its column (`g(1); g(2)`, both short an argument).
+    joined.dedup_by(|(pos, msg), (prev, prev_msg)| {
+        pos.line == prev.line && pos.filename == prev.filename && msg == prev_msg
+    });
     let errors = &joined[..];
     let reported = &errors[..errors.len().min(MAX_COMPILE_ERRORS)];
     let mut rank: Vec<&str> = Vec::new();
@@ -528,30 +553,105 @@ fn compile_error(
     sorted.sort_by_key(|(pos, _)| (file_rank(&pos.filename), pos.line, pos.column));
     let mut lines: Vec<String> = Vec::with_capacity(sorted.len() + 1);
     for (pos, msg) in sorted {
-        let line = format!("{}:{}:{}: {msg}", pos.filename, pos.line, pos.column);
+        let line = format!("{}: {msg}", compiler_pos(pos));
         if lines.last() != Some(&line) {
             lines.push(line);
         }
     }
     if errors.len() >= MAX_COMPILE_ERRORS {
         let (pos, _) = &errors[MAX_COMPILE_ERRORS - 1];
-        lines.push(format!("{}:{}:{}: too many errors", pos.filename, pos.line, pos.column));
+        lines.push(format!("{}: too many errors", compiler_pos(pos)));
     }
     let mut out = lines.join("\n");
-    // `reportCmd`: the directory is that of the package's files.
-    let cwd = guff_build::getwd().ok();
-    if let (Some(cwd), Some(dir)) = (cwd, Path::new(&errors[0].0.filename).parent()) {
-        let mut dir = Some(dir);
-        while let Some(d) = dir {
-            let full = d.to_string_lossy();
-            let short = guff_golist::short_path(d, &cwd);
-            if short != full {
-                out = replace_prefix(&out, &full, &short);
-            }
-            dir = d.parent();
-        }
+    // The directory is that of the package's files.
+    if let (Ok(cwd), Some(dir)) = (guff_build::getwd(), Path::new(&errors[0].0.filename).parent()) {
+        out = shorten_directories(out, dir, &cwd);
     }
     Some(format!("# {id}\n{out}"))
+}
+
+/// What `reportCmd` does to the output of a command run for the package in
+/// `dir`: that directory and each of its parents become `base.ShortPath` of it.
+fn shorten_directories(mut out: String, dir: &Path, cwd: &Path) -> String {
+    for d in dir.ancestors() {
+        let full = d.to_string_lossy();
+        let short = guff_golist::short_path(d, cwd);
+        if short != full {
+            out = replace_prefix(&out, &full, &short);
+        }
+    }
+    out
+}
+
+/// What `go list -export` says about a package with a file that does not parse:
+/// `# <ID>` and cmd/compile's own output.
+///
+/// The compiler's parser words its errors differently from go/parser, finds
+/// others (`label L not defined`), and recovers elsewhere, so it is asked.
+/// Most syntax errors end the compile before the first import is looked up
+/// (`noder.LoadPackage`), so one short process for each broken package answers,
+/// where `go list -export` builds the whole graph below it. After an error of
+/// the scanner alone (a comment or a number that is malformed) the compiler
+/// goes on to check the types, and then only `go list` will do.
+///
+/// `None` when neither says anything: there is no `go`, or a dependency fails.
+fn compiler_syntax_errors(pkg: &Package, env: &TypecheckEnv) -> Option<String> {
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    // Without what cgo wrote, which parses, but has pragmas the compiler allows
+    // only under the name that file has in a build.
+    let files: Vec<&PathBuf> =
+        pkg.compiled_go_files.iter().filter(|f| f.parent() == Some(pkg.dir.as_path())).collect();
+    // golangci-lint throws away the report on files given as arguments.
+    if files.is_empty() || pkg.id.starts_with("command-line-arguments") {
+        return None;
+    }
+    let cwd = guff_build::getwd().ok()?;
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = std::env::temp_dir().join(format!("guff-syntax-{}-{run}", std::process::id()));
+    // A last file that does not exist. The compiler reads the files in order
+    // and gives up at the first it has no syntax tree for. When it gets as far
+    // as this one, every other has a tree, and a build would have gone on.
+    let missing = temp.with_extension("go");
+    let output = std::process::Command::new("go")
+        .args(["tool", "compile", "-p", &pkg.pkg_path, "-o"])
+        // `base.ErrorExit` removes the output file: neither the default, which
+        // is next to the user's files, nor `/dev/null`, which root can remove.
+        .arg(temp.with_extension("o"))
+        .args(files)
+        .arg(&missing)
+        .current_dir(&cwd)
+        .output()
+        .ok()?;
+    // The compiler reports on stdout, `go tool` its own failures on stderr.
+    let out = String::from_utf8_lossy(&output.stdout);
+    let out = out.trim_end();
+    if out.is_empty() {
+        return None;
+    }
+    if out.contains(&*missing.to_string_lossy()) {
+        return crate::golist::compile_report(&pkg.id, &env.build_flags);
+    }
+    Some(format!("# {}\n{}", pkg.id, shorten_directories(out.to_string(), &pkg.dir, &cwd)))
+}
+
+/// A position as cmd/compile writes it: no column when it is unknown, which
+/// it is after a `//line file:line` directive (`cmd/internal/src.format`).
+/// Not ported: `syntax.Pos.String` appends the physical position in brackets
+/// to the later positions of an error when there is such a directive.
+fn compiler_pos(pos: &guff::position::Position) -> String {
+    match pos.column {
+        0 => format!("{}:{}", pos.filename, pos.line),
+        column => format!("{}:{}:{column}", pos.filename, pos.line),
+    }
+}
+
+/// Whether `msg` is the compiler report `guff_golist` builds for functions
+/// without a body, which has nothing else in it.
+pub fn is_missing_body_report(msg: &str) -> bool {
+    let mut lines = msg.lines();
+    lines.next().is_some_and(|l| l.starts_with("# "))
+        && lines.clone().next().is_some()
+        && lines.all(|l| l.ends_with(": missing function body") || l.ends_with(": too many errors"))
 }
 
 /// Whether `pkg` is the user's own code rather than something fetched: a
@@ -574,16 +674,34 @@ pub fn in_local_module(pkg: &Package) -> bool {
         })
 }
 
+/// Module path used to bound fact-package typecheck expansion (kkHAIKE/contextcheck
+/// `getPkgRoot` / same-module facts). Prefer `Package.module.path`.
+pub fn package_module_key(pkg: &Package) -> String {
+    if let Some(m) = pkg.module.as_ref() {
+        if !m.path.is_empty() {
+            return m.path.clone();
+        }
+    }
+    let parts: Vec<&str> = pkg.pkg_path.split('/').collect();
+    if parts.len() < 3 || !parts[0].contains('.') {
+        parts.first().copied().unwrap_or("").to_string()
+    } else {
+        parts[..3].join("/")
+    }
+}
+
 /// What `go list -export` says about a package that does not compile, for a
 /// package type-checked with [`TypecheckEnv::compile_errors`]: the rebuilt
 /// compiler report (`# P⏎<lines>`), or `None` when it compiles.
 ///
-/// A syntax error carries go/parser's wording in the compiler's shape: the
-/// compiler's own syntax errors are worded differently (`syntax error:
-/// unexpected }, expected expression`), and guff does not phrase them. The
-/// run still fails, as upstream's does (issue #351).
+/// A syntax error is in the compiler's words ([`compiler_syntax_errors`]).
+/// Where it could not be asked, go/parser's stand in for them in the
+/// compiler's shape, so that the run still fails (issue #351).
+///
+/// The lister's `missing function body` is no answer of this check: the
+/// compiler says it only of a package without any other error.
 pub fn dependency_compile_error(pkg: &Package) -> Option<String> {
-    if let Some(e) = pkg.errors.iter().find(|e| e.kind == ErrorKind::List && e.msg.starts_with("# ")) {
+    if let Some(e) = pkg.errors.iter().find(|e| e.kind == ErrorKind::List && e.msg.starts_with("# ") && !is_missing_body_report(&e.msg)) {
         return Some(e.msg.clone());
     }
     let parse: Vec<(guff::position::Position, &str)> = pkg
@@ -600,6 +718,13 @@ pub fn dependency_compile_error(pkg: &Package) -> Option<String> {
         })
         .collect();
     compile_error(&pkg.id, &parse, &|_| String::new())
+}
+
+/// Whether [`dependency_compile_error`] of `pkg` is the stand-in for a syntax
+/// error the compiler could not be asked about. The next run may be able to.
+pub fn compiler_was_not_asked(pkg: &Package) -> bool {
+    pkg.errors.iter().any(|e| e.kind == ErrorKind::Parse)
+        && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List && e.msg.starts_with("# "))
 }
 
 /// cmd/compile's `versionErrorRx`: `requires go[0-9]+\.[0-9]+ or later`.
@@ -690,6 +815,10 @@ fn root_go_version(pkg: &Package, env: &TypecheckEnv) -> String {
     }
 }
 
+/// What cmd/go compiles a module without a `go` line as
+/// (`gover.DefaultGoModVersion`).
+const DEFAULT_GO_MOD_VERSION: &str = "1.16";
+
 pub fn typecheck_package_with_seed(
     pkg: &mut Package,
     fset: &Arc<FileSet>,
@@ -714,6 +843,23 @@ pub fn typecheck_package_with_seed(
         return;
     }
 
+    // Without a `go` line the compiler and golangci-lint's own type check read
+    // the package as different versions. The compiler runs first, and what it
+    // refuses is never type-checked.
+    if env.compile_errors {
+        let undeclared = pkg.module.as_ref().filter(|m| m.go_version.trim().is_empty());
+        if let Some(module) = undeclared {
+            let mut compiled = pkg.clone();
+            compiled.module = Some(Module { go_version: DEFAULT_GO_MOD_VERSION.to_string(), ..module.clone() });
+            typecheck_package_with_seed(&mut compiled, fset, export_paths, dep_graph, sizes, env, mode, seed);
+            if compiled.ill_typed {
+                compiled.module = pkg.module.take();
+                *pkg = compiled;
+                return;
+            }
+        }
+    }
+
     let acct = crate::debug::detailed();
     let mut syntax = Vec::new();
     let mut source_files: Vec<Arc<[u8]>> = Vec::new();
@@ -722,6 +868,7 @@ pub fn typecheck_package_with_seed(
     // type-checking the files that did parse. Remember it so the type
     // checker's verdict below cannot clear it.
     let mut load_failed = false;
+    let mut syntax_error = false;
     for path in paths {
         let t_read = detail::start(acct);
         let src = match guff_build::source_stash::read(path) {
@@ -768,6 +915,7 @@ pub fn typecheck_package_with_seed(
             Err(errs) => {
                 pkg.ill_typed = true;
                 load_failed = true;
+                syntax_error = true;
                 // golangci-lint's `convertError`: one error per entry of the
                 // `scanner.ErrorList`, `Pos: err.Pos.String()`, `Msg: err.Msg`.
                 for err in errs.iter() {
@@ -781,6 +929,17 @@ pub fn typecheck_package_with_seed(
         }
     }
 
+    // Without cgo's output there is nothing `cmd/go` could compile.
+    // The compiler looks for missing bodies only once the types are right.
+    let compiles = env.compile_errors
+        && !pkg.cgo_failed
+        && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List && !is_missing_body_report(&e.msg));
+    if compiles && syntax_error {
+        if let Some(msg) = compiler_syntax_errors(pkg, env) {
+            set_compiler_report(pkg, msg);
+        }
+    }
+
     if syntax.is_empty() {
         pkg.ill_typed = true;
         return;
@@ -789,6 +948,7 @@ pub fn typecheck_package_with_seed(
     let conf = TypeConfig {
         sizes: Some(sizes),
         go_version: root_go_version(pkg, env),
+        go_types_positions: env.broken_imports.contains_key(&pkg.id),
         ..TypeConfig::default()
     };
     let t_seed = detail::start(acct);
@@ -802,6 +962,11 @@ pub fn typecheck_package_with_seed(
     // (needed for cross-package facts like contextcheck).
     if !pkg.pkg_path.is_empty() {
         check.packages.get_mut(check.pkg).set_path(pkg.pkg_path.clone());
+    }
+
+    for path in env.broken_imports.get(&pkg.id).into_iter().flatten() {
+        // The caller words the reason: nothing below keeps this error.
+        check.broken_imports.insert(path.clone(), String::new());
     }
 
     let mut importer = ExportImporter::with_fset(fset.clone());
@@ -847,18 +1012,24 @@ pub fn typecheck_package_with_seed(
         // ill-typed even when the rest type-checks cleanly.
         pkg.ill_typed = load_failed || !check.errors.is_empty();
     }
-    let type_errors: Vec<(guff::position::Position, &str)> = check
+    let position = |pos: u32| match pos {
+        0 => guff::position::Position::default(),
+        _ => fset.position(guff::position::Pos(i64::from(pos))),
+    };
+    let type_errors: Vec<(guff::position::Position, std::borrow::Cow<str>)> = check
         .errors
         .iter()
+        .filter(|err| err.code != guff_types::Code::BrokenImport)
         .map(|err| {
-            let pos = if err.pos == 0 {
-                guff::position::Position::default()
-            } else {
-                fset.position(guff::position::Pos(i64::from(err.pos)))
+            let msg = match err.at {
+                0 => err.msg.as_str().into(),
+                at => format!("{} at {}", err.msg, compiler_pos(&position(at))).into(),
             };
-            (pos, err.msg.as_str())
+            (position(err.pos), msg)
         })
         .collect();
+    let type_errors: Vec<(guff::position::Position, &str)> =
+        type_errors.iter().map(|(pos, msg)| (pos.clone(), msg.as_ref())).collect();
     for (pos, msg) in &type_errors {
         pkg.errors.push(Error {
             pos: if pos.is_valid() { pos.to_string() } else { String::new() },
@@ -866,14 +1037,10 @@ pub fn typecheck_package_with_seed(
             kind: ErrorKind::Type,
         });
     }
-    if env.compile_errors && !load_failed && !pkg.errors.iter().any(|e| e.kind == ErrorKind::List) {
+    if compiles && !load_failed {
         let hint = |filename: &str| version_error_hint(filename, &declared_versions, &lang);
         if let Some(msg) = compile_error(&pkg.id, &type_errors, &hint) {
-            pkg.errors.push(Error {
-                pos: String::new(),
-                msg,
-                kind: ErrorKind::List,
-            });
+            set_compiler_report(pkg, msg);
         }
     }
 
@@ -1326,7 +1493,9 @@ fn build_source_seed_inner(
     // on them. On an all-miss run (e.g. a fresh cache, as the regress harness
     // uses) this keeps persistence off the critical path entirely; writes drain
     // while later waves compute, and the handle is joined once before returning.
-    let writer = persist.as_ref().map(|_| crate::seed_cache::OverlayWriter::spawn());
+    let writer = persist
+        .as_ref()
+        .map(|dir| crate::seed_cache::OverlayWriter::spawn(dir.clone()));
 
     // Phase B: check each wave in parallel on top of the accumulated seed, then
     // fold the wave's overlays back in. Each worker reads+parses its own source,
@@ -2485,6 +2654,8 @@ mod tests {
             skip_object_resolution: false,
             syntax_only_run: false,
             compile_errors: false,
+            build_flags: Vec::new(),
+            broken_imports: Arc::default(),
         };
         assert_eq!(env.sizes().word_size, 4);
     }

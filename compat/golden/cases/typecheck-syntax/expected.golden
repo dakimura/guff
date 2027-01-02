@@ -1,0 +1,18 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-syntax
+# Produced by running golangci-lint on compat/golden/cases/typecheck-syntax/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-syntax\n./a.go:7:5: syntax error: missing condition in if statement\n./a.go:9:9: syntax error: unexpected newline, expected )\n./a.go:10:2: syntax error: unexpected name _ at end of statement\n./a.go:13:24: newline in string\n./a.go:19:2: syntax error: unexpected keyword else, expected }\n./grammar.y:40: syntax error: unexpected {, expected )
+a.go:7:5:typecheck::missing condition in if statement
+a.go:9:9:typecheck::expected ')', found newline
+a.go:10:2:typecheck::expected ';', found _
+a.go:13:20:typecheck::string literal not terminated
+a.go:15:6:typecheck::expected '(', found brace
+a.go:19:2:typecheck::expected statement, found 'else'
+a.go:21:3:typecheck::expected '}', found 'EOF'
+grammar.y:40:0:typecheck::expected ')', found '{'
+grammar.y:41:0:typecheck::missing ',' in parameter list

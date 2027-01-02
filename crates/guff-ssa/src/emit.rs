@@ -573,7 +573,7 @@ fn is_value_preserving(prog: &mut Program, ut_src: TypeId, ut_dst: TypeId) -> bo
 
 /// The default typed type for an untyped basic type (`untyped int` -> `int`),
 /// resolved against the program's predeclared basics. (Go: `types.Default`.)
-fn default_basic_type(prog: &Program, ut: TypeId) -> TypeId {
+pub(crate) fn default_basic_type(prog: &Program, ut: TypeId) -> TypeId {
     let kind = match prog.type_arena.get(ut) {
         TypeData::Basic(b) => b.kind(),
         _ => return ut,
@@ -636,17 +636,22 @@ pub fn static_callee(prog: &Program, f: &Function, common: &CallCommon) -> Optio
     }
 }
 
-/// The operand go/ssa panics with behind a no-return call: the string
-/// `"noreturn"` boxed into `any`. (Go: `vNoReturn`, converted to `tEface`.)
+/// The operand of a `Panic` go/ssa makes up itself: the string `msg` boxed
+/// into `any`. (Go: `emitConv(fn, stringConst(msg), tEface)`.)
 ///
 /// Falls back to the bare string constant when the universe's `any` is not in
 /// the arena, which only happens for hand-built test programs; nothing reads
 /// this operand's type, and leaving the `Panic` out entirely would keep the
 /// dead code alive.
-fn no_return_operand(prog: &mut Program, fid: FuncId, block: BlockId) -> Value {
+pub(crate) fn panic_message(
+    prog: &mut Program,
+    fid: FuncId,
+    block: BlockId,
+    msg: &str,
+) -> Value {
     let string_ty = prog.basic_type(guff_types::BasicKind::String);
     let v = prog.emit_const(
-        Some(guff_constant::Value::String(std::sync::Arc::new(b"noreturn".to_vec()))),
+        Some(guff_constant::make_string(msg)),
         string_ty,
     );
     match universe_any(prog) {
@@ -690,12 +695,21 @@ pub fn emit_no_return_panic(
     let InstrData::Call(Call { call, .. }) = f.instrs.get(call) else {
         return None;
     };
-    let callee = static_callee(prog, f, call)?;
-    let obj = prog.functions.get(callee).object?;
+    let callee = prog.functions.get(static_callee(prog, f, call)?);
+    let obj = callee.object?;
+    // The predicate is keyed by declared functions. An instance of a function
+    // (or of a generic method on a plain type) keeps the declared object, but
+    // `createInstance` gives a method of an instantiated type the instance's
+    // own `types.Func`, which the predicate has never heard of: go/ssa does
+    // not cut after `box[int]{}.die()`. guff's instance may hold the declared
+    // object (see `Canonizer::instantiate_method`), so ask the receiver.
+    if !callee.recv_type_args.is_empty() {
+        return None;
+    }
     if !prog.is_no_return(obj) {
         return None;
     }
-    let x = no_return_operand(prog, fid, block);
+    let x = panic_message(prog, fid, block, "noreturn");
     emit_with_pos(
         prog.functions.get_mut(fid),
         block,

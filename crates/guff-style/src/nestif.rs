@@ -170,6 +170,15 @@ impl NestVisitor {
     }
 }
 
+fn cond_text(pass: &Pass<'_>, cond: &guff::ast::Expr) -> String {
+    let mut buf = Vec::new();
+    let config = guff::printer::Config { tabwidth: 0, ..Default::default() };
+    match config.fprint(&mut buf, pass.fset(), guff::printer::PrintNode::Expr(cond)) {
+        Ok(()) => String::from_utf8_lossy(&buf).into_owned(),
+        Err(_) => String::new(),
+    }
+}
+
 fn check_if(
     pass: &Pass<'_>,
     stmt: &guff::ast::IfStmt,
@@ -187,9 +196,10 @@ fn check_if(
             // (`makeMessage`), so this has to be go/printer and not an
             // approximation: the walker that used to live here put blanks
             // around every binary operator, where go/printer drops them around
-            // one nested under a lower-precedence operator.
+            // one nested under a lower-precedence operator. The zero `Config`
+            // has no tab width: a continuation line starts at its first byte.
             "`if {}` has complex nested blocks (complexity: {})",
-            code::node_text(pass, &stmt.cond).unwrap_or_default(),
+            cond_text(pass, &stmt.cond),
             v.complexity
         ),
     ))

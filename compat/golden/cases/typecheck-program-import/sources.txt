@@ -1,0 +1,6 @@
+# <dest>  <repo-relative source>
+cmd/main.go  compat/golden/cases/typecheck-program-import/cmd_main.go.txt
+cmd/main_test.go  compat/golden/cases/typecheck-program-import/cmd_main_test.go.txt
+r/r.go  compat/golden/cases/typecheck-program-import/r_r.go.txt
+r/r_test.go  compat/golden/cases/typecheck-program-import/r_r_test.go.txt
+other/other.go  compat/golden/cases/typecheck-program-import/other_other.go.txt

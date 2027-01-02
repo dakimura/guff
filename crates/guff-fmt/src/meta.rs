@@ -16,6 +16,10 @@ pub fn is_formatter(name: &str) -> bool {
     KNOWN_FORMATTERS.contains(&name)
 }
 
+/// The order `MetaFormatter.Format` applies the formatters in, whatever the
+/// order they are enabled in: golines and gci have the last word.
+const CHAIN: [&str; 6] = ["gofmt", "gofumpt", "goimports", "swaggo", "gci", "golines"];
+
 /// Chains enabled formatters. When none are enabled, falls back to plain `gofmt`
 /// (golangci falls back to `go/format.Source`).
 pub struct MetaFormatter {
@@ -26,7 +30,7 @@ impl MetaFormatter {
     /// Build from `formatters.enable` and per-formatter options.
     ///
     /// Unknown names return an error (golangci rejects invalid names).
-    /// Formatters are chained in `enable` order.
+    /// They are listed in `enable` order; [`Self::format`] has its own.
     pub fn new(
         enable: &[String],
         gofmt: GofmtOptions,
@@ -48,9 +52,17 @@ impl MetaFormatter {
                 "gofmt" => formatters.push(Box::new(Gofmt::new(gofmt.clone()))),
                 "gofumpt" => formatters.push(Box::new(Gofumpt::new(gofumpt.clone()))),
                 "goimports" => formatters.push(Box::new(Goimports::new(goimports.clone()))),
-                "gci" => formatters.push(Box::new(Gci::new(gci.clone()))),
+                "gci" => {
+                    let gci = Gci::new(gci.clone());
+                    gci.check_sections()?;
+                    formatters.push(Box::new(gci));
+                }
                 "golines" => formatters.push(Box::new(Golines::new(golines.clone()))),
-                "swaggo" => formatters.push(Box::new(Swaggo::new())),
+                "swaggo" => {
+                    let with_goimports = enable.iter().any(|n| n == "goimports");
+                    let imports = with_goimports.then(|| goimports.clone()).unwrap_or_default();
+                    formatters.push(Box::new(Swaggo::new(imports)));
+                }
                 _ => {}
             }
         }
@@ -67,6 +79,28 @@ impl MetaFormatter {
     }
 
     pub fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
+        self.format_chain(filename, src, None)
+    }
+
+    /// [`format`](Self::format) for a result that replaces the file. Leaves out
+    /// a formatter that [`refuses`](Formatter::refuses) its answer, and returns
+    /// the names of those.
+    pub fn format_to_write(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<(Vec<u8>, Vec<String>), FormatError> {
+        let mut refused = Vec::new();
+        let out = self.format_chain(filename, src, Some(&mut refused))?;
+        Ok((out, refused))
+    }
+
+    fn format_chain(
+        &self,
+        filename: &str,
+        src: &[u8],
+        mut refused: Option<&mut Vec<String>>,
+    ) -> Result<Vec<u8>, FormatError> {
         // golangci's `MetaFormatter.Format` runs `format.Source` — plain gofmt
         // — when no formatter is configured, and only falls back to the input
         // on error. `cli.rs::validate_formatters` already documents that
@@ -84,9 +118,19 @@ impl MetaFormatter {
             };
         }
         let mut data = src.to_vec();
-        for formatter in &self.formatters {
+        let chain = CHAIN.iter().filter_map(|name| self.formatters.iter().find(|f| f.name() == *name));
+        for formatter in chain {
             match formatter.format(filename, &data) {
-                Ok(next) => data = next,
+                Ok(next) => {
+                    if let Some(refused) = refused.as_deref_mut() {
+                        if let Some(why) = formatter.refuses(filename, &data, &next) {
+                            eprintln!("guff fmt: ({}) formatting {filename}: {why}", formatter.name());
+                            refused.push(formatter.name().to_string());
+                            continue;
+                        }
+                    }
+                    data = next;
+                }
                 Err(e) => {
                     // Match golangci: log warning and keep previous bytes.
                     // Callers that want hard failure can use individual formatters.
@@ -106,16 +150,6 @@ impl MetaFormatter {
     /// so each formatter stays independently attributable).
     pub fn into_formatters(self) -> Vec<Box<dyn Formatter>> {
         self.formatters
-    }
-
-    /// Primary formatter name when this meta wraps exactly one formatter.
-    pub fn primary_name(&self) -> Option<&str> {
-        (self.formatters.len() == 1).then(|| self.formatters[0].name())
-    }
-
-    /// Options fingerprint for the sole formatter (format-check cache key).
-    pub fn options_fingerprint(&self) -> Option<String> {
-        (self.formatters.len() == 1).then(|| self.formatters[0].options_fingerprint())
     }
 
     /// Fast check-mode pre-filter. If this meta wraps exactly one formatter with
@@ -212,7 +246,25 @@ mod tests {
     }
 
     #[test]
-    fn chains_in_enable_order() {
+    fn format_has_its_own_order() {
+        // gci is told to put the standard library last, and gofumpt puts it
+        // first. golangci-lint 2.16.0 `fmt` runs gci after gofumpt either way.
+        let src = b"package p\n\nimport (\n\t\"fmt\"\n\n\t\"ex.com/q\"\n)\n\nvar _ = fmt.Sprint(q.Q)\n";
+        let want = "package p\n\nimport (\n\t\"ex.com/q\"\n\n\t\"fmt\"\n)\n\nvar _ = fmt.Sprint(q.Q)\n";
+        let gci = GciOptions {
+            sections: vec!["default".into(), "standard".into()],
+            custom_order: true,
+            ..Default::default()
+        };
+        for enable in [["gci", "gofumpt"], ["gofumpt", "gci"]] {
+            let (a, b, c, _, e) = opts();
+            let m = MetaFormatter::new(&enable.map(String::from), a, b, c, gci.clone(), e).unwrap();
+            assert_eq!(String::from_utf8(m.format("p.go", src).unwrap()).unwrap(), want, "{enable:?}");
+        }
+    }
+
+    #[test]
+    fn lists_in_enable_order() {
         let (a, b, c, d, e) = opts();
         let m = MetaFormatter::new(
             &[

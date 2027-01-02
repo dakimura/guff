@@ -1,0 +1,11 @@
+package a
+
+import (
+	"os"
+
+	"example.com/lib/k"
+)
+
+var _ = os.Args
+
+var _ = vendored.X

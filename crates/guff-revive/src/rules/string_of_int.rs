@@ -1,11 +1,11 @@
 //! `string-of-int` — warn on integer-to-string conversion via `string(...)`.
 
-use guff::ast::{CallExpr, Expr};
+use guff::ast::CallExpr;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{is_integer_type, is_string_type, type_of, unparen};
+use crate::util::{is_integer_type, is_string_type, type_of};
 
 pub struct Checker<'a> {
     pass: &'a Pass<'a>,
@@ -58,10 +58,6 @@ fn check_call(pass: &Pass<'_>, call: &CallExpr, failures: &mut Vec<Failure>) {
         return;
     };
     if !is_integer_type(pass, arg_ty) {
-        return;
-    }
-    // Builtin string conversion: fun is the identifier "string".
-    if !matches!(unparen(&call.fun), Expr::Ident(id) if id.name == "string") {
         return;
     }
     failures.push(Failure {

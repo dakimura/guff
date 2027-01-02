@@ -1,20 +1,24 @@
 //! The SSA program gosec's analyzers share, and the `SrcFuncs` list they walk.
 //!
 //! gosec ships two kinds of check: rules, which see the AST and type info, and
-//! analyzers, which see `buildssa`'s SSA. guff's G602 and G115 are the two
-//! analyzers, and both need the same thing — one SSA package for the package
-//! under lint, plus the source-level function list.
+//! analyzers, which see `buildssa`'s SSA. The analyzers all need the same
+//! thing — one SSA package for the package under lint, plus the source-level
+//! function list.
 //!
 //! The package is built **privately**, not through the shared `buildir` pass:
 //! `buildir` interns one IR per package keyed by its mode flags, so asking it
 //! for methods-from-source or build-despite-errors would flip those flags for
-//! staticcheck too and move SA5011's findings. That was the reason G602 built
-//! its own, and the reason this build is shared between the two analyzers
-//! rather than done once per analyzer: enabling gosec must cost one SSA build,
-//! not one per SSA rule.
+//! staticcheck too and move SA5011's findings. It is shared between the
+//! analyzers rather than done once per analyzer: enabling gosec must cost one
+//! SSA build, not one per SSA rule.
+//!
+//! The mode is `buildssa`'s, `ssa.BuilderMode(0)`: no `DebugRef`s. Like there, a
+//! call to a function that cannot return ends its block — but gosec's `ctrlflow`
+//! has no facts to import, so only this package's own functions count.
 
 use std::collections::HashSet;
 
+use guff_analysis::passes::facts::ctrlflow;
 use guff_analysis::Pass;
 use guff_ssa::ids::{FuncId, PackageId};
 use guff_ssa::member::MemberData;
@@ -60,30 +64,18 @@ pub(crate) fn check_ssa_analyzers(
         return;
     }
     let Ok(mut built) = build_package_for_analysis(
-        artifacts.snapshot(),
+        artifacts.snapshot_for_ssa(),
         files,
         pass.fset().clone(),
-        BuilderMode::GLOBAL_DEBUG,
-        Default::default(),
+        BuilderMode::default(),
+        ctrlflow::package_no_return(pass),
         &guff_analysis::code::module_go_version(pass),
     ) else {
         return;
     };
 
     let src_funcs = collect_src_funcs_with_methods(&built.prog, built.pkg);
-    // `cha.CallGraph`'s node set, which the taint engine reads directly: a
-    // method of an unexported type that is never boxed into an interface is
-    // not in it, and so never learns taint from its callers. Computed here
-    // because it needs `&mut Program` (it may build methods on demand) while
-    // the analyzers below want `&Program`.
-    let reachable: HashSet<FuncId> = if taint_rules.is_empty() {
-        HashSet::new()
-    } else {
-        guff_ssa::ssautil::all_functions(&mut built.prog)
-            .into_iter()
-            .collect()
-    };
-    // G118 first, and it alone takes `&mut Program`: `types.Identical` has to
+    // G118 first: it takes `&mut Program`, because `types.Identical` has to
     // compute an interface's type set, which the arena caches in place.
     if want_g118 {
         crate::gosec_g118::collect_g118(&mut built.prog, &src_funcs, pending);
@@ -95,20 +87,27 @@ pub(crate) fn check_ssa_analyzers(
     if want_g115 {
         crate::gosec_g115::collect_g115(prog, &src_funcs, pending);
     }
+    // `collectAnalyzerFunctions`, which G119, G122 and G123 each start with.
+    let funcs = if want_g119 || want_g122 || want_g123 {
+        crate::gosec_g123::collect_analyzer_functions(prog, &src_funcs)
+    } else {
+        Vec::new()
+    };
     if want_g119 {
-        crate::gosec_g119::collect_g119(prog, &src_funcs, pending);
+        crate::gosec_g119::collect_g119(prog, &funcs, pending);
     }
     if want_g122 {
-        crate::gosec_g122::collect_g122(prog, &src_funcs, pending);
+        crate::gosec_g122::collect_g122(prog, &funcs, pending);
     }
     if want_g123 {
-        crate::gosec_g123::collect_g123(prog, &src_funcs, pending);
+        crate::gosec_g123::collect_g123(prog, &funcs, pending);
     }
     if want_g407 {
         crate::gosec_g407::collect_g407(prog, &src_funcs, pending);
     }
-    // G702 / G703 / G706 / G710 share one engine and one call graph.
-    crate::gosec_taint::collect_taint(&mut built.prog, &src_funcs, reachable, &taint_rules, pending);
+    // The taint rules share one engine and one call graph. Last, because the
+    // graph needs `&mut Program`: it may build methods on demand.
+    crate::gosec_taint::collect_taint(&mut built.prog, &src_funcs, &taint_rules, pending);
 }
 
 /// `buildssa.SrcFuncs`: the functions of this package that came from syntax,

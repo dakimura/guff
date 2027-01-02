@@ -1,0 +1,2 @@
+# <dest>  <repo-relative-source-path>
+fix/fix.go   crates/guff-revive/tests/testdata/revive/visitors/fix/fix.go

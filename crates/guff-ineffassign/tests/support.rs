@@ -92,6 +92,25 @@ pub fn run_analyzer(
     analyzer: &'static guff_analysis::Analyzer,
     pkg: &Arc<Package>,
 ) -> Vec<String> {
+    diagnostics(analyzer, pkg).into_iter().map(|d| d.message).collect()
+}
+
+/// The 1-based line of every diagnostic.
+pub fn run_analyzer_lines(
+    analyzer: &'static guff_analysis::Analyzer,
+    pkg: &Arc<Package>,
+) -> Vec<usize> {
+    let fset = pkg.fset.as_ref().expect("fset");
+    diagnostics(analyzer, pkg)
+        .into_iter()
+        .map(|d| fset.position(guff::position::Pos(d.pos as _)).line as usize)
+        .collect()
+}
+
+fn diagnostics(
+    analyzer: &'static guff_analysis::Analyzer,
+    pkg: &Arc<Package>,
+) -> Vec<guff_analysis::Diagnostic> {
     let result = run_on_packages(
         &[analyzer],
         std::slice::from_ref(pkg),
@@ -109,6 +128,6 @@ pub fn run_analyzer(
     result
         .diagnostics()
         .into_iter()
-        .map(|(_, d)| d.message)
+        .map(|(_, d)| d)
         .collect()
 }

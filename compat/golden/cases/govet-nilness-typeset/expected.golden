@@ -6,6 +6,12 @@
 
 # golangci-lint: 2.16.0
 
+panicnil/panicnil.go:56:8:govet::nilness: panic with nil value
+panicnil/panicnil.go:59:8:govet::nilness: panic with nil value
+panicnil/panicnil.go:62:8:govet::nilness: panic with nil value
+panicnil/panicnil.go:70:8:govet::nilness: panic with nil value
+panicnil/panicnil.go:72:8:govet::nilness: panic with nil value
+panicnil/panicnil.go:74:8:govet::nilness: panic with nil value
 shapes/typeset.go:19:11:govet::nilness: index of nil slice
 shapes/typeset.go:26:11:govet::nilness: nil dereference in array index operation
 shapes/typeset.go:33:11:govet::nilness: nil dereference in index operation

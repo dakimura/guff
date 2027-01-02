@@ -1,0 +1,124 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh staticcheck-related
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/staticcheck-related/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/s1034/s1034.go
++++ b/s1034/s1034.go
+@@ -7,13 +7,13 @@
+ type inner interface{ M() }
+ 
+ func several(i any) {
+-	switch i.(type) {
++	switch i := i.(type) {
+ 	case int:
+-		_ = i.(int)
+-		fmt.Println(i.(int), i.(int))
++		_ = i
++		fmt.Println(i, i)
+ 	case string:
+-		if len(i.(string)) > 0 {
+-			_ = i.(string)
++		if len(i) > 0 {
++			_ = i
+ 		}
+ 	case T, *T:
+ 		_ = i.(T)
+@@ -53,13 +53,12 @@
+ }
+ 
+ func multiline(i any) {
+-	switch i.(type) {
++	switch i := i.(type) {
+ 	case T:
+-		_ = i.(
+-		T).n
++		_ = i.n
+ 		fmt.Println(
+-			i.(T).n,
+-			i.(T))
++			i.n,
++			i)
+ 	}
+ }
+ 
+@@ -76,9 +75,9 @@
+ 	switch i.(type) {
+ 	case int:
+ 		func() { _ = i.(int) }()
+-		switch i.(type) {
++		switch i := i.(type) {
+ 		case int:
+-			_ = i.(int)
++			_ = i
+ 		}
+ 	}
+ }
+@@ -110,9 +109,9 @@
+ 	type T struct{ s string }
+ 	{
+ 		type T struct{ s int }
+-		switch i.(type) {
++		switch i := i.(type) {
+ 		case T:
+-			_ = i.(T)
++			_ = i
+ 		}
+ 	}
+ 	switch i.(type) {
+@@ -139,11 +138,11 @@
+ }
+ 
+ func nilCase(i any) {
+-	switch i.(type) {
++	switch i := i.(type) {
+ 	case nil:
+ 		_ = i
+ 	case error:
+-		_ = i.(error).Error()
++		_ = i.Error()
+ 	}
+ }
+ 
+@@ -157,19 +156,19 @@
+ }
+ 
+ func gen[P any](i any) {
+-	switch i.(type) {
++	switch i := i.(type) {
+ 	case P:
+-		_ = i.(P)
++		_ = i
+ 	case []P:
+-		_, ok := i.([]P)
++		_, ok := i
+ 		_ = ok
+ 	}
+ }
+ 
+ func commaOK(i any) {
+-	switch i.(type) {
++	switch i := i.(type) {
+ 	case int:
+-		if v, ok := i.(int); ok {
++		if v, ok := i; ok {
+ 			_ = v
+ 		}
+ 	}
+@@ -178,9 +177,9 @@
+ var g any
+ 
+ func global() {
+-	switch g.(type) {
++	switch g := g.(type) {
+ 	case int:
+-		_ = g.(int)
++		_ = g
+ 	}
+ }
+ 

@@ -1,0 +1,4 @@
+p.go          crates/guff-style/tests/testdata/testableexamples-comment-shapes/p.go
+ex_test.go    crates/guff-style/tests/testdata/testableexamples-comment-shapes/ex_test.go
+crlf_test.go  crates/guff-style/tests/testdata/testableexamples-comment-shapes/crlf_test.go
+none_test.go  crates/guff-style/tests/testdata/testableexamples-comment-shapes/none_test.go

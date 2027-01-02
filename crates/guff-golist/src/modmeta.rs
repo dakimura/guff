@@ -30,7 +30,19 @@ use guff_build::{Context, EmbedPattern, Package as BuildPackage};
 // on a two-file module until the cache directory was replaced. Bumping the
 // version retires those blobs; the wider key stops the next baseline change
 // (or a user's `GOEXPERIMENT` / `CGO_ENABLED`) from doing the same.
-const MODMETA_VERSION: &str = "modmeta-v4";
+//
+// v6 keys a module blob on its directory: `replace m => fork v1.0.0` and `m
+// v1.0.0` itself shared one, and so did every repository's vendored copy.
+//
+// v7 leaves out a package with C sources and no cgo: it has an error, which a
+// v6 blob does not tell.
+//
+// v8: a v7 blob has the files whose `//go:build` line below a block comment
+// went unread, whatever it says.
+//
+// v9: the same for a constraint after a byte order mark, and for an indented
+// `+build` line.
+const MODMETA_VERSION: &str = "modmeta-v9";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedPkgMeta {
@@ -134,6 +146,9 @@ impl CachedPkgMeta {
 pub struct ModMetaKey<'a> {
     pub module_path: &'a str,
     pub module_version: &'a str,
+    /// Where the module was extracted to, which is not `path@version` for one
+    /// with a `replace`. Empty for a package of `vendor/`.
+    pub module_dir: &'a Path,
     pub pkg_path: &'a str,
     pub goos: &'a str,
     pub goarch: &'a str,
@@ -188,8 +203,11 @@ impl ModMetaSession {
         key: &ModMetaKey<'_>,
         include_tests: bool,
     ) -> Result<BuildPackage, guff_build::BuildError> {
-        if !cache_enabled() || (!key.standard && key.module_version.is_empty()) {
-            return ctxt.import_dir_with(dir, include_tests);
+        // A `vendor/` is the repository's own to edit, whatever version its
+        // `modules.txt` names.
+        let fixed = !key.module_version.is_empty() && !key.module_dir.as_os_str().is_empty();
+        if !cache_enabled() || !(key.standard || fixed) {
+            return ctxt.scan_dir(dir, include_tests);
         }
 
         if let Some(meta) = self.lookup(key) {
@@ -206,8 +224,11 @@ impl ModMetaSession {
         // Immutable modules are never list roots, so tests are never needed.
         // Always scan without tests so the cached blob stays lean and matches
         // what dep walks ask for.
-        let pkg = ctxt.import_dir_with(dir, false)?;
-        self.insert(key, CachedPkgMeta::from_build(&pkg));
+        let pkg = ctxt.scan_dir(dir, false)?;
+        // The entry has no room for what is wrong with a package.
+        if pkg.invalid_go_files.is_empty() && (key.standard || pkg.misplaced_sources.is_none()) {
+            self.insert(key, CachedPkgMeta::from_build(&pkg));
+        }
         Ok(pkg)
     }
 
@@ -347,6 +368,8 @@ fn module_key_hash(key: &ModMetaKey<'_>) -> String {
         h.update(b"@");
         h.update(key.module_version.as_bytes());
         h.update(b"\n");
+        h.update(key.module_dir.to_string_lossy().as_bytes());
+        h.update(b"\n");
     }
     // The toolchain identity for module blobs too: release tags (`go1.N`)
     // follow it, so a `//go:build go1.28` file in a GOMODCACHE module joins
@@ -418,6 +441,7 @@ mod tests {
         ModMetaKey {
             module_path: "std",
             module_version: "",
+            module_dir: Path::new(""),
             pkg_path: "encoding/json",
             goos: "linux",
             goarch: "amd64",
@@ -449,6 +473,10 @@ mod tests {
         let lib_127 = module_key_hash(&other_release);
         other_release.goroot_version = "go1.28.0";
         assert_ne!(lib_127, module_key_hash(&other_release), "module blob per toolchain");
+        // `replace example.com/lib => example.com/fork v1.0.0`.
+        other_release.goroot_version = "go1.27.1";
+        other_release.module_dir = Path::new("/mod/example.com/fork@v1.0.0");
+        assert_ne!(lib_127, module_key_hash(&other_release), "module blob per replacement");
         assert_ne!(base, module_key_hash(&key(&v2, true, "gc")), "tool tags");
         assert_ne!(base, module_key_hash(&key(&v1, false, "gc")), "cgo");
         assert_ne!(base, module_key_hash(&key(&v1, true, "gccgo")), "compiler");

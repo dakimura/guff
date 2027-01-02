@@ -17,6 +17,7 @@ pub fn match_env<'a>(pass: &'a Pass<'_>) -> MatchEnv<'a> {
         type_arena: artifacts.map(|a| &a.types),
         objects: artifacts.map(|a| &a.objects),
         packages: artifacts.map(|a| &a.packages),
+        scopes: artifacts.map(|a| &a.scopes),
     }
 }
 
@@ -79,6 +80,22 @@ pub fn entry_mask(pat: &Pattern) -> NodeMask {
         }
     }
     mask
+}
+
+/// `code.CouldMatchAny` for a pattern whose symbols are not at its root: whether
+/// this package refers to a package declaring one of `names` (`"sort.IntSlice"`).
+/// The analyzer has to require [`typeindex`].
+pub fn any_symbol_visible(pass: &Pass<'_>, names: &[&str]) -> bool {
+    let (Some(index), Some(artifacts)) = (
+        pass.result_of::<Index>(typeindex::analyzer()),
+        pass.pkg().type_artifacts.as_ref(),
+    ) else {
+        return false;
+    };
+    names.iter().any(|name| {
+        let sym = guff_pattern::symbol_to_index_symbol(name);
+        resolve_index_symbol(index, artifacts, &sym).is_some()
+    })
 }
 
 /// Returns `true` if the typeindex path handled the pattern (even with zero hits).

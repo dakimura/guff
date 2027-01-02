@@ -9,7 +9,7 @@ use guff_analysis::Pass;
 
 use crate::config;
 use crate::failure::Failure;
-use crate::util::{is_ident, unparen};
+use crate::util::is_ident;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SliceStyle {
@@ -72,7 +72,7 @@ impl<'a> Checker<'a> {
 
     /// `isSliceType`.
     fn is_slice_type(&self, expr: &Expr) -> bool {
-        match unparen(expr) {
+        match expr {
             Expr::ArrayType(ArrayType { len, .. }) => len.is_none(),
             Expr::Ident(id) => decl_pos(self.pass, id).is_some_and(|p| self.slice_specs.contains(&p)),
             _ => false,
@@ -124,14 +124,14 @@ impl<'a> Checker<'a> {
                 if !self.is_slice_type(&call.args[0]) {
                     return;
                 }
-                let Expr::BasicLit(BasicLit { value, .. }) = unparen(&call.args[1]) else {
+                let Expr::BasicLit(BasicLit { value, .. }) = &call.args[1] else {
                     return;
                 };
                 if value != "0" {
                     return;
                 }
                 if call.args.len() > 2 {
-                    let Expr::BasicLit(BasicLit { value: cap, .. }) = unparen(&call.args[2])
+                    let Expr::BasicLit(BasicLit { value: cap, .. }) = &call.args[2]
                     else {
                         return;
                     };
@@ -197,7 +197,7 @@ fn spec_is_slice(pass: &Pass<'_>, specs: &HashMap<u32, &Expr>, ty: &Expr, depth:
     if depth > 16 {
         return false;
     }
-    match unparen(ty) {
+    match ty {
         Expr::ArrayType(ArrayType { len, .. }) => len.is_none(),
         Expr::Ident(id) => decl_pos(pass, id)
             .and_then(|p| specs.get(&p))

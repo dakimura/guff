@@ -1,0 +1,19 @@
+# Golden case: `modules-download-mode: readonly` next to a `vendor/`. Nothing is
+# read from `vendor/` then, and that it disagrees with go.mod is no matter: the
+# `F` of ./dep returns an error, the vendored one does not.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true
+  modules-download-mode: readonly

@@ -47,7 +47,7 @@ struct SharedFileRules<'a> {
     call_to_gc: Option<call_to_gc::Checker>,
     confusing_naming: Option<confusing_naming::Checker<'a>>,
     confusing_results: Option<confusing_results::Checker>,
-    context_as_argument: Option<context_as_argument::Checker<'a>>,
+    context_as_argument: Option<context_as_argument::Checker>,
     constant_logical_expr: Option<constant_logical_expr::Checker>,
     context_keys_type: Option<context_keys_type::Checker<'a>>,
     cyclomatic: Option<cyclomatic::Checker>,
@@ -85,11 +85,11 @@ struct SharedFileRules<'a> {
     modifies_value_receiver: Option<modifies_value_receiver::Checker<'a>>,
     multiline_if_init: Option<multiline_if_init::Checker<'a>>,
     nested_structs: Option<nested_structs::Checker>,
-    optimize_operands_order: Option<optimize_operands_order::Checker>,
-    package_naming: Option<package_naming::Checker>,
-    range: Option<range::Checker>,
+    optimize_operands_order: Option<optimize_operands_order::Checker<'a>>,
+    package_naming: Option<package_naming::Checker<'a>>,
+    range: Option<range::Checker<'a>>,
     range_val_address: Option<range_val_address::Checker<'a>>,
-    range_val_in_closure: Option<range_val_in_closure::Checker>,
+    range_val_in_closure: Option<range_val_in_closure::Checker<'a>>,
     receiver_naming: Option<receiver_naming::Checker>,
     redefines_builtin_id: Option<redefines_builtin_id::Checker>,
     redundant_import_alias: Option<redundant_import_alias::Checker>,
@@ -100,7 +100,7 @@ struct SharedFileRules<'a> {
     time_date: Option<time_date::Checker>,
     time_equal: Option<time_equal::Checker<'a>>,
     time_naming: Option<time_naming::Checker<'a>>,
-    unchecked_type_assertion: Option<unchecked_type_assertion::Checker<'a>>,
+    unchecked_type_assertion: Option<unchecked_type_assertion::Checker>,
     unexported_naming: Option<unexported_naming::Checker>,
     unexported_return: Option<unexported_return::Checker<'a>>,
     unhandled_error: Option<unhandled_error::Checker<'a>>,
@@ -109,14 +109,14 @@ struct SharedFileRules<'a> {
     unnecessary_stmt: Option<unnecessary_stmt::Checker>,
     unreachable_code: Option<unreachable_code::Checker>,
     unsecure_url_scheme: Option<unsecure_url_scheme::Checker>,
-    unused_parameter: Option<unused_parameter::Checker>,
-    unused_receiver: Option<unused_receiver::Checker>,
+    unused_parameter: Option<unused_parameter::Checker<'a>>,
+    unused_receiver: Option<unused_receiver::Checker<'a>>,
     use_any: Option<use_any::Checker>,
     use_errors_new: Option<use_errors_new::Checker>,
     use_fmt_print: Option<use_fmt_print::Checker>,
     use_slices_sort: Option<use_slices_sort::Checker>,
-    useless_fallthrough: Option<useless_fallthrough::Checker>,
-    var_naming: Option<var_naming::Checker>,
+    useless_fallthrough: Option<useless_fallthrough::Checker<'a>>,
+    var_naming: Option<var_naming::Checker<'a>>,
     waitgroup_by_value: Option<waitgroup_by_value::Checker>,
 }
 
@@ -175,7 +175,7 @@ impl<'a> SharedFileRules<'a> {
             epoch_naming: enabled("epoch-naming").then(|| epoch_naming::Checker::new(pass)),
             error_naming: enabled("error-naming").then(error_naming::Checker::new),
             error_return: enabled("error-return").then(error_return::Checker::new),
-            error_strings: enabled("error-strings").then(error_strings::Checker::new),
+            error_strings: enabled("error-strings").then(|| error_strings::Checker::new(pass)),
             errorf: enabled("errorf").then(|| errorf::Checker::new(pass)),
             exported: enabled("exported")
                 .then(|| exported::Checker::try_new(pass))
@@ -215,17 +215,17 @@ impl<'a> SharedFileRules<'a> {
                 .then(|| multiline_if_init::Checker::new(pass)),
             nested_structs: enabled("nested-structs").then(nested_structs::Checker::new),
             optimize_operands_order: enabled("optimize-operands-order")
-                .then(optimize_operands_order::Checker::new),
-            package_naming: enabled("package-naming").then(package_naming::Checker::new),
-            range: enabled("range").then(range::Checker::new),
+                .then(|| optimize_operands_order::Checker::new(pass)),
+            package_naming: enabled("package-naming").then(|| package_naming::Checker::new(pass)),
+            range: enabled("range").then(|| range::Checker::new(pass)),
             range_val_address: (enabled("range-val-address") && range_val_address::applies(pass))
                 .then(|| range_val_address::Checker::new(pass)),
             range_val_in_closure: (enabled("range-val-in-closure")
                 && range_val_in_closure::applies(pass))
-            .then(range_val_in_closure::Checker::new),
+            .then(|| range_val_in_closure::Checker::new(pass)),
             receiver_naming: enabled("receiver-naming").then(receiver_naming::Checker::new),
             redefines_builtin_id: enabled("redefines-builtin-id")
-                .then(redefines_builtin_id::Checker::new),
+                .then(|| redefines_builtin_id::Checker::new(pass)),
             redundant_import_alias: enabled("redundant-import-alias")
                 .then(redundant_import_alias::Checker::new),
             redundant_test_main_exit: enabled("redundant-test-main-exit")
@@ -265,10 +265,11 @@ impl<'a> SharedFileRules<'a> {
             use_errors_new: enabled("use-errors-new")
                 .then(|| use_errors_new::Checker::try_new(pass))
                 .flatten(),
-            use_fmt_print: enabled("use-fmt-print").then(|| use_fmt_print::Checker::new(pass)),
-            use_slices_sort: enabled("use-slices-sort").then(use_slices_sort::Checker::new),
+            use_fmt_print: enabled("use-fmt-print").then(use_fmt_print::Checker::new),
+            use_slices_sort: (enabled("use-slices-sort") && use_slices_sort::applies(pass))
+                .then(use_slices_sort::Checker::new),
             useless_fallthrough: enabled("useless-fallthrough")
-                .then(useless_fallthrough::Checker::new),
+                .then(|| useless_fallthrough::Checker::new(pass)),
             var_naming: enabled("var-naming").then(|| var_naming::Checker::new(pass)),
             waitgroup_by_value: enabled("waitgroup-by-value").then(waitgroup_by_value::Checker::new),
         }
@@ -378,6 +379,27 @@ impl<'a> SharedFileRules<'a> {
             c.on_file(file);
         }
         if let Some(c) = &mut self.unnecessary_if {
+            c.on_file(file);
+        }
+        if let Some(c) = &mut self.identical_branches {
+            c.on_file(file);
+        }
+        if let Some(c) = &mut self.useless_fallthrough {
+            c.on_file(self.file_index, file);
+        }
+        if let Some(c) = &mut self.identical_ifelseif_branches {
+            c.on_file(file);
+        }
+        if let Some(c) = &mut self.identical_ifelseif_conditions {
+            c.on_file(file);
+        }
+        if let Some(c) = &mut self.identical_switch_branches {
+            c.on_file(file);
+        }
+        if let Some(c) = &mut self.identical_switch_conditions {
+            c.on_file(file);
+        }
+        if let Some(c) = &mut self.use_fmt_print {
             c.on_file(file);
         }
         if let Some(c) = &mut self.receiver_naming {
@@ -539,11 +561,6 @@ impl<'a> Visitor<'a> for SharedFileRules<'a> {
             function_length,
             function_result_limit,
             get_return,
-            identical_branches,
-            identical_ifelseif_branches,
-            identical_ifelseif_conditions,
-            identical_switch_branches,
-            identical_switch_conditions,
             if_return,
             import_alias_naming,
             imports_blocklist,
@@ -569,7 +586,6 @@ impl<'a> Visitor<'a> for SharedFileRules<'a> {
             time_equal,
             time_naming,
             unchecked_type_assertion,
-            unexported_naming,
             unexported_return,
             unhandled_error,
             unnecessary_format,
@@ -581,9 +597,7 @@ impl<'a> Visitor<'a> for SharedFileRules<'a> {
             unused_receiver,
             use_any,
             use_errors_new,
-            use_fmt_print,
             use_slices_sort,
-            useless_fallthrough,
             var_naming,
             waitgroup_by_value,
         );
@@ -597,7 +611,12 @@ pub fn run_shared(pass: &Pass<'_>) -> HashMap<&'static str, Vec<Failure>> {
     if !shared.any_enabled() {
         return HashMap::new();
     }
+    let generated = crate::typecheck::generated_files(pass);
     for (index, file) in pass.files().iter().enumerate() {
+        // Not a file of revive's package, for the rules that compare files.
+        if generated[index] {
+            continue;
+        }
         shared.file_is_test = crate::util::file_is_test(pass, file);
         shared.file_index = index;
         shared.on_file(file);

@@ -4,10 +4,16 @@ crates/guff-ast/tests/testdata/doc_comment/*.txt text eol=lf
 # Same for the gofmt -s golden pairs, compared against formatter output.
 crates/guff-ast/tests/testdata/gofmt_simplify/*.input text eol=lf
 crates/guff-ast/tests/testdata/gofmt_simplify/*.golden text eol=lf
+crates/guff-ast/tests/testdata/gofmt_rewrite/* text eol=lf
 crates/guff-fmt/tests/testdata/gofumpt_join_lone_decls.* text eol=lf
 # The html output template is embedded with include_str! and must match
 # golangci-lint's //go:embed bytes (LF) on every platform.
 crates/guff-lint/src/format/html_*.html text eol=lf
+# What `golangci-lint help linters` prints, compared with stdout.
+crates/guff-lint/tests/testdata/help-linters.txt text eol=lf
+# Embedded with include_str! and split into lines.
+crates/guff-lint/src/golangci-config-types.txt text eol=lf
+crates/guff-lint/tests/testdata/revive-config-errors.txt text eol=lf
 
 # godox golden fixtures: one file is CRLF on purpose, keep bytes as written.
 crates/guff-comment/tests/testdata/godox/crlf.go -text
@@ -17,6 +23,8 @@ crates/guff-comment/tests/testdata/dupword-groups/crlf.go -text
 crates/guff-style/tests/testdata/goheader-scan/crlf*.go -text
 # revive comment-scan golden fixtures: CRLF on purpose, keep bytes as written.
 crates/guff-revive/tests/testdata/revive/comment-scan/*/crlf.go -text
+# revive naming-shapes: `//export` lines that end in CRLF.
+crates/guff-revive/tests/testdata/revive/naming-shapes/crlf/crlf.go -text
 # gocritic ruleguard fixtures: messages quote multi-line source as written, and
 # the unit test compares them with the golden case, so both stay LF.
 crates/guff-style/tests/testdata/gocritic/wrapperfunc*.go text eol=lf
@@ -39,3 +47,32 @@ crates/guff-govet/tests/testdata/shift/*.go text eol=lf
 compat/golden/cases/govet-shift/expected.golden text eol=lf
 # gosec string-value fixture: CRLF on purpose, keep bytes as written.
 crates/guff-style/tests/testdata/gosec/string-values/creds/crlf.go -text
+# staticcheck render fixtures: messages and fixes quote multi-line source.
+crates/guff-staticcheck/tests/testdata/render/*.go text eol=lf
+crates/guff-staticcheck/tests/testdata/render/fixes.golden text eol=lf
+compat/golden/cases/staticcheck-render/expected.golden text eol=lf
+# protogetter / testableexamples comment-shape fixtures: one file each has a
+# carriage return on purpose, keep bytes as written.
+crates/guff-style/tests/testdata/protogetter/header/*.go -text
+crates/guff-style/tests/testdata/testableexamples-comment-shapes/*.go -text
+# fmt tier: CRLF input on purpose, keep bytes as written.
+compat/fmt/cases/goimports-sort-crlf/input.go -text
+# gochecknoglobals `//go:embed` fixture: CRLF on purpose, keep bytes as written.
+crates/guff-style/tests/testdata/gochecknoglobals-embed/crlf.go -text
+# copylocks quotes multi-line function literals from the source.
+crates/guff-govet/tests/testdata/copylocks_shapes/*.go text eol=lf
+compat/golden/cases/govet-copylocks-shapes/expected.golden text eol=lf
+# Edits and quoted expressions that span lines are compared byte for byte.
+crates/guff-govet/tests/testdata/assign_shapes/*.go text eol=lf
+crates/guff-govet/tests/testdata/atomic_shapes/*.go text eol=lf
+crates/guff-govet/tests/testdata/delete_stmt/*.go text eol=lf
+crates/guff-govet/tests/testdata/sigchanyzer_shapes/*.go text eol=lf
+crates/guff-style/tests/testdata/modernize_delete_stmt/*.go text eol=lf
+compat/golden/cases/govet-assign-shapes/expected.golden text eol=lf
+crates/guff-lint/tests/testdata/multiline_messages/*.go text eol=lf
+compat/golden/cases/multiline-messages/expected.golden text eol=lf
+compat/golden/cases/multiline-messages-forbidigo-types/expected.golden text eol=lf
+# wsl shapes: the unit test maps edit ends by byte length.
+crates/guff-style/tests/testdata/wsl/*.go text eol=lf
+# Build constraints next to a byte order mark, CRLF and odd spaces.
+compat/golden/cases/build-constraint-header/*.go.txt -text

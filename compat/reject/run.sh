@@ -59,13 +59,17 @@ echo "  golangci: $("$GOLANGCI" version --short 2>/dev/null || echo unknown)"
 echo "  mode:     $([[ "$REGEN" -eq 1 ]] && echo regenerate || echo check)"
 echo
 
+# case_config: config.yml, config.toml or config.json.
+# shellcheck source=compat/golden/materialize.sh
+source "$ROOT/compat/golden/materialize.sh"
+
 FAILED=0
 SELECTED=0
 
 for case_dir in "$CASES_DIR"/*/; do
   name="$(basename "$case_dir")"
   [[ -n "$CASE_FILTER" && "$name" != "$CASE_FILTER" ]] && continue
-  [[ -f "$case_dir/config.yml" ]] || die "$name: missing config.yml"
+  config="$(case_config "$name" "$case_dir")" || exit 1
   SELECTED=$((SELECTED + 1))
 
   gcl_out="$RUN_DIR/$name.golangci.txt"
@@ -78,7 +82,7 @@ for case_dir in "$CASES_DIR"/*/; do
   (
     cd "$REJECT_DIR"
     env "GOLANGCI_LINT_CACHE=$gcl_cache" \
-      "$GOLANGCI" run -c "$case_dir/config.yml" --issues-exit-code 0 ./...
+      "$GOLANGCI" run -c "$config" --issues-exit-code 0 ./...
   ) >"$gcl_out" 2>&1
   gcl_rc=$?
   rm -rf "$gcl_cache"
@@ -87,7 +91,7 @@ for case_dir in "$CASES_DIR"/*/; do
   (
     cd "$REJECT_DIR"
     env "GUFF_CACHE=$guff_cache" \
-      "$GUFF" run -c "$case_dir/config.yml" --issues-exit-code 0 --no-cache ./...
+      "$GUFF" run -c "$config" --issues-exit-code 0 --no-cache ./...
   ) >"$guff_out" 2>&1
   guff_rc=$?
   rm -rf "$guff_cache"

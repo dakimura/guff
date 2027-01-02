@@ -91,6 +91,17 @@ pub fn resolve_file_names_only(file: &File) {
     let _ = finish_unresolved(&mut r);
 }
 
+/// A copy of `file` with `Ident.obj` as [`resolve_file`] sets it, for a caller
+/// whose input was parsed with [`crate::parser::SKIP_OBJECT_RESOLUTION`] and is
+/// shared. Nodes keep their positions and ids.
+pub fn resolved_copy(file: &File) -> File {
+    let fset = crate::position::FileSet::new();
+    let handle = fset.add_file("", -1, 1);
+    let mut copy = file.clone();
+    resolve_file(&mut copy, &handle, None);
+    copy
+}
+
 fn run_resolve<'a>(r: &mut Resolver<'a>, file: &'a File) {
     for decl in file.decls.iter() {
         r.walk_decl(decl);
@@ -602,8 +613,8 @@ impl<'a> Resolver<'a> {
                 // by manually mimicking the logic:
                 self.short_var_decl_for_idents(&synth, &lhs_idents);
             }
-        } else if !lhs_idents.is_empty() {
-            // Walk normally.
+        } else if r.tok != Some(Token::DEFINE) {
+            // Walk normally: `for m[k] = range xs` uses `m` and `k`.
             if let Some(k) = &r.key {
                 self.walk_expr(k);
             }

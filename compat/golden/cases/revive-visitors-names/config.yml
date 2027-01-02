@@ -1,0 +1,20 @@
+# package-naming with arguments: the wider lists of names. One file per
+# package, because upstream picks the file it reports at random.
+version: "2"
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: package-naming
+          arguments:
+            - check-extra-bad-name: true
+              user-defined-bad-names: [Legacy, good]
+              check-collision-with-all-std: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

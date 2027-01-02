@@ -1,0 +1,13 @@
+# Golden case: unqueryvet-literals.
+#
+# Literals at the edge of what can be a `SELECT *`, and the default allowed patterns.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

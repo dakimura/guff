@@ -565,7 +565,7 @@ impl<'a> Matcher<'a> {
         let loc = s.location();
         let pattern = value.get().to_string();
         if !self.re_cache.contains_key(&pattern) {
-            let re = Regex::new(&pattern)
+            let re = guff_analysis::regex_cache::cached_go_regex(&pattern)
                 .map_err(|e| format!("goheader value regexp {pattern}: {e}"))?;
             self.re_cache.insert(pattern.clone(), re);
         }

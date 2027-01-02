@@ -42,7 +42,8 @@ pub struct Settings {
     pub rules: Option<Vec<RuleSetting>>,
     /// Minimum failure confidence to report (revive default: 0.8).
     pub confidence: Option<f64>,
-    /// When true, skip diagnostics in generated files.
+    /// Accepted and without effect, as in golangci-lint: revive always leaves
+    /// generated files out.
     pub ignore_generated_header: bool,
     /// When true, also enable golint-default rules (golangci `enable-default-rules`).
     pub enable_default_rules: bool,
@@ -56,6 +57,9 @@ pub struct Settings {
     /// `directives`: `(name, severity)` of each enabled directive check —
     /// `specify-disable-reason`, `specify-disable-rule`.
     pub directives: Vec<(String, Option<String>)>,
+    /// Why upstream does not set revive up with these settings. The linter
+    /// reports nothing then; whoever runs it logs the error.
+    pub config_error: Option<String>,
 }
 
 impl Settings {
@@ -86,6 +90,7 @@ impl Default for Settings {
             enable_all_rules: false,
             go: None,
             directives: Vec::new(),
+            config_error: None,
         }
     }
 }

@@ -1,0 +1,4 @@
+2:19: embedding interface element ~int requires go1.18 or later
+4:8: type parameter requires go1.18 or later
+4:29: invalid operation: t + 1 (mismatched types T and untyped int)
+5:12: implicit function instantiation requires go1.18 or later

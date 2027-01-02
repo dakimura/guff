@@ -105,6 +105,32 @@ loop stopped at the tab and left the newline behind.
 after, on the *same* 10 residual diffs out of 5,608 GOROOT files — every corpus
 on disk is already correctly grouped, so neither path is ever entered.
 
+## The `goimports-*` comment cases
+
+goimports moves an import by giving it another position, and a comment follows
+only as far as its own position is moved. Where one ends up is therefore a
+result of arithmetic, and often looks odd (`goimports-add-to-none` leaves
+`)        // F doc`). Each case pins one operation: sorting, merging, dedup,
+deleting, adding, and the blank lines between groups.
+`goimports-sorted-then-comment`, `-paren-comment` and `-line-directive` have
+imports that look finished, which is where a shortcut goes wrong.
+
+## The `twice-*` cases
+
+go/printer is not idempotent, so how often a tool formats a file shows in the
+bytes. gofmt prints once and goimports twice; gci and gofumpt depend on the
+imports. Every `twice-*` case has the same body, whose second print differs from
+the first, behind the imports that select one branch. The ones that must stay at
+one print (`twice-gofmt`, `twice-gci-none`, `twice-gci-one`,
+`twice-gofumpt-none`, `twice-gofumpt-single`) are the controls: a tool that
+always formatted twice would fail them.
+
+## `chain-order`
+
+Upstream's `MetaFormatter` applies the formatters in an order of its own (gofmt,
+gofumpt, goimports, swaggo, gci, golines). The config lists two of them the other
+way round, and the last one to run decides what the imports look like.
+
 ## `pending/` is a ledger, not an allowlist
 
 `pending/<case>.go` is what guff writes **today** for a case whose parity is
@@ -122,15 +148,15 @@ The directory is currently empty. Its one entry, `goimports-local`, was closed
 the way the mechanism intends: the run started failing with *"guff now matches
 upstream — delete this file"*.
 
-## Not covered yet
+## `golines-*`
 
-`golines` and `swaggo` have no native port, so a case for either would fail on
-any machine without those binaries rather than measure anything. They are the
-obvious next cases once a port lands; until then this is a stated hole, not a
-silent one.
+`golines-shapes` and `golines-options` share one input, with every setting on the
+other side: a line of each kind that golines breaks, and of each that it leaves.
+`golines-default` has no long line. Its tags are aligned, which sends the file
+through the decorator that golines uses; the rest of the input is comments and
+empty lines in places where that library has to decide what they belong to.
 
 This tier covers the `fmt` command. `run` *also* reports a formatter finding
 ("File is not properly formatted") when a formatter is enabled, and its
-position and text belong to the golden tier — which has no case with a
-`formatters:` block. Spot-checked by hand here and the two tools agree, but a
-spot check is not a gate.
+position and text belong to the golden tier (`formatters-anchored-diff`,
+`formatters-per-hunk`, and a case for each formatter but gofmt).

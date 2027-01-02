@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "issues": 5,
+  "linters": {
+    "enable": [{ "b": 1, "a": null }],
+    "settings": { "lll": { "line-length": [1, 2.5, 1e30, 100000] } }
+  },
+  "severity": 5
+}

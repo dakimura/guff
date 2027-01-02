@@ -1,0 +1,25 @@
+# Golden case: the staticcheck checks upstream states as a `pattern` query.
+#
+# What decides a finding there is the pattern matcher, not the check: wrappers
+# are looked through at every step (parentheses, labels, a block standing for
+# its only statement), an empty `else {}` is no else, and the second mention of
+# a binding compares the whole expression structurally. The fixtures put the
+# same forms under every check that repeats a binding.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - all
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

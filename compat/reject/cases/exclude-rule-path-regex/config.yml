@@ -1,0 +1,9 @@
+version: "2"
+linters:
+  default: none
+  enable: [errcheck]
+  exclusions:
+    rules:
+      - linters: [errcheck]
+        # A glob. As a regex, `*` repeats nothing.
+        path: '*_test.go'

@@ -1,0 +1,18 @@
+# Golden case: `_ = x` and blocks that emit nothing. gosec's SSA is built with
+# `BuilderMode(0)`, so neither leaves an instruction: `if ok { _ = f }` is no
+# block, and with it goes the edge G115 would find unguarded, and a phi only
+# `_ = last` reads is dropped, which moves G118's loop finding off `var last`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - gosec
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

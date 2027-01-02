@@ -1,0 +1,3 @@
+package Taken
+
+func X() int { return 1 }

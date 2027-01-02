@@ -1,0 +1,33 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh noreturn-generic-methods
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/noreturn-generic-methods/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/a.go
++++ b/a.go
+@@ -348,10 +348,10 @@
+ // is built while dc1 is in progress), a parenthesized call never, a dead break
+ // not at all, and a goto is followed.
+ 
+-func (b box[T]) dc1(n int) { panic(n); b.dc2(n) }
++func (b box[T]) dc1(n int) { panic(n) }
+ func (b box[T]) dc2(n int) { b.dc1(n) }
+ 
+-func dc1(n int) { panic(n); dc2(n) }
++func dc1(n int) { panic(n) }
+ func dc2(n int) { dc1(n) }
+ 
+ func (b box[T]) paren(n int) { (b.dc1(n)) }
+@@ -360,7 +360,6 @@
+ func deadBreak(n int) {
+ 	for {
+ 		panic(n)
+-		break
+ 	}
+ }
+ 

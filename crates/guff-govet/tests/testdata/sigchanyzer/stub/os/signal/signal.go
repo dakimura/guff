@@ -1,5 +1,5 @@
 package signal
 
-type Signal interface{}
+import "os"
 
-func Notify(c chan<- Signal, sig ...Signal) {}
+func Notify(c chan<- os.Signal, sig ...os.Signal) {}

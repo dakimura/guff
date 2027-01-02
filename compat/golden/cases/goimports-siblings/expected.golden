@@ -1,0 +1,15 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh goimports-siblings
+# Produced by running golangci-lint on compat/golden/cases/goimports-siblings/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+globals/use.go:3:1:goimports::File is not properly formatted
+order/t.go:2:1:goimports::File is not properly formatted
+std/rand.go:2:1:goimports::File is not properly formatted
+std/tmpl.go:2:1:goimports::File is not properly formatted
+std/unused.go:3:1:goimports::File is not properly formatted
+tests/t.go:2:1:goimports::File is not properly formatted
+tests/u_test.go:2:1:goimports::File is not properly formatted

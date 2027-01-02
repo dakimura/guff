@@ -1,0 +1,2 @@
+2:8: generic type alias requires go1.23 or later
+3:7: type instantiation requires go1.18 or later

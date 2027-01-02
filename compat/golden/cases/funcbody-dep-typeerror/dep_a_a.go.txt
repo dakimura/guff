@@ -1,0 +1,5 @@
+package a
+
+func Nobody()
+
+var X int = "s"

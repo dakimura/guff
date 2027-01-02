@@ -77,27 +77,23 @@ fn unquote(v: &str) -> String {
     }
 }
 
-/// Join ignore patterns with OR, wrapping each in `(...)` like upstream
-/// `NewWithIgnorePatterns`. Invalid patterns are skipped.
+/// `NewWithIgnorePatterns`: several patterns are each wrapped in `(...)` and
+/// joined with OR, a single one is taken as it is. Invalid ones are skipped.
 fn compile_ignore_strings(patterns: &[String]) -> Option<Regex> {
-    if patterns.is_empty() {
-        return None;
-    }
-    let mut parts = Vec::new();
-    for p in patterns {
-        if p.is_empty() {
-            continue;
+    use guff_analysis::regex_cache::cached_go_regex;
+    // Validate each pattern individually so one bad entry doesn't drop all.
+    let valid: Vec<&String> = patterns
+        .iter()
+        .filter(|p| !p.is_empty() && cached_go_regex(p).is_ok())
+        .collect();
+    match valid.as_slice() {
+        [] => None,
+        [one] => cached_go_regex(one).ok(),
+        many => {
+            let wrapped: Vec<String> = many.iter().map(|p| format!("({p})")).collect();
+            cached_go_regex(&wrapped.join("|")).ok()
         }
-        // Validate each pattern individually so one bad entry doesn't drop all.
-        if Regex::new(p).is_err() {
-            continue;
-        }
-        parts.push(format!("({p})"));
     }
-    if parts.is_empty() {
-        return None;
-    }
-    Regex::new(&parts.join("|")).ok()
 }
 
 /// The run's state: `Parser` and `treeVisitor` in one.
@@ -417,7 +413,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .unwrap_or_default();
     // golangci's `toType` fails the run on an unknown `exclude-types` entry.
     if let Some(bad) = &options.exclude_types_error {
-        return Err(format!("unknown type {bad}").into());
+        return Err(guff_analysis::run_failure(format!("unknown type {bad}")));
     }
 
     let mut issues: Vec<(u32, String)> = Vec::new();

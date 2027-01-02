@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-embed-syntaxonly
+# Produced by running golangci-lint on compat/golden/cases/typecheck-embed-syntaxonly/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+other/other.go:1:1:revive:warning:package-comments: should have a package comment
+other/other.go:3:2:godox::Line contains TODO/BUG/FIXME: "TODO: note in another package"
+ui/plain_test.go:1:1:revive:warning:package-comments: should have a package comment
+ui/plain_test.go:5:2:godox::Line contains TODO/BUG/FIXME: "TODO: note in a test"
+ui/ui.go:6:5:revive:warning:exported: exported var FS should have comment or be unexported
+ui/ui.go:8:2:godox::Line contains TODO/BUG/FIXME: "TODO: note in the package"

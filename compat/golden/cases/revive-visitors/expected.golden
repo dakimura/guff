@@ -1,0 +1,438 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh revive-visitors
+# Produced by running golangci-lint on compat/golden/cases/revive-visitors/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+branches/branches.go:21:1:revive:warning:cognitive-complexity: function identicalBranches has cognitive complexity 11 (> max enabled 1)
+branches/branches.go:32:3:revive:warning:identical-branches: both branches of the if are identical
+branches/branches.go:38:2:revive:warning:identical-branches: both branches of the if are identical
+branches/branches.go:41:2:revive:warning:identical-branches: both branches of the if are identical
+branches/branches.go:50:1:revive:warning:cognitive-complexity: function ifElseIf has cognitive complexity 14 (> max enabled 1)
+branches/branches.go:51:12:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 51 and 55)
+branches/branches.go:51:12:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 53 and 57)
+branches/branches.go:51:12:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 55 and 59)
+branches/branches.go:57:9:revive:warning:identical-ifelseif-conditions: "if...else if" chain with identical conditions (lines 51 and 57)
+branches/branches.go:62:22:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 62 and 64)
+branches/branches.go:75:10:revive:warning:identical-ifelseif-conditions: "if...else if" chain with identical conditions (lines 73 and 75)
+branches/branches.go:91:1:revive:warning:cognitive-complexity: function identicalSwitch has cognitive complexity 7 (> max enabled 1)
+branches/branches.go:92:2:revive:warning:identical-switch-branches: "switch" with identical branches (lines 93 and 95)
+branches/branches.go:92:2:revive:warning:identical-switch-branches: "switch" with identical branches (lines 95 and 97)
+branches/branches.go:92:2:revive:warning:identical-switch-branches: "switch" with identical branches (lines 97 and 99)
+branches/branches.go:105:2:revive:warning:identical-switch-conditions: case clause at line 103 has the same condition
+branches/branches.go:107:2:revive:warning:identical-switch-conditions: case clause at line 105 has the same condition
+branches/branches.go:116:11:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:118:3:revive:warning:identical-switch-branches: "switch" with identical branches (lines 119 and 121)
+branches/branches.go:125:2:revive:warning:identical-switch-branches: "switch" with identical branches (lines 126 and 127)
+branches/branches.go:133:1:revive:warning:cognitive-complexity: function uselessFallthrough has cognitive complexity 8 (> max enabled 1)
+branches/branches.go:136:3:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+branches/branches.go:146:3:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+branches/branches.go:148:3:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+branches/branches.go:160:4:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+branches/branches.go:168:4:revive:warning:useless-fallthrough: this "fallthrough" can be removed by consolidating this case clause with the next one
+branches/branches.go:183:1:revive:warning:cognitive-complexity: function unnecessary has cognitive complexity 3 (> max enabled 1)
+branches/branches.go:184:2:revive:warning:identical-switch-branches: "switch" with identical branches (lines 188 and 190)
+branches/branches.go:187:3:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+branches/branches.go:187:3:revive:warning:useless-break: useless break in case clause
+branches/branches.go:189:3:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+branches/branches.go:189:3:revive:warning:useless-break: useless break in case clause
+branches/branches.go:191:3:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+branches/branches.go:191:3:revive:warning:useless-break: useless break in case clause
+branches/branches.go:195:3:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+branches/branches.go:195:3:revive:warning:useless-break: useless break in case clause
+branches/branches.go:197:18:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:204:1:revive:warning:cognitive-complexity: function uselessBreak has cognitive complexity 15 (> max enabled 1)
+branches/branches.go:206:12:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:209:4:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+branches/branches.go:209:4:revive:warning:useless-break: useless break in case clause (WARN: this break statement affects this switch or select statement and not the loop enclosing it)
+branches/branches.go:213:12:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:215:4:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+branches/branches.go:215:4:revive:warning:useless-break: useless break in case clause
+branches/branches.go:222:5:revive:warning:useless-break: useless break in case clause (WARN: this break statement affects this switch or select statement and not the loop enclosing it)
+branches/branches.go:226:11:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:228:12:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:230:4:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+branches/branches.go:235:1:revive:warning:cognitive-complexity: function nesting has cognitive complexity 76 (> max enabled 1)
+branches/branches.go:239:14:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:242:7:revive:warning:max-control-nesting: control flow nesting exceeds 4
+branches/branches.go:250:5:revive:warning:max-control-nesting: control flow nesting exceeds 4
+branches/branches.go:253:5:revive:warning:max-control-nesting: control flow nesting exceeds 4
+branches/branches.go:268:7:revive:warning:max-control-nesting: control flow nesting exceeds 4
+branches/branches.go:280:1:revive:warning:cognitive-complexity: function complexity has cognitive complexity 29 (> max enabled 1)
+branches/branches.go:281:22:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 281 and 292)
+branches/branches.go:285:21:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+branches/branches.go:287:5:revive:warning:max-control-nesting: control flow nesting exceeds 4
+calls/calls.go:33:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:35:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:36:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:37:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:38:6:revive:warning:constant-logical-expr: expression always evaluates to false
+calls/calls.go:39:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:40:6:revive:warning:constant-logical-expr: expression always evaluates to false
+calls/calls.go:41:6:revive:warning:constant-logical-expr: expression always evaluates to false
+calls/calls.go:42:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:43:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:44:6:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:44:6:revive:warning:constant-logical-expr: left and right hand-side sub-expressions are the same
+calls/calls.go:44:24:revive:warning:constant-logical-expr: expression always evaluates to true
+calls/calls.go:48:1:revive:warning:cognitive-complexity: function unchecked has cognitive complexity 9 (> max enabled 1)
+calls/calls.go:48:51:revive:warning:confusing-results: unnamed results of the same type may be confusing, consider using named results
+calls/calls.go:49:7:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion will panic if not matched
+calls/calls.go:51:9:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion result ignored
+calls/calls.go:54:6:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.([]struct{ a, b int }) - type assertion will panic if not matched
+calls/calls.go:55:6:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(interface{ M() }) - type assertion will panic if not matched
+calls/calls.go:58:5:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion will panic if not matched
+calls/calls.go:64:2:revive:warning:identical-switch-branches: "switch" with identical branches (lines 65 and 66)
+calls/calls.go:64:9:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion will panic if not matched
+calls/calls.go:65:7:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion will panic if not matched
+calls/calls.go:66:7:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion will panic if not matched
+calls/calls.go:70:12:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.([]int) - type assertion will panic if not matched
+calls/calls.go:74:8:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion will panic if not matched
+calls/calls.go:79:9:revive:warning:unchecked-type-assertion: type cast result is unchecked in i.(int) - type assertion will panic if not matched
+calls/calls.go:85:2:revive:warning:unhandled-error: Unhandled error in call to function sub
+calls/calls.go:90:2:revive:warning:unhandled-error: Unhandled error in call to function calls.box.save
+calls/calls.go:91:2:revive:warning:unhandled-error: Unhandled error in call to function calls.box.pair
+calls/calls.go:92:2:revive:warning:unhandled-error: Unhandled error in call to function calls.box.save
+calls/calls.go:93:2:revive:warning:unhandled-error: Unhandled error in call to function calls.box.save
+calls/calls.go:94:2:revive:warning:unhandled-error: Unhandled error in call to function func() error {\n	return nil\n}
+calls/calls.go:95:2:revive:warning:unhandled-error: Unhandled error in call to function func() error {\n	return nil\n}
+calls/calls.go:98:11:revive:warning:unhandled-error: Unhandled error in call to function sub
+calls/calls.go:99:16:revive:warning:unhandled-error: Unhandled error in call to function sub
+calls/calls.go:101:14:revive:warning:unhandled-error: Unhandled error in call to function calls.box.save
+calls/calls.go:103:17:revive:warning:unhandled-error: Unhandled error in call to function sub
+calls/calls.go:105:2:revive:warning:unhandled-error: Unhandled error in call to function fs[0]
+calls/calls.go:110:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Fprintf
+calls/calls.go:111:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Fprintln
+calls/calls.go:112:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+calls/calls.go:113:2:revive:warning:unhandled-error: Unhandled error in call to function bytes.Buffer.WriteString
+calls/calls.go:115:3:revive:warning:unhandled-error: Unhandled error in call to function sub
+calls/calls.go:120:1:revive:warning:cognitive-complexity: function operands has cognitive complexity 13 (> max enabled 1)
+calls/calls.go:120:14:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+calls/calls.go:121:6:revive:warning:optimize-operands-order: for better performance 'f() && a' might be rewritten as 'a && f()'
+calls/calls.go:123:6:revive:warning:optimize-operands-order: for better performance 'f() || a' might be rewritten as 'a || f()'
+calls/calls.go:124:6:revive:warning:optimize-operands-order: for better performance 'f() && len(s) > 0' might be rewritten as 'len(s) > 0 && f()'
+calls/calls.go:125:6:revive:warning:optimize-operands-order: for better performance 'g(1) == 1 && len(s) == 1' might be rewritten as 'len(s) == 1 && g(1) == 1'
+calls/calls.go:126:6:revive:warning:optimize-operands-order: for better performance '(f()) && a' might be rewritten as 'a && (f())'
+calls/calls.go:127:6:revive:warning:optimize-operands-order: for better performance 'func() bool {\n	return true\n}() && a' might be rewritten as 'a && func() bool {\n	return true\n}()'
+calls/calls.go:128:6:revive:warning:optimize-operands-order: for better performance 'g(len(s)) > 0 && s[0] == 1' might be rewritten as 's[0] == 1 && g(len(s)) > 0'
+calls/calls.go:129:5:revive:warning:optimize-operands-order: for better performance 'f() && a || a' might be rewritten as 'a || f() && a'
+calls/calls.go:129:5:revive:warning:optimize-operands-order: for better performance 'f() && a' might be rewritten as 'a && f()'
+calls/calls.go:132:3:revive:warning:redefines-builtin-id: redefinition of the built-in function len
+calls/calls.go:134:7:revive:warning:optimize-operands-order: for better performance 'len(s) && a' might be rewritten as 'a && len(s)'
+calls/calls.go:146:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+calls/calls.go:147:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+calls/calls.go:148:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+calls/calls.go:152:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+calls/calls.go:154:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+calls/calls.go:155:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+calls/calls.go:156:6:revive:warning:string-of-int: dubious conversion of an integer into a string, use strconv.Itoa
+calls/print.go:6:2:revive:warning:use-fmt-print: avoid using built-in function "println", replace it by "fmt.Fprintln(os.Stderr, "a", 1)"
+calls/print.go:7:2:revive:warning:use-fmt-print: avoid using built-in function "print", replace it by "fmt.Fprint(os.Stderr, )"
+calls/print.go:8:2:revive:warning:use-fmt-print: avoid using built-in function "println", replace it by "fmt.Fprintln(os.Stderr, )"
+calls/print.go:11:8:revive:warning:use-fmt-print: avoid using built-in function "println", replace it by "fmt.Fprintln(os.Stderr, "deferred")"
+calls/print.go:12:2:revive:warning:unhandled-error: Unhandled error in call to function os.File.Sync
+dates/dates.go:11:22:revive:warning:time-date: time.Date month argument should be between 1 and 12: 13
+dates/dates.go:11:26:revive:warning:time-date: time.Date month and day arguments appear to be swapped: 2023-02-13 vs 2023-13-02
+dates/dates.go:12:25:revive:warning:time-date: time.Date day argument is 30, but February 2023 has only 28 days
+dates/dates.go:13:25:revive:warning:time-date: time.Date day argument is 29, but February 2023 has only 28 days
+dates/dates.go:15:25:revive:warning:time-date: time.Date day argument is 29, but February 1900 has only 28 days
+dates/dates.go:17:33:revive:warning:time-date: time.Date day argument should be between 1 and 31: 32
+dates/dates.go:18:22:revive:warning:time-date: time.Date month argument should be between 1 and 12: 31
+dates/dates.go:18:26:revive:warning:time-date: time.Date month and day arguments appear to be swapped: 2023-12-31 vs 2023-31-12
+dates/dates.go:19:22:revive:warning:time-date: time.Date month argument should be between 1 and 12: 14
+dates/dates.go:19:26:revive:warning:time-date: time.Date day argument should be between 1 and 31: 40
+dates/dates.go:20:24:revive:warning:time-date: time.Date day argument is 2023, but December has only 31 days
+dates/dates.go:22:25:revive:warning:time-date: time.Date day argument should be between 1 and 31: 32
+dates/dates.go:23:22:revive:warning:time-date: time.Date day argument is 30, but February 0 has only 29 days
+dates/dates.go:24:22:revive:warning:time-date: use decimal digits for time.Date month argument: octal notation with leading zero found: use 1 instead of 01
+dates/dates.go:24:26:revive:warning:time-date: use decimal digits for time.Date day argument: octal notation with leading zero found: use 2 instead of 02
+dates/dates.go:24:30:revive:warning:time-date: use decimal digits for time.Date hour argument: octal notation with leading zero found: use 3 instead of 03
+dates/dates.go:24:34:revive:warning:time-date: use decimal digits for time.Date minute argument: octal notation with leading zero found: use 4 instead of 04
+dates/dates.go:24:38:revive:warning:time-date: use decimal digits for time.Date second argument: octal notation with leading zero found: use 5 instead of 05
+dates/dates.go:24:42:revive:warning:time-date: use decimal digits for time.Date nanosecond argument: octal notation with leading zero found: use 6 instead of 06
+dates/dates.go:25:22:revive:warning:time-date: use decimal digits for time.Date month argument: hexadecimal notation found: use 1 instead of 0x1
+dates/dates.go:25:27:revive:warning:time-date: use decimal digits for time.Date day argument: binary notation found: use 2 instead of 0b10
+dates/dates.go:25:33:revive:warning:time-date: use decimal digits for time.Date hour argument: octal notation found: use 7 instead of 0o7
+dates/dates.go:25:38:revive:warning:time-date: use decimal digits for time.Date minute argument: alternative notation found: use 10 instead of 1_0
+dates/dates.go:25:43:revive:warning:time-date: use decimal digits for time.Date second argument: exponential notation found: use 10 instead of 1e1
+dates/dates.go:25:48:revive:warning:time-date: use decimal digits for time.Date nanosecond argument: float literal found: use 4 instead of 0x1p2
+dates/dates.go:26:22:revive:warning:time-date: use decimal digits for time.Date month argument: float literal found: use 1 instead of 1.0
+dates/dates.go:26:27:revive:warning:time-date: use decimal digits for time.Date day argument: float literal found: use 2 instead of 2.0
+dates/dates.go:26:32:revive:warning:time-date: time.Date hour argument should be between 0 and 23: 24
+dates/dates.go:26:36:revive:warning:time-date: time.Date minute argument should be between 0 and 59: 60
+dates/dates.go:26:44:revive:warning:time-date: time.Date nanosecond argument should be between 0 and 999999999: 1000000000
+dates/dates.go:27:22:revive:warning:time-date: time.Date month argument is negative: -1
+dates/dates.go:27:26:revive:warning:time-date: time.Date day argument is negative: -2
+dates/dates.go:27:30:revive:warning:time-date: time.Date hour argument is negative: -3
+dates/dates.go:27:34:revive:warning:time-date: time.Date minute argument is negative: -4
+dates/dates.go:27:38:revive:warning:time-date: time.Date second argument is negative: -5
+dates/dates.go:27:42:revive:warning:time-date: time.Date nanosecond argument is negative: -6
+dates/dates.go:28:22:revive:warning:time-date: time.Date month argument should not be zero
+dates/dates.go:28:25:revive:warning:time-date: time.Date day argument should not be zero
+dates/dates.go:28:40:revive:warning:time-date: time.Date timezone argument cannot be nil, it would panic on runtime
+dates/dates.go:29:22:revive:warning:time-date: time.Date month argument contains a useless plus sign: +1
+loops/loops.go:6:1:revive:warning:cognitive-complexity: function loops has cognitive complexity 18 (> max enabled 1)
+loops/loops.go:29:16:revive:warning:datarace: potential datarace: return value out is captured (by-reference) in goroutine
+loops/loops.go:39:15:revive:warning:redefines-builtin-id: redefinition of the built-in function max
+loops/loops.go:39:20:revive:warning:redefines-builtin-id: redefinition of the built-in function len
+loops/loops.go:39:31:revive:warning:redefines-builtin-id: redefinition of the built-in function min
+misc/misc.go:19:22:revive:warning:deep-exit: calls to os.Exit only in main() or init() functions
+misc/misc.go:22:2:revive:warning:deep-exit: calls to os.Exit only in main() or init() functions
+misc/misc.go:22:2:revive:warning:unreachable-code: unreachable code after this statement
+misc/misc.go:25:2:revive:warning:deep-exit: calls to flag.NewFlagSet with flag.ExitOnError only in main() or init() functions
+misc/misc.go:27:11:revive:warning:deep-exit: calls to log.Fatal only in main() or init() functions
+misc/misc.go:32:2:revive:warning:deep-exit: calls to log.Fatal only in main() or init() functions
+misc/misc.go:32:2:revive:warning:unreachable-code: unreachable code after this statement
+misc/misc.go:33:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+misc/misc.go:39:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+misc/misc.go:43:2:revive:warning:use-slices-sort: replace sort.Ints by slices.Sort
+misc/misc.go:45:2:revive:warning:use-slices-sort: replace sort.Slice by slices.SortFunc
+misc/misc.go:50:2:revive:warning:epoch-naming: var created should have one of these suffixes: Sec, Second, Seconds
+misc/misc.go:58:24:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+misc/misc.go:59:2:revive:warning:error-naming: error var two should have name of the form errFoo
+misc/misc.go:61:2:revive:warning:error-naming: error var four should have name of the form errFoo
+misc/misc.go:62:25:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+misc/misc.go:63:24:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+misc/misc.go:64:2:revive:warning:error-naming: error var seven should have name of the form errFoo
+misc/misc.go:64:24:revive:warning:error-strings: error strings should not be capitalized or end with punctuation or a newline
+misc/misc.go:79:6:revive:warning:context-keys-type: should not use basic type string as key in context.WithValue
+misc/misc.go:81:6:revive:warning:context-keys-type: should not use basic type string as key in context.WithValue
+misc/misc.go:82:2:revive:warning:call-to-gc: explicit call to the garbage collector
+misc/misc.go:84:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+misc/misc.go:85:2:revive:warning:call-to-gc: explicit call to the garbage collector
+misc/misc.go:88:16:revive:warning:unused-parameter: parameter 'a' seems to be unused, consider removing or renaming it as _
+misc/misc.go:88:23:revive:warning:context-as-argument: context.Context should be the first parameter of a function
+misc/misc.go:88:23:revive:warning:unused-parameter: parameter 'ctx' seems to be unused, consider removing or renaming it as _
+misc/misc.go:89:15:revive:warning:unused-parameter: parameter 'a' seems to be unused, consider removing or renaming it as _
+misc/misc.go:89:22:revive:warning:unused-parameter: parameter 'ctx' seems to be unused, consider removing or renaming it as _
+misc/misc.go:90:1:revive:warning:error-return: error should be the last type when returning multiple items
+misc/misc.go:92:14:revive:warning:unused-parameter: parameter 'wg' seems to be unused, consider removing or renaming it as _
+misc/misc.go:92:14:revive:warning:waitgroup-by-value: sync.WaitGroup passed by value, the function will get a copy of the original one
+misc/misc.go:93:14:revive:warning:unused-parameter: parameter 'wg' seems to be unused, consider removing or renaming it as _
+misc/misc.go:103:2:revive:warning:modifies-value-receiver: suspicious assignment to a by-value method receiver
+misc/misc.go:106:31:revive:warning:modifies-value-receiver: suspicious assignment to a by-value method receiver
+misc/misc.go:108:1:revive:warning:cognitive-complexity: function lookups has cognitive complexity 9 (> max enabled 1)
+misc/misc.go:109:2:revive:warning:inefficient-map-lookup: inefficient lookup of map key
+misc/misc.go:111:4:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+misc/misc.go:116:4:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+misc/misc.go:121:4:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+misc/misc.go:127:17:revive:warning:forbidden-call-in-wg-go: do not call panic inside wg.Go
+misc/misc.go:133:17:revive:warning:deep-exit: calls to log.Panicf only in main() or init() functions
+misc/misc.go:133:17:revive:warning:forbidden-call-in-wg-go: do not call log.Panicf inside wg.Go
+misc/misc.go:136:1:revive:warning:cognitive-complexity: function counters has cognitive complexity 2 (> max enabled 1)
+misc/misc.go:137:2:revive:warning:increment-decrement: should replace s[0] += 1 with s[0]++
+misc/misc.go:138:2:revive:warning:increment-decrement: should replace p.a -= 1 with p.a--
+misc/misc.go:139:2:revive:warning:increment-decrement: should replace (p.a) += 1 with (p.a)++
+misc/misc.go:141:2:revive:warning:increment-decrement: should replace s[func() int {\n	return 0\n}()] += 1 with s[func() int {\n	return 0\n}()]++
+misc/misc.go:153:9:revive:warning:time-equal: use a.Equal(b) instead of "==" operator
+misc/misc.go:153:19:revive:warning:time-equal: use !(a).Equal(b) instead of "!=" operator
+misc/misc.go:153:31:revive:warning:time-equal: use f(func() time.Time {\n	return a\n}).Equal(b) instead of "==" operator
+misc/misc.go:160:3:revive:warning:datarace: potential datarace: return value result is captured (by-reference) in goroutine
+misc/misc.go:161:15:revive:warning:datarace: potential datarace: return value err is captured (by-reference) in goroutine
+misc/misc.go:166:2:revive:warning:bare-return: avoid using bare returns, please add return expressions
+misc/misc.go:169:1:revive:warning:cognitive-complexity: function bare has cognitive complexity 5 (> max enabled 1)
+misc/misc.go:170:11:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+misc/misc.go:172:3:revive:warning:bare-return: avoid using bare returns, please add return expressions
+misc/misc.go:176:3:revive:warning:bare-return: avoid using bare returns, please add return expressions
+misc/misc.go:179:24:revive:warning:bare-return: avoid using bare returns, please add return expressions
+misc/misc.go:181:2:revive:warning:identical-branches: both branches of the if are identical
+misc/misc.go:182:3:revive:warning:bare-return: avoid using bare returns, please add return expressions
+misc/misc.go:184:3:revive:warning:bare-return: avoid using bare returns, please add return expressions
+misc/misc.go:191:17:revive:warning:forbidden-call-in-wg-go: do not call panic inside wg.Go
+misc/misc.go:191:29:revive:warning:deep-exit: calls to log.Panic only in main() or init() functions
+misc/misc.go:192:32:revive:warning:forbidden-call-in-wg-go: do not call panic inside wg.Go
+names/names.go:7:21:revive:warning:unexported-naming: the symbol Param is local, its name should start with a lowercase letter
+names/names.go:7:33:revive:warning:unexported-naming: the symbol Result is local, its name should start with a lowercase letter
+names/names.go:8:2:revive:warning:unexported-naming: the symbol Local is local, its name should start with a lowercase letter
+names/names.go:13:6:revive:warning:unexported-naming: the symbol Declared is local, its name should start with a lowercase letter
+names/names.go:13:16:revive:warning:unexported-naming: the symbol Second is local, its name should start with a lowercase letter
+names/names.go:14:8:revive:warning:unexported-naming: the symbol Konst is local, its name should start with a lowercase letter
+names/names.go:16:3:revive:warning:unexported-naming: the symbol First is local, its name should start with a lowercase letter
+names/names.go:22:11:revive:warning:unused-parameter: parameter 'Lit' seems to be unused, consider removing or renaming it as _
+names/names.go:23:39:revive:warning:unused-parameter: parameter 'Fine' seems to be unused, consider removing or renaming it as _
+names/names.go:27:1:revive:warning:cognitive-complexity: function function has cognitive complexity 2 (> max enabled 1)
+names/names.go:27:15:revive:warning:unexported-naming: the symbol Param is local, its name should start with a lowercase letter
+names/names.go:27:15:revive:warning:unused-parameter: parameter 'Param' seems to be unused, consider removing or renaming it as _
+names/names.go:27:47:revive:warning:unexported-naming: the symbol Result is local, its name should start with a lowercase letter
+names/names.go:31:5:revive:warning:unexported-naming: the symbol V is local, its name should start with a lowercase letter
+names/names.go:31:8:revive:warning:unexported-naming: the symbol OK is local, its name should start with a lowercase letter
+names/names.go:34:2:revive:warning:bare-return: avoid using bare returns, please add return expressions
+names/names.go:38:1:revive:warning:get-return: function 'GetValue' seems to be a getter but it does not return any result
+names/names.go:39:1:revive:warning:get-return: function 'getValue' seems to be a getter but it does not return any result
+names/names.go:40:1:revive:warning:get-return: function 'GETVALUE' seems to be a getter but it does not return any result
+names/names.go:43:1:revive:warning:get-return: function 'Get1' seems to be a getter but it does not return any result
+names/names.go:44:1:revive:warning:get-return: function 'Get_it' seems to be a getter but it does not return any result
+names/names.go:44:6:revive:warning:var-naming: don't use underscores in Go names; func Get_it should be GetIt
+names/names.go:45:1:revive:warning:get-return: function 'GetÜber' seems to be a getter but it does not return any result
+names/names.go:48:1:revive:warning:get-return: function 'GetInto' seems to be a getter but it does not return any result
+names/names.go:48:14:revive:warning:unused-parameter: parameter 'p' seems to be unused, consider removing or renaming it as _
+names/names.go:52:1:revive:warning:get-return: function 'GetName' seems to be a getter but it does not return any result
+names/names.go:53:1:revive:warning:get-return: function 'getAll' seems to be a getter but it does not return any result
+names/names.go:53:22:revive:warning:unused-parameter: parameter 'n' seems to be unused, consider removing or renaming it as _
+names/names.go:56:24:revive:warning:confusing-results: unnamed results of the same type may be confusing, consider using named results
+names/names.go:57:38:revive:warning:confusing-results: unnamed results of the same type may be confusing, consider using named results
+names/names.go:58:42:revive:warning:confusing-results: unnamed results of the same type may be confusing, consider using named results
+names/names.go:59:42:revive:warning:confusing-results: unnamed results of the same type may be confusing, consider using named results
+names/names.go:65:2:revive:warning:modifies-parameter: parameter 'a' seems to be modified
+names/names.go:66:2:revive:warning:modifies-parameter: parameter 'a' seems to be modified
+names/names.go:67:2:revive:warning:modifies-parameter: parameter 'b' seems to be modified
+names/names.go:71:2:revive:warning:modifies-parameter: parameter 'a' seems to be modified
+names/names.go:75:3:revive:warning:modifies-parameter: parameter 'a' seems to be modified
+names/names.go:78:3:revive:warning:modifies-parameter: parameter 'b' seems to be modified
+names/names.go:79:3:revive:warning:modifies-parameter: parameter 'b' seems to be modified
+names/names.go:92:1:revive:warning:cognitive-complexity: function flagNested has cognitive complexity 3 (> max enabled 1)
+names/names.go:92:16:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+names/names.go:98:1:revive:warning:cognitive-complexity: function flagBinary has cognitive complexity 2 (> max enabled 1)
+names/names.go:98:16:revive:warning:flag-parameter: parameter 'b' seems to be a control flag, avoid control coupling
+names/names.go:99:14:revive:warning:flag-parameter: parameter 'b' seems to be a control flag, avoid control coupling
+names/names.go:100:15:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+names/names.go:100:16:revive:warning:unused-parameter: parameter 'a' seems to be unused, consider removing or renaming it as _
+names/names.go:101:1:revive:warning:cognitive-complexity: function flagLit has cognitive complexity 2 (> max enabled 1)
+names/names.go:101:13:revive:warning:flag-parameter: parameter 'b' seems to be a control flag, avoid control coupling
+names/names.go:102:1:revive:warning:cognitive-complexity: function flagInner has cognitive complexity 4 (> max enabled 1)
+names/names.go:102:15:revive:warning:flag-parameter: parameter 'b' seems to be a control flag, avoid control coupling
+names/names.go:108:1:revive:warning:cognitive-complexity: function flagElse has cognitive complexity 3 (> max enabled 1)
+names/names.go:108:14:revive:warning:flag-parameter: parameter 'b' seems to be a control flag, avoid control coupling
+names/names.go:109:12:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 109 and 110)
+names/names.go:109:12:revive:warning:identical-ifelseif-branches: "if...else if" chain with identical branches (lines 110 and 111)
+names/names.go:114:1:revive:warning:cognitive-complexity: function flagNever has cognitive complexity 2 (> max enabled 1)
+names/names.go:117:9:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+names/names.go:131:6:revive:warning:var-naming: don't use underscores in Go names; func Test_function should be TestFunction
+names/names.go:132:6:revive:warning:var-naming: don't use underscores in Go names; func Exported_func should be ExportedFunc
+names/names.go:133:6:revive:warning:var-naming: don't use underscores in Go names; func has_underscore should be hasUnderscore
+names/names.go:137:15:revive:warning:redefines-builtin-id: redefinition of the built-in function max
+names/names.go:137:26:revive:warning:redefines-builtin-id: redefinition of the built-in function min
+names/names_test.go:5:21:revive:warning:unused-parameter: parameter 't' seems to be unused, consider removing or renaming it as _
+names/names_test.go:7:6:revive:warning:var-naming: don't use underscores in Go names; func helper_func should be helperFunc
+params/params.go:9:15:revive:warning:unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
+params/params.go:11:3:revive:warning:modifies-parameter: parameter 'name' seems to be modified
+params/params.go:17:12:revive:warning:unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
+params/params.go:18:1:revive:warning:cognitive-complexity: function label has cognitive complexity 2 (> max enabled 1)
+params/params.go:18:12:revive:warning:unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
+params/params.go:24:18:revive:warning:unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
+params/params.go:27:13:revive:warning:unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
+params/params.go:28:33:revive:warning:unused-parameter: parameter 'other' seems to be unused, consider removing or renaming it as _
+params/params.go:29:29:revive:warning:modifies-parameter: parameter 'name' seems to be modified
+params/params.go:30:29:revive:warning:modifies-parameter: parameter 'name' seems to be modified
+params/params.go:31:15:revive:warning:unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
+params/params.go:33:9:revive:warning:modifies-parameter: parameter 'x' seems to be modified
+params/params.go:33:23:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+params/params.go:38:15:revive:warning:unused-parameter: parameter 'i' seems to be unused, consider removing or renaming it as _
+params/params.go:43:15:revive:warning:unused-parameter: parameter 'rest' seems to be unused, consider removing or renaming it as _
+params/params.go:47:16:revive:warning:unused-parameter: parameter 'name' seems to be unused, consider removing or renaming it as _
+params/params.go:49:7:revive:warning:unused-receiver: method receiver 'p' is not referenced in method's body, consider removing or renaming it as _
+params/params.go:51:3:revive:warning:modifies-value-receiver: suspicious assignment to a by-value method receiver
+params/params.go:55:7:revive:warning:unused-receiver: method receiver 'value' is not referenced in method's body, consider removing or renaming it as _
+params/params.go:59:21:revive:warning:unused-parameter: parameter 'v' seems to be unused, consider removing or renaming it as _
+recursion/recursion.go:15:32:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:16:36:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:17:43:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:18:45:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:19:45:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:20:40:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:22:38:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:23:1:revive:warning:cognitive-complexity: function inLabeled has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:25:2:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:28:34:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:29:37:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:30:41:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:32:35:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:33:44:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:34:39:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:35:1:revive:warning:cognitive-complexity: function inCondition has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:40:1:revive:warning:cognitive-complexity: function inForever has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:42:3:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:45:1:revive:warning:cognitive-complexity: function inForBody has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:50:1:revive:warning:cognitive-complexity: function inRange has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:56:1:revive:warning:cognitive-complexity: function afterReturn has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:56:17:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:62:1:revive:warning:cognitive-complexity: function afterElse has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:62:15:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:69:1:revive:warning:cognitive-complexity: function afterBreak has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:70:9:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+recursion/recursion.go:72:3:revive:warning:unnecessary-stmt: omit unnecessary break at the end of case clause
+recursion/recursion.go:72:3:revive:warning:useless-break: useless break in case clause
+recursion/recursion.go:74:2:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:76:1:revive:warning:cognitive-complexity: function afterGoto has cognitive complexity 3 (> max enabled 1)
+recursion/recursion.go:76:15:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:80:2:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:83:1:revive:warning:cognitive-complexity: function afterPanic has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:83:16:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:89:1:revive:warning:cognitive-complexity: function afterPanicArg has cognitive complexity 3 (> max enabled 1)
+recursion/recursion.go:89:19:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:95:1:revive:warning:cognitive-complexity: function afterExit has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:96:11:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+recursion/recursion.go:98:3:revive:warning:deep-exit: calls to os.Exit only in main() or init() functions
+recursion/recursion.go:102:1:revive:warning:cognitive-complexity: function afterSyscall has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:104:3:revive:warning:deep-exit: calls to syscall.Exit only in main() or init() functions
+recursion/recursion.go:108:1:revive:warning:cognitive-complexity: function afterFatal has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:108:16:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:110:3:revive:warning:deep-exit: calls to log.Fatal only in main() or init() functions
+recursion/recursion.go:114:1:revive:warning:cognitive-complexity: function afterParse has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:114:16:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:116:3:revive:warning:deep-exit: calls to flag.Parse only in main() or init() functions; move the call or refactor to use flag.NewFlagSet with flag.ContinueOnError
+recursion/recursion.go:120:1:revive:warning:cognitive-complexity: function afterFor has cognitive complexity 2 (> max enabled 1)
+recursion/recursion.go:124:2:revive:warning:unconditional-recursion: unconditional recursive call
+recursion/recursion.go:126:1:revive:warning:cognitive-complexity: function afterNested has cognitive complexity 4 (> max enabled 1)
+recursion/recursion.go:126:17:revive:warning:flag-parameter: parameter 'a' seems to be a control flag, avoid control coupling
+recursion/recursion.go:136:32:revive:warning:unconditional-recursion: unconditional recursive call
+redefined/a.go:4:1:revive:warning:redefines-builtin-id: redefinition of the built-in function println
+redefined/a.go:8:2:revive:warning:use-fmt-print: avoid using built-in function "print", replace it by "fmt.Fprint(os.Stderr, "builtin")"
+redefined/b.go:4:2:revive:warning:use-fmt-print: avoid using built-in function "println", replace it by "fmt.Fprintln(os.Stderr, "also mine")"
+redefined/b.go:5:2:revive:warning:use-fmt-print: avoid using built-in function "print", replace it by "fmt.Fprint(os.Stderr, "builtin")"
+shadow/funcs.go:5:16:revive:warning:use-slices-sort: replace sort.Ints by slices.Sort
+shadow/funcs.go:9:20:revive:warning:import-shadowing: The name 'sort' shadows an import name
+shadow/funcs.go:9:20:revive:warning:unused-parameter: parameter 'sort' seems to be unused, consider removing or renaming it as _
+shadow/shadow.go:17:1:revive:warning:cognitive-complexity: function names has cognitive complexity 4 (> max enabled 1)
+shadow/shadow.go:17:19:revive:warning:import-shadowing: The name 'bytes' shadows an import name
+shadow/shadow.go:18:2:revive:warning:import-shadowing: The name 'fmt' shadows an import name
+shadow/shadow.go:21:9:revive:warning:import-shadowing: The name 'os' shadows an import name
+shadow/shadow.go:21:24:revive:warning:unnecessary-stmt: switch with only one case can be replaced by an if-then
+shadow/shadow.go:25:6:revive:warning:import-shadowing: The name 'ast' shadows an import name
+shadow/shadow.go:29:3:revive:warning:import-shadowing: The name 'fmt' shadows an import name
+shadow/shadow.go:32:6:revive:warning:import-shadowing: The name 'str' shadows an import name
+shadow/shadow.go:34:1:revive:warning:import-shadowing: The name 'os' shadows an import name
+shadow/shadow.go:44:2:revive:warning:unhandled-error: Unhandled error in call to function fmt.Println
+values/values.go:21:28:revive:warning:var-declaration: should drop = nil from declaration of var nilPtr; it is the zero value
+values/values.go:22:28:revive:warning:var-declaration: should drop = nil from declaration of var nilMap; it is the zero value
+values/values.go:23:28:revive:warning:var-declaration: should drop = nil from declaration of var nilFunc; it is the zero value
+values/values.go:24:28:revive:warning:var-declaration: should drop = nil from declaration of var nilErr; it is the zero value
+values/values.go:25:28:revive:warning:var-declaration: should drop = nil from declaration of var nilAny; it is the zero value
+values/values.go:26:28:revive:warning:var-declaration: should drop = nil from declaration of var nilIface; it is the zero value
+values/values.go:28:27:revive:warning:var-declaration: should drop = nil from declaration of var nilType; it is the zero value
+values/values.go:30:26:revive:warning:var-declaration: should drop = 0 from declaration of var zeroInt; it is the zero value
+values/values.go:31:26:revive:warning:var-declaration: should drop = 0 from declaration of var zeroNum; it is the zero value
+values/values.go:32:13:revive:warning:var-declaration: should omit type int from declaration of var zeroHex; it will be inferred from the right-hand side
+values/values.go:33:26:revive:warning:var-declaration: should drop = 0.0 from declaration of var zeroFloat; it is the zero value
+values/values.go:34:26:revive:warning:var-declaration: should drop = "" from declaration of var zeroStr; it is the zero value
+values/values.go:35:26:revive:warning:var-declaration: should drop = `` from declaration of var zeroRaw; it is the zero value
+values/values.go:36:26:revive:warning:var-declaration: should drop = "" from declaration of var zeroKey; it is the zero value
+values/values.go:37:13:revive:warning:var-declaration: should omit type bool from declaration of var zeroBool; it will be inferred from the right-hand side
+values/values.go:38:26:revive:warning:var-declaration: should drop = '\\x00' from declaration of var zeroRune; it is the zero value
+values/values.go:39:26:revive:warning:var-declaration: should drop = 0i from declaration of var zeroCplx; it is the zero value
+values/values.go:45:12:revive:warning:var-declaration: should omit type int from declaration of var omitInt; it will be inferred from the right-hand side
+values/values.go:46:12:revive:warning:var-declaration: should omit type io.Reader from declaration of var omitRd; it will be inferred from the right-hand side
+values/values.go:47:12:revive:warning:var-declaration: should omit type time.Duration from declaration of var omitDur; it will be inferred from the right-hand side
+values/values.go:48:12:revive:warning:var-declaration: should omit type time.Duration from declaration of var omitSec; it will be inferred from the right-hand side
+values/values.go:49:12:revive:warning:var-declaration: should omit type *bytes.Buffer from declaration of var omitBuf; it will be inferred from the right-hand side
+values/values.go:50:12:revive:warning:var-declaration: should omit type []int from declaration of var omitLit; it will be inferred from the right-hand side
+values/values.go:51:12:revive:warning:var-declaration: should omit type func() int from declaration of var omitFn; it will be inferred from the right-hand side
+values/values.go:52:12:revive:warning:var-declaration: should omit type any from declaration of var omitAny; it will be inferred from the right-hand side
+values/values.go:54:12:revive:warning:var-declaration: should omit type struct{ a int } from declaration of var omitMulti; it will be inferred from the right-hand side
+values/values.go:56:12:revive:warning:var-declaration: should omit type bool from declaration of var cmp; it will be inferred from the right-hand side
+values/values.go:57:12:revive:warning:var-declaration: should omit type bool from declaration of var logical; it will be inferred from the right-hand side
+values/values.go:57:19:revive:warning:constant-logical-expr: left and right hand-side sub-expressions are the same
+values/values.go:58:12:revive:warning:var-declaration: should omit type bool from declaration of var negated; it will be inferred from the right-hand side
+values/values.go:59:12:revive:warning:var-declaration: should omit type bool from declaration of var constCmp; it will be inferred from the right-hand side
+values/values.go:60:12:revive:warning:var-declaration: should omit type bool from declaration of var boolLit; it will be inferred from the right-hand side
+values/values.go:61:12:revive:warning:var-declaration: should omit type string from declaration of var typedStr; it will be inferred from the right-hand side
+values/values.go:63:12:revive:warning:var-declaration: should omit type int from declaration of var shift; it will be inferred from the right-hand side
+values/values.go:65:12:revive:warning:var-declaration: should omit type float64 from declaration of var floatLit; it will be inferred from the right-hand side
+values/values.go:66:12:revive:warning:var-declaration: should omit type int from declaration of var paren; it will be inferred from the right-hand side
+values/values.go:68:12:revive:warning:var-declaration: should omit type (int) from declaration of var single; it will be inferred from the right-hand side
+values/values.go:72:8:revive:warning:var-declaration: should omit type int from declaration of var a; it will be inferred from the right-hand side
+values/values.go:74:8:revive:warning:var-declaration: should omit type time.Duration from declaration of var c; it will be inferred from the right-hand side
+values/values.go:75:16:revive:warning:var-declaration: should drop = nil from declaration of var d; it is the zero value
+values/values.go:80:9:revive:warning:var-declaration: should omit type int from declaration of var f; it will be inferred from the right-hand side

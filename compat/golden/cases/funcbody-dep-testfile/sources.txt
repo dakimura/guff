@@ -1,0 +1,10 @@
+# <dest>  <repo-relative source>
+dep/go.mod  compat/golden/cases/funcbody-dep-testfile/dep_go.mod.txt
+dep/a/a.go  compat/golden/cases/funcbody-dep-testfile/dep_a_a.go.txt
+dep/ok/ok.go  compat/golden/cases/funcbody-dep-testfile/dep_ok_ok.go.txt
+dep/ok/ok_test.go  compat/golden/cases/funcbody-dep-testfile/dep_ok_ok_test.go.txt
+dep/asm/asm.go  compat/golden/cases/funcbody-dep-testfile/dep_asm_asm.go.txt
+dep/asm/asm.s  compat/golden/cases/funcbody-dep-testfile/dep_asm_asm.s.txt
+b/b.go  compat/golden/cases/funcbody-dep-testfile/b_b.go.txt
+b/b_test.go  compat/golden/cases/funcbody-dep-testfile/b_b_test.go.txt
+other/other.go  compat/golden/cases/funcbody-dep-testfile/other_other.go.txt

@@ -1,0 +1,5 @@
+package named
+
+import log "example.com/ab/go-k"
+
+var _ = log.New()

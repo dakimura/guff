@@ -1,0 +1,16 @@
+liba/lib/lib.go  crates/guff-fmt/testdata/goimports/siblings/liba.go
+libb/lib/lib.go  crates/guff-fmt/testdata/goimports/siblings/libb.go
+order/a.go  crates/guff-fmt/testdata/goimports/siblings/order_a.go
+order/B.go  crates/guff-fmt/testdata/goimports/siblings/order_B.go
+order/t.go  crates/guff-fmt/testdata/goimports/siblings/order_t.go
+tests/m_test.go  crates/guff-fmt/testdata/goimports/siblings/tests_m_test.go.txt
+tests/n.go  crates/guff-fmt/testdata/goimports/siblings/tests_n.go
+tests/t.go  crates/guff-fmt/testdata/goimports/siblings/tests_t.go
+tests/u_test.go  crates/guff-fmt/testdata/goimports/siblings/tests_u_test.go.txt
+globals/state.go  crates/guff-fmt/testdata/goimports/siblings/globals_state.go
+globals/use.go  crates/guff-fmt/testdata/goimports/siblings/globals_use.go
+globals/quiet.go  crates/guff-fmt/testdata/goimports/siblings/globals_quiet.go
+std/names.go  crates/guff-fmt/testdata/goimports/siblings/std_names.go
+std/rand.go  crates/guff-fmt/testdata/goimports/siblings/std_rand.go
+std/tmpl.go  crates/guff-fmt/testdata/goimports/siblings/std_tmpl.go
+std/unused.go  crates/guff-fmt/testdata/goimports/siblings/std_unused.go

@@ -5,11 +5,15 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
+use crate::context::{Basis, Contexts};
+use crate::fmt_cache::FormatRecord;
 use crate::generated::{is_generated, GeneratedMode};
 use crate::meta::MetaFormatter;
+use crate::native::goimports::SiblingMemo;
 use crate::Formatter;
 
 /// Errors from formatting / walking.
@@ -58,6 +62,30 @@ impl std::fmt::Display for FormatError {
 
 impl std::error::Error for FormatError {}
 
+/// `formatters.exclusions.paths`, compiled: whether a file is not formatted.
+///
+/// A function rather than a list of patterns because what they are matched
+/// against — the path relative to `run.relative-path-mode`'s directory — is
+/// the business of the caller, which has the same rule for the linters.
+#[derive(Clone)]
+pub struct PathExclusion(Arc<dyn Fn(&Path) -> bool + Send + Sync>);
+
+impl PathExclusion {
+    pub fn new(excludes: impl Fn(&Path) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(excludes))
+    }
+
+    fn excludes(&self, path: &Path) -> bool {
+        (self.0)(path)
+    }
+}
+
+impl std::fmt::Debug for PathExclusion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PathExclusion(..)")
+    }
+}
+
 /// Options for [`Runner`].
 #[derive(Debug, Clone)]
 pub struct RunnerOptions {
@@ -65,13 +93,14 @@ pub struct RunnerOptions {
     pub diff: bool,
     /// Read one file from stdin; write formatted result to stdout.
     pub stdin: bool,
-    /// Path exclusion regexes (relative path matched). Empty = none.
-    pub exclude_paths: Vec<String>,
+    /// Files left alone. Stdin is never one of them.
+    pub exclude: Option<PathExclusion>,
     /// `formatters.exclusions.generated` (`lax` default, matching golangci fmt).
     pub generated: GeneratedMode,
     /// Colorize `--diff` output with ANSI codes (default: off).
     pub color: bool,
-    /// Persistent format-check cache (warm path). `None` → always run `-l`/format.
+    /// Persistent format-check cache of [`check_files_multi`]. `None` → every
+    /// file is formatted.
     pub format_cache: Option<crate::FormatCheckCache>,
     /// Include `*_test.go` (golangci `run.tests`; default **true**).
     ///
@@ -96,7 +125,7 @@ impl Default for RunnerOptions {
         Self {
             diff: false,
             stdin: false,
-            exclude_paths: Vec::new(),
+            exclude: None,
             generated: GeneratedMode::default(),
             color: false,
             format_cache: None,
@@ -109,6 +138,10 @@ impl Default for RunnerOptions {
 }
 
 impl RunnerOptions {
+    fn excludes(&self, path: &Path) -> bool {
+        self.exclude.as_ref().is_some_and(|e| e.excludes(path))
+    }
+
     /// Build context used to filter format-eligible files.
     fn build_context(&self) -> guff_build::Context {
         guff_build::DEFAULT.clone().with_build_tags(self.build_tags.iter())
@@ -146,15 +179,18 @@ pub struct RunStats {
 pub struct Runner {
     meta: MetaFormatter,
     opts: RunnerOptions,
+    siblings: Arc<SiblingMemo>,
 }
 
 impl Runner {
     pub fn new(meta: MetaFormatter, opts: RunnerOptions) -> Self {
-        Self { meta, opts }
+        Self { meta, opts, siblings: Default::default() }
     }
 
     pub fn run(&self, paths: &[PathBuf], stdout: &mut dyn Write) -> Result<RunStats, FormatError> {
         let mut stats = RunStats::default();
+        crate::native::goimports::forget();
+        self.siblings.clear();
 
         if self.opts.stdin {
             let mut input = Vec::new();
@@ -173,7 +209,7 @@ impl Runner {
                 stdout.write_all(&input).map_err(FormatError::Walk)?;
                 return Ok(stats);
             }
-            let output = self.meta.format("<standard input>", &input)?;
+            let (output, _) = self.meta.format_to_write("<standard input>", &input)?;
             stdout.write_all(&output).map_err(FormatError::Walk)?;
             return Ok(stats);
         }
@@ -215,21 +251,24 @@ impl Runner {
         };
         let mut files = Vec::new();
         for root in &roots {
-            collect_go_files(root, &mut files)?;
+            collect_go_files(root, true, &mut files)?;
         }
+        Ok(files)
+    }
+
+    /// The `.go` files `go list` may load for a package pattern: those under
+    /// `root` (`root/...`), or with `recursive` unset those directly in it.
+    /// A guess made before the packages are known; see `guff run`.
+    pub fn collect_package_files(root: &Path, recursive: bool) -> Result<Vec<PathBuf>, FormatError> {
+        let mut files = Vec::new();
+        collect_go_files(root, recursive, &mut files)?;
         Ok(files)
     }
 
     /// Like [`Self::check`], but with a pre-collected file list (skips the walk).
     pub fn check_files(&self, files: &[PathBuf]) -> Result<Vec<FormatFinding>, FormatError> {
-        if let Some(cache) = &self.opts.format_cache {
-            if let (Some(name), Some(opts_fp)) =
-                (self.meta.primary_name(), self.meta.options_fingerprint())
-            {
-                return self.check_with_cache(files, cache, name, &opts_fp);
-            }
-        }
-
+        crate::native::goimports::forget();
+        self.siblings.clear();
         // Subprocess fast path: when a single formatter exposes batch "list
         // unformatted" (`gofmt -l`, `gci list`, …), one invocation flags the
         // (usually small) subset whose formatting differs, and we run the
@@ -253,147 +292,9 @@ impl Runner {
         Ok(findings)
     }
 
-    /// Warm-path check: hash each file, reuse cached clean/lines; only miss
-    /// subset goes through `-l` + format. Populates the cache for next run.
-    fn check_with_cache(
-        &self,
-        files: &[PathBuf],
-        cache: &crate::FormatCheckCache,
-        formatter: &str,
-        opts_fp: &str,
-    ) -> Result<Vec<FormatFinding>, FormatError> {
-        use crate::{content_hash, CachedCheck};
-
-        enum Probe {
-            Skip,
-            HitClean,
-            HitLines(Vec<i64>),
-            Miss,
-            Io(String, std::io::Error),
-        }
-
-        let probed: Vec<(PathBuf, Probe)> = files
-            .par_iter()
-            .map(|path| {
-                if self.is_excluded(path) {
-                    return (path.clone(), Probe::Skip);
-                }
-                let path_str = path.to_string_lossy().to_string();
-                let src = match fs::read(path) {
-                    Ok(b) => b,
-                    Err(e) => return (path.clone(), Probe::Io(path_str, e)),
-                };
-                if is_generated(&src, self.opts.generated) {
-                    return (path.clone(), Probe::Skip);
-                }
-                let ch = content_hash(&src);
-                match cache.get(formatter, opts_fp, &ch) {
-                    Some(CachedCheck::Clean) => (path.clone(), Probe::HitClean),
-                    Some(CachedCheck::Lines(lines)) => (path.clone(), Probe::HitLines(lines)),
-                    None => (path.clone(), Probe::Miss),
-                }
-            })
-            .collect();
-
-        let mut findings: Vec<FormatFinding> = Vec::new();
-        let mut misses: Vec<PathBuf> = Vec::new();
-        for (path, probe) in probed {
-            match probe {
-                Probe::Skip | Probe::HitClean => {}
-                Probe::HitLines(lines) => {
-                    let path_str = path.to_string_lossy().to_string();
-                    for line in lines {
-                        findings.push(FormatFinding {
-                            file: path_str.clone(),
-                            line,
-                        });
-                    }
-                }
-                Probe::Miss => misses.push(path),
-                Probe::Io(path_str, e) => {
-                    return Err(FormatError::Io {
-                        formatter: "guff-fmt".into(),
-                        path: path_str,
-                        source: e,
-                    });
-                }
-            }
-        }
-
-        if !misses.is_empty() {
-            let targets: Vec<PathBuf> = match self.meta.batch_list_unformatted(&misses) {
-                Some(flagged) => map_flagged(&misses, &flagged).unwrap_or(misses.clone()),
-                None => misses.clone(),
-            };
-            let flagged: std::collections::HashSet<PathBuf> =
-                targets.into_iter().collect();
-
-            let miss_results: Vec<(PathBuf, Result<CachedCheck, FormatError>)> = misses
-                .par_iter()
-                .map(|path| {
-                    let path_str = path.to_string_lossy();
-                    let src = match fs::read(path) {
-                        Ok(b) => b,
-                        Err(e) => {
-                            return (
-                                path.clone(),
-                                Err(FormatError::Io {
-                                    formatter: "guff-fmt".into(),
-                                    path: path_str.to_string(),
-                                    source: e,
-                                }),
-                            );
-                        }
-                    };
-                    let ch = content_hash(&src);
-                    if flagged.contains(path) {
-                        match self.meta.format(&path_str, &src) {
-                            Ok(out) if out == src => {
-                                cache.put(formatter, opts_fp, &ch, &CachedCheck::Clean);
-                                (path.clone(), Ok(CachedCheck::Clean))
-                            }
-                            Ok(out) => {
-                                let lines = first_changed_lines(&src, &out);
-                                cache.put(
-                                    formatter,
-                                    opts_fp,
-                                    &ch,
-                                    &CachedCheck::Lines(lines.clone()),
-                                );
-                                (path.clone(), Ok(CachedCheck::Lines(lines)))
-                            }
-                            Err(e) => (path.clone(), Err(e)),
-                        }
-                    } else {
-                        cache.put(formatter, opts_fp, &ch, &CachedCheck::Clean);
-                        (path.clone(), Ok(CachedCheck::Clean))
-                    }
-                })
-                .collect();
-
-            for (path, res) in miss_results {
-                match res? {
-                    CachedCheck::Clean => {}
-                    CachedCheck::Lines(lines) => {
-                        let path_str = path.to_string_lossy().to_string();
-                        for line in lines {
-                            findings.push(FormatFinding {
-                                file: path_str.clone(),
-                                line,
-                            });
-                        }
-                    }
-                }
-            }
-        }
-
-        findings.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
-        Ok(findings)
-    }
-
     fn check_file(&self, path: &Path) -> Result<Vec<FormatFinding>, FormatError> {
         let path_str = path.to_string_lossy();
-        if self.is_excluded(path) {
+        if self.opts.excludes(path) {
             return Ok(Vec::new());
         }
         if !self.opts.include_tests && is_test_go_path(path) {
@@ -410,7 +311,7 @@ impl Runner {
         if !self.file_matches_build(path, &input) {
             return Ok(Vec::new());
         }
-        let output = self.meta.format(&path_str, &input)?;
+        let output = self.siblings.with(|| self.meta.format(&path_str, &input))?;
         if output == input {
             return Ok(Vec::new());
         }
@@ -476,7 +377,7 @@ impl Runner {
         stats: &mut RunStats,
     ) -> Result<(), FormatError> {
         let path_str = path.to_string_lossy();
-        if self.is_excluded(path) {
+        if self.opts.excludes(path) {
             stats.skipped += 1;
             return Ok(());
         }
@@ -501,7 +402,13 @@ impl Runner {
             return Ok(());
         }
 
-        let output = self.meta.format(&path_str, &input)?;
+        let output = self.siblings.with(|| {
+            if self.opts.diff {
+                self.meta.format(&path_str, &input)
+            } else {
+                self.meta.format_to_write(&path_str, &input).map(|(out, _)| out)
+            }
+        })?;
         if output == input {
             stats.unchanged += 1;
             return Ok(());
@@ -513,8 +420,7 @@ impl Runner {
             let display = path_str.replace('\\', "/");
             let patch = crate::godiff::diff(&format!("{display}.orig"), &input, &display, &output);
             if self.opts.color {
-                let rendered = colorize_diff(&String::from_utf8_lossy(&patch));
-                stdout.write_all(rendered.as_bytes())
+                stdout.write_all(crate::highlight::diff(&patch).as_bytes())
             } else {
                 // The bytes as they are: a file need not be UTF-8.
                 stdout.write_all(&patch)
@@ -525,24 +431,15 @@ impl Runner {
             return Ok(());
         }
 
-        fs::write(path, &output).map_err(|e| FormatError::Io {
+        let written = fs::write(path, &output);
+        self.siblings.clear();
+        written.map_err(|e| FormatError::Io {
             formatter: "guff-fmt".into(),
             path: path_str.to_string(),
             source: e,
         })?;
         stats.rewritten += 1;
         Ok(())
-    }
-
-    fn is_excluded(&self, path: &Path) -> bool {
-        if self.opts.exclude_paths.is_empty() {
-            return false;
-        }
-        let s = path.to_string_lossy().replace('\\', "/");
-        self.opts
-            .exclude_paths
-            .iter()
-            .any(|pat| path_matches(&s, pat))
     }
 
     /// Whether `path`/`src` satisfies `run.build-tags` (and GOOS/GOARCH).
@@ -567,35 +464,72 @@ impl Runner {
 /// `formatters` order (same attribution as the old per-formatter `check_files`
 /// loop). Does not touch `--fix` chaining.
 ///
-/// When `opts.format_cache` is set, content is hashed once per file. A single
-/// formatter probes/puts under its own cache key; two or more share one
-/// combined record per file (see `check_file_multi`).
+/// When `opts.format_cache` is set, content is hashed once per file, and one
+/// record answers for all formatters (PERF V9-67): a warm run opens one cache
+/// file per source file, or none (V9-86). Changing one formatter's settings
+/// re-checks the others once.
 pub fn check_files_multi(
     formatters: &[Box<dyn Formatter>],
     files: &[PathBuf],
     opts: &RunnerOptions,
 ) -> Result<Vec<AttributedFinding>, FormatError> {
-    if formatters.is_empty() {
-        return Ok(Vec::new());
+    let mut checked = check_files_multi_each(formatters, files, opts);
+    if checked.errors.is_empty() {
+        Ok(checked.findings)
+    } else {
+        Err(checked.errors.swap_remove(0).1)
     }
+}
 
-    let cache = opts.format_cache.as_ref();
+/// What [`check_files_multi_each`] found out about its files.
+#[derive(Debug, Default)]
+pub struct FilesCheck {
+    /// As [`check_files_multi`] returns them, without the files in `errors`.
+    pub findings: Vec<AttributedFinding>,
+    /// The files that could not be read or formatted, in the order given.
+    pub errors: Vec<(PathBuf, FormatError)>,
+    /// The files left alone because of their build constraints
+    /// ([`RunnerOptions::filter_build_constraints`]).
+    pub constrained: Vec<PathBuf>,
+}
+
+/// [`check_files_multi`] for a caller that does not know yet which of the
+/// files matter: one that fails leaves the others' results alone.
+pub fn check_files_multi_each(
+    formatters: &[Box<dyn Formatter>],
+    files: &[PathBuf],
+    opts: &RunnerOptions,
+) -> FilesCheck {
+    let mut out = FilesCheck::default();
+    if formatters.is_empty() {
+        return out;
+    }
+    crate::native::goimports::forget();
+
     let fingerprints: Vec<(&str, String)> = formatters
         .iter()
         .map(|f| (f.name(), f.options_fingerprint()))
         .collect();
+    let cache = opts.format_cache.as_ref().map(|cache| Cache {
+        records: cache,
+        pack: cache.pack(&fingerprints),
+        fingerprints: &fingerprints,
+    });
 
-    // One read answers every file a previous run in this directory checked
-    // (PERF V9-86); the per-file records stay the fallback.
-    let pack = cache.map(|c| c.pack(&fingerprints));
-
-    // Per-file results: Vec of (formatter_index, lines). Empty lines = clean.
-    let per_file: Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> = files
+    let siblings = Arc::new(SiblingMemo::default());
+    let checked: Vec<Checked> = files
         .par_iter()
-        .map(|path| check_file_multi(path, formatters, &fingerprints, opts, cache, pack.as_ref()))
+        .map(|path| siblings.with(|| check_file_multi(path, formatters, opts, cache.as_ref())))
         .collect();
-    if let Some(pack) = pack {
-        pack.finish();
+    out.constrained = files
+        .iter()
+        .zip(&checked)
+        .filter(|(_, c)| matches!(c.result, Ok(FileCheck::Constrained)))
+        .map(|(path, _)| path.clone())
+        .collect();
+    let per_file = finish_pending(files, checked, formatters, cache.as_ref(), &siblings);
+    if let Some(cache) = cache {
+        cache.pack.finish();
     }
 
     // Preserve legacy issue order: all findings for formatter[0] (sorted by
@@ -603,43 +537,358 @@ pub fn check_files_multi(
     let mut by_fmt: Vec<Vec<AttributedFinding>> =
         (0..formatters.len()).map(|_| Vec::new()).collect();
     for (path, res) in files.iter().zip(per_file) {
+        let res = match res {
+            Ok(res) => res,
+            Err(e) => {
+                out.errors.push((path.clone(), e));
+                continue;
+            }
+        };
         let path_str = path.to_string_lossy().to_string();
-        for (fmt_idx, lines) in res? {
+        for (fmt_idx, lines) in res {
             let name = formatters[fmt_idx].name();
-            // One finding per file per formatter, at the first change.
-            //
-            // The diff can have several change groups and `first_changed_lines`
-            // returns all of them, but golangci-lint reports "File is not
-            // properly formatted" once for the file: measured on a file with
-            // two `func f(  )` declarations seven lines apart (two hunks),
-            // golangci reports line 3 only, with `max-same-issues: 0` and
-            // `uniq-by-line: false`. Its own golines testdata expects a single
-            // want-comment for a file with a dozen over-long lines.
-            if let Some(&line) = lines.first() {
-                by_fmt[fmt_idx].push(AttributedFinding {
-                    formatter: name.to_string(),
-                    file: path_str.clone(),
-                    line,
-                });
+            // One finding per change of the diff, as golangci-lint's formatter
+            // analyzers report (`ExtractDiagnosticFromPatch`). Its "once per
+            // file" is a processor, `MaxPerFileFromLinter`, which only runs
+            // after nolint, the exclusions, the diff filter and `uniq-by-line`
+            // have seen them all: see `IssueFilter::apply_with_fixer` in guff-lint.
+            by_fmt[fmt_idx].extend(lines.into_iter().map(|line| AttributedFinding {
+                formatter: name.to_string(),
+                file: path_str.clone(),
+                line,
+            }));
+        }
+    }
+    for mut group in by_fmt {
+        group.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
+        out.findings.append(&mut group);
+    }
+    out
+}
+
+/// One file's result per formatter; `None` where the formatter put the file
+/// off ([`Formatter::format_or_defer`]).
+type PartialLines = Vec<(usize, Option<Vec<i64>>)>;
+
+/// What [`check_file_multi`] found out about one file.
+struct Checked {
+    /// The hash of its content, when that was needed.
+    hash: Option<String>,
+    result: Result<FileCheck, FormatError>,
+}
+
+enum FileCheck {
+    Done(Vec<(usize, Vec<i64>)>),
+    /// Not checked: its build constraints exclude it.
+    Constrained,
+    /// For [`finish_pending`] to complete.
+    Pending(Pending),
+}
+
+/// A file whose answer takes, or whose cache key covers, more than the file.
+enum Pending {
+    /// The cache holds no more than [`FormatRecord::More`] for the source.
+    Lookup,
+    /// Formatted, but some formatter may have put the file off. Nothing is
+    /// cached for the file yet.
+    ///
+    /// [`FormatRecord::More`]: crate::FormatRecord::More
+    Formatted { src: Vec<u8>, lines: PartialLines, basis: Basis },
+}
+
+/// The format-check cache as one call of [`check_files_multi_each`] uses it.
+struct Cache<'a> {
+    records: &'a crate::FormatCheckCache,
+    /// One read answers every file a previous run in this directory checked
+    /// (PERF V9-86); `records` stay the fallback.
+    pack: crate::fmt_cache::FormatCheckPack,
+    fingerprints: &'a [(&'a str, String)],
+}
+
+impl Cache<'_> {
+    fn get(&self, key: &str) -> Option<FormatRecord> {
+        if let Some(record) = self.pack.get(key) {
+            return Some(record);
+        }
+        let record = self.records.get(self.fingerprints, key)?;
+        self.pack.add(key, record.clone());
+        Some(record)
+    }
+
+    fn put(&self, key: &str, record: FormatRecord) {
+        self.records.put(self.fingerprints, key, &record);
+        self.pack.add(key, record);
+    }
+
+    /// Record `lines` for the file at `path`, whose content hash is `hash`,
+    /// under the key that covers `basis`, and in each key before that one that
+    /// it takes more.
+    fn put_answer(
+        &self,
+        contexts: &Contexts,
+        path: &Path,
+        hash: &str,
+        basis: Basis,
+        lines: &[(usize, Vec<i64>)],
+    ) {
+        let answer = answer_record(lines);
+        if basis == Basis::Source {
+            return self.put(hash, answer);
+        }
+        self.put(hash, FormatRecord::More);
+        let package_key = contexts.package_key(path, hash);
+        if basis == Basis::Package {
+            return self.put(&package_key, answer);
+        }
+        self.put(&package_key, FormatRecord::More);
+        self.put(&contexts.module_key(path, hash), answer);
+    }
+
+    /// The answer for a file whose source does not decide it.
+    fn get_in_context(
+        &self,
+        contexts: &Contexts,
+        path: &Path,
+        hash: &str,
+    ) -> Option<Vec<(usize, Vec<i64>)>> {
+        let record = match self.get(&contexts.package_key(path, hash))? {
+            FormatRecord::More => self.get(&contexts.module_key(path, hash))?,
+            done => done,
+        };
+        match record {
+            FormatRecord::Done(vals) => Some(cached_answer(vals)),
+            FormatRecord::More => None,
+        }
+    }
+}
+
+fn answer_record(lines: &[(usize, Vec<i64>)]) -> FormatRecord {
+    debug_assert!(lines.iter().enumerate().all(|(k, (i, _))| k == *i));
+    FormatRecord::Done(lines.iter().map(|(_, l)| cached_check(l)).collect())
+}
+
+fn cached_answer(vals: Vec<crate::CachedCheck>) -> Vec<(usize, Vec<i64>)> {
+    vals.into_iter().map(cached_lines).enumerate().collect()
+}
+
+/// The lines of a [`PartialLines`] with nothing put off.
+fn all_done(lines: PartialLines) -> Result<Vec<(usize, Vec<i64>)>, PartialLines> {
+    if lines.iter().any(|(_, l)| l.is_none()) {
+        return Err(lines);
+    }
+    Ok(lines.into_iter().map(|(i, l)| (i, l.unwrap_or_default())).collect())
+}
+
+fn cached_check(lines: &[i64]) -> crate::CachedCheck {
+    if lines.is_empty() {
+        crate::CachedCheck::Clean
+    } else {
+        crate::CachedCheck::Lines(lines.to_vec())
+    }
+}
+
+fn cached_lines(check: crate::CachedCheck) -> Vec<i64> {
+    match check {
+        crate::CachedCheck::Clean => Vec::new(),
+        crate::CachedCheck::Lines(lines) => lines,
+    }
+}
+
+/// Completes the files that [`check_file_multi`] could not finish on their own
+/// and records them in the cache.
+///
+/// They wait for the others because their keys are made of the hashes of the
+/// files around them, which by then are known, and because one process of an
+/// external tool can take all the files put off ([`Formatter::format_deferred`]).
+fn finish_pending(
+    files: &[PathBuf],
+    checked: Vec<Checked>,
+    formatters: &[Box<dyn Formatter>],
+    cache: Option<&Cache>,
+    siblings: &Arc<SiblingMemo>,
+) -> Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> {
+    let mut hashes: Vec<Option<String>> = Vec::with_capacity(checked.len());
+    let mut out: Vec<Result<Vec<(usize, Vec<i64>)>, FormatError>> =
+        Vec::with_capacity(checked.len());
+    let mut pending: Vec<(usize, Pending)> = Vec::new();
+    for (k, c) in checked.into_iter().enumerate() {
+        hashes.push(c.hash);
+        out.push(match c.result {
+            Ok(FileCheck::Done(lines)) => Ok(lines),
+            Ok(FileCheck::Constrained) => Ok(Vec::new()),
+            Ok(FileCheck::Pending(p)) => {
+                pending.push((k, p));
+                Ok(Vec::new())
+            }
+            Err(e) => Err(e),
+        });
+    }
+    if pending.is_empty() {
+        return out;
+    }
+
+    let contexts = cache.map(|_| {
+        let known = files
+            .iter()
+            .zip(&hashes)
+            .filter_map(|(path, hash)| Some((path.clone(), hash.as_deref()?)))
+            .collect();
+        Contexts::new(known, || {
+            let outside: Vec<String> = formatters.iter().map(|f| f.outside()).collect();
+            outside.join("\0")
+        })
+    });
+
+    let results: Vec<(usize, Result<Answer, FormatError>)> = pending
+        .into_par_iter()
+        .map(|(k, p)| {
+            let hash = hashes[k].as_deref();
+            (k, siblings.with(|| complete(&files[k], hash, p, formatters, cache, contexts.as_ref())))
+        })
+        .collect();
+    let mut formatted: Vec<Unrecorded> = Vec::new();
+    for (k, res) in results {
+        match res {
+            Ok(Answer::Cached(lines)) => out[k] = Ok(lines),
+            Ok(Answer::Formatted { src, lines, basis, hash_stands }) => {
+                formatted.push(Unrecorded { index: k, src, lines, basis, hash_stands });
+            }
+            Err(e) => out[k] = Err(e),
+        }
+    }
+
+    format_deferred(files, &mut formatted, formatters, &mut out);
+
+    let answers: Vec<(usize, Vec<(usize, Vec<i64>)>)> = formatted
+        .into_par_iter()
+        .filter_map(|f| {
+            // One that is not done has its error in `out`.
+            let lines = all_done(f.lines).ok()?;
+            if let (Some(cache), Some(contexts), Some(hash), true) =
+                (cache, &contexts, &hashes[f.index], f.hash_stands)
+            {
+                cache.put_answer(contexts, &files[f.index], hash, f.basis, &lines);
+            }
+            Some((f.index, lines))
+        })
+        .collect();
+    for (k, lines) in answers {
+        out[k] = Ok(lines);
+    }
+    out
+}
+
+enum Answer {
+    Cached(Vec<(usize, Vec<i64>)>),
+    Formatted {
+        src: Vec<u8>,
+        lines: PartialLines,
+        basis: Basis,
+        /// The file still is what its hash was made from.
+        hash_stands: bool,
+    },
+}
+
+struct Unrecorded {
+    index: usize,
+    src: Vec<u8>,
+    lines: PartialLines,
+    basis: Basis,
+    hash_stands: bool,
+}
+
+/// Looks a [`Pending::Lookup`] up under the keys that cover more than the
+/// source, and formats the file when they do not have it either.
+fn complete(
+    path: &Path,
+    hash: Option<&str>,
+    pending: Pending,
+    formatters: &[Box<dyn Formatter>],
+    cache: Option<&Cache>,
+    contexts: Option<&Contexts>,
+) -> Result<Answer, FormatError> {
+    use crate::timing::{self, Stage};
+
+    if let Pending::Formatted { src, lines, basis } = pending {
+        return Ok(Answer::Formatted { src, lines, basis, hash_stands: true });
+    }
+    let found = match (cache, contexts, hash) {
+        (Some(cache), Some(contexts), Some(hash)) => cache.get_in_context(contexts, path, hash),
+        _ => None,
+    };
+    timing::add_cache(found.is_some());
+    if let Some(lines) = found {
+        return Ok(Answer::Cached(lines));
+    }
+    let path_str = path.to_string_lossy();
+    let src = timing::timed(Stage::Read, || fs::read(path)).map_err(|e| FormatError::Io {
+        formatter: "guff-fmt".into(),
+        path: path_str.to_string(),
+        source: e,
+    })?;
+    let hash_stands = hash.is_some_and(|hash| crate::content_hash(&src) == hash);
+    let (lines, basis) = format_src(&path_str, &src, formatters)?;
+    Ok(Answer::Formatted { src, lines, basis, hash_stands })
+}
+
+/// Runs each formatter over all the files it put off.
+fn format_deferred(
+    files: &[PathBuf],
+    formatted: &mut [Unrecorded],
+    formatters: &[Box<dyn Formatter>],
+    out: &mut [Result<Vec<(usize, Vec<i64>)>, FormatError>],
+) {
+    use crate::timing::{self, Stage};
+
+    for (i, formatter) in formatters.iter().enumerate() {
+        let mut todo: Vec<&mut Unrecorded> =
+            formatted.iter_mut().filter(|f| f.lines[i].1.is_none()).collect();
+        if todo.is_empty() {
+            continue;
+        }
+        let names: Vec<String> =
+            todo.iter().map(|f| files[f.index].to_string_lossy().into_owned()).collect();
+        let input: Vec<(&str, &[u8])> =
+            names.iter().zip(&todo).map(|(name, f)| (name.as_str(), f.src.as_slice())).collect();
+        let results = timing::timed(Stage::Format, || formatter.format_deferred(&input));
+        debug_assert_eq!(results.len(), todo.len());
+        for (f, res) in todo.iter_mut().zip(results) {
+            match res {
+                Ok(new) => {
+                    f.lines[i].1 =
+                        Some(timing::timed(Stage::Diff, || formatter.changed_lines(&f.src, &new)));
+                }
+                Err(e) => {
+                    // The first formatter's error stands, as it would have
+                    // ended a one-go check of this file.
+                    if out[f.index].is_ok() {
+                        out[f.index] = Err(e);
+                    }
+                }
             }
         }
     }
-    let mut out = Vec::new();
-    for mut group in by_fmt {
-        group.sort_by(|a, b| a.file.cmp(&b.file).then(a.line.cmp(&b.line)));
-        out.append(&mut group);
-    }
-    Ok(out)
 }
 
 fn check_file_multi(
     path: &Path,
     formatters: &[Box<dyn Formatter>],
-    fingerprints: &[(&str, String)],
     opts: &RunnerOptions,
-    cache: Option<&crate::FormatCheckCache>,
-    pack: Option<&crate::fmt_cache::FormatCheckPack>,
-) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
+    cache: Option<&Cache>,
+) -> Checked {
+    let mut hash = None;
+    let result = check_file_alone(path, formatters, opts, cache, &mut hash);
+    Checked { hash, result }
+}
+
+/// As far as [`check_file_multi`] gets with nothing but the file.
+fn check_file_alone(
+    path: &Path,
+    formatters: &[Box<dyn Formatter>],
+    opts: &RunnerOptions,
+    cache: Option<&Cache>,
+    hash: &mut Option<String>,
+) -> Result<FileCheck, FormatError> {
     use crate::timing::{self, Stage};
 
     // One `Read` measurement covers the whole "can this file be skipped, and
@@ -647,11 +896,11 @@ fn check_file_multi(
     // formatters do, and splitting them would time three things nobody can act
     // on separately.
     //
-    // `checked` is false for a file that was read but is not checked
+    // `skipped` is the answer for a file that was read but is not checked
     // (generated, or excluded by its build constraints): its bytes still go
     // to `on_read`, since the package load may compile it all the same.
-    let Some((path_str, src, checked)) = timing::timed(Stage::Read, || -> Result<_, FormatError> {
-        if is_excluded_path(path, &opts.exclude_paths) {
+    let Some((path_str, src, skipped)) = timing::timed(Stage::Read, || -> Result<_, FormatError> {
+        if opts.excludes(path) {
             return Ok(None);
         }
         if !opts.include_tests && is_test_go_path(path) {
@@ -665,7 +914,7 @@ fn check_file_multi(
         })?;
         timing::add_bytes(src.len() as u64);
         if is_generated(&src, opts.generated) {
-            return Ok(Some((path_str, src, false)));
+            return Ok(Some((path_str, src, Some(FileCheck::Done(Vec::new())))));
         }
         let name = path
             .file_name()
@@ -673,21 +922,23 @@ fn check_file_multi(
             .unwrap_or("file.go");
         if opts.filter_build_constraints {
             match opts.build_context().match_file(name, &src) {
-                Ok(false) => return Ok(Some((path_str, src, false))),
+                Ok(false) => return Ok(Some((path_str, src, Some(FileCheck::Constrained)))),
                 Ok(true) => {}
                 // Malformed build lines: still format (golangci loads what it can).
                 Err(_) => {}
             }
         }
-        Ok(Some((path_str, src, true)))
+        Ok(Some((path_str, src, None)))
     })?
     else {
-        return Ok(Vec::new());
+        return Ok(FileCheck::Done(Vec::new()));
     };
-    let out = if checked {
-        check_src_packed(&path_str, &src, formatters, fingerprints, cache, pack)?
-    } else {
-        Vec::new()
+    let out = match skipped {
+        Some(skipped) => skipped,
+        None => {
+            *hash = cache.map(|_| crate::content_hash(&src));
+            check_src_multi(&path_str, &src, formatters, cache.zip(hash.as_deref()))?
+        }
     };
     if let Some(on_read) = opts.on_read {
         on_read(path.to_path_buf(), src);
@@ -695,167 +946,89 @@ fn check_file_multi(
     Ok(out)
 }
 
-/// [`check_src_multi`] answered from the pack when it holds this source, and
-/// noting the results in it otherwise.
-fn check_src_packed(
-    path_str: &str,
-    src: &[u8],
-    formatters: &[Box<dyn Formatter>],
-    fingerprints: &[(&str, String)],
-    cache: Option<&crate::FormatCheckCache>,
-    pack: Option<&crate::fmt_cache::FormatCheckPack>,
-) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
-    use crate::{content_hash, timing, CachedCheck};
-
-    let (Some(cache), Some(pack)) = (cache, pack) else {
-        return check_src_multi(path_str, src, formatters, fingerprints, cache, None);
-    };
-    let ch = content_hash(src);
-    if let Some(vals) = pack.get(&ch) {
-        if timing::enabled() {
-            timing::add_cache(true);
-        }
-        return Ok(vals
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| match v {
-                CachedCheck::Clean => (i, Vec::new()),
-                CachedCheck::Lines(lines) => (i, lines),
-            })
-            .collect());
-    }
-    let out = check_src_multi(path_str, src, formatters, fingerprints, Some(cache), Some(ch.clone()))?;
-    debug_assert!(out.iter().enumerate().all(|(k, (i, _))| k == *i));
-    pack.add(
-        &ch,
-        out.iter()
-            .map(|(_, lines)| {
-                if lines.is_empty() {
-                    CachedCheck::Clean
-                } else {
-                    CachedCheck::Lines(lines.clone())
-                }
-            })
-            .collect(),
-    );
-    Ok(out)
-}
-
-/// [`check_file_multi`] for a file that was read and is to be checked.
-/// `known_hash` is `src`'s [`content_hash`](crate::content_hash) when the
-/// caller already has it.
+/// [`check_file_alone`] for a file that was read and is to be checked.
+/// `cache` comes with the hash of `src`.
 fn check_src_multi(
     path_str: &str,
     src: &[u8],
     formatters: &[Box<dyn Formatter>],
-    fingerprints: &[(&str, String)],
-    cache: Option<&crate::FormatCheckCache>,
-    known_hash: Option<String>,
-) -> Result<Vec<(usize, Vec<i64>)>, FormatError> {
-    use crate::timing::{self, Stage};
-    use crate::{content_hash, CachedCheck};
-
-    let ch = cache.map(|_| known_hash.unwrap_or_else(|| content_hash(src)));
-    // With several formatters, one combined record answers all of them: a
-    // warm run opens one cache file per source file instead of one per
-    // formatter (PERF V9-67). The per-formatter records are then neither read
-    // nor written for this set: a miss formats every formatter and writes one
-    // record, so a cold run creates one cache file per source file too.
-    // Changing one formatter's settings re-checks the others once.
-    let multi = formatters.len() >= 2;
-    let (multi_cache, cache) = if multi { (cache, None) } else { (None, cache) };
-    if let Some(cache) = multi_cache {
-        if let Some(ch) = ch.as_ref() {
-            if let Some(vals) = cache.get_multi(fingerprints, ch) {
-                if timing::enabled() {
-                    timing::add_cache(true);
-                }
-                return Ok(vals
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, v)| match v {
-                        CachedCheck::Clean => (i, Vec::new()),
-                        CachedCheck::Lines(lines) => (i, lines),
-                    })
-                    .collect());
-            }
+    cache: Option<(&Cache, &str)>,
+) -> Result<FileCheck, FormatError> {
+    match cache.and_then(|(cache, hash)| cache.get(hash)) {
+        Some(FormatRecord::Done(vals)) => {
+            crate::timing::add_cache(true);
+            return Ok(FileCheck::Done(cached_answer(vals)));
         }
+        Some(FormatRecord::More) => return Ok(FileCheck::Pending(Pending::Lookup)),
+        None => crate::timing::add_cache(false),
     }
-    let mut out = Vec::with_capacity(formatters.len());
-    if timing::enabled() {
-        // "Was this file free?" — every formatter served from the warm cache
-        // means no parse and no diff for it.
-        let all_hit = match (cache, ch.as_ref()) {
-            (Some(cache), Some(ch)) => fingerprints
-                .iter()
-                .all(|(name, fp)| cache.get(name, fp, ch).is_some()),
-            _ => false,
-        };
-        timing::add_cache(all_hit);
-    }
+    let (lines, basis) = format_src(path_str, src, formatters)?;
+    let lines = match all_done(lines) {
+        Ok(lines) if cache.is_none() || basis == Basis::Source => {
+            if let Some((cache, hash)) = cache {
+                cache.put(hash, answer_record(&lines));
+            }
+            return Ok(FileCheck::Done(lines));
+        }
+        Ok(lines) => lines.into_iter().map(|(i, l)| (i, Some(l))).collect(),
+        Err(lines) => lines,
+    };
+    Ok(FileCheck::Pending(Pending::Formatted { src: src.to_vec(), lines, basis }))
+}
+
+/// Runs the formatters over one source, each on its own. Returns the most that
+/// any of the answers was made from.
+fn format_src(
+    path_str: &str,
+    src: &[u8],
+    formatters: &[Box<dyn Formatter>],
+) -> Result<(PartialLines, Basis), FormatError> {
+    use crate::timing::{self, Stage};
+
+    // gofmt goes first when it is in the set. Most files are as it prints them,
+    // and for those gci and goimports need not print the file again only to
+    // find the same (PERF_TASKS_V9 §V9-153). An error waits for its turn: the
+    // one of the first formatter of the list is the one to report.
+    let mut gofmt = formatters.iter().position(|f| f.vouches_for_gofmt()).map(|i| {
+        let out = timing::timed(Stage::Format, || formatters[i].format_or_defer(path_str, src));
+        (i, out)
+    });
+    let gofmted = matches!(&gofmt, Some((_, Ok(Some((out, _))))) if out == src);
 
     // Prefer a shared skip-object parse when two or more of native gci,
     // gofumpt and goimports are in the set (B-10 parse share, V9-94). Other formatters still run on `src`. Its
     // stages time themselves from inside (`Stage::SharedParse` / `Gci` /
     // `Gofumpt`), so there is no wrapper timer here to nest with them.
-    let shared =
-        try_shared_gci_gofumpt(formatters, fingerprints, path_str, src, ch.as_deref(), cache);
+    let shared = try_shared_gci_gofumpt(formatters, path_str, src, gofmted);
 
+    let mut out = Vec::with_capacity(formatters.len());
+    let mut all = Basis::Source;
     for (i, formatter) in formatters.iter().enumerate() {
-        if let Some(lines) = shared.as_ref().and_then(|s| s[i].clone()) {
-            out.push((i, lines));
+        if let Some((lines, basis)) = shared.as_ref().and_then(|s| s[i].clone()) {
+            out.push((i, Some(lines)));
+            all = all.max(basis);
             continue;
         }
-
-        let name = fingerprints[i].0;
-        let opts_fp = &fingerprints[i].1;
-        if let (Some(cache), Some(ch)) = (cache, ch.as_ref()) {
-            match cache.get(name, opts_fp, ch) {
-                Some(CachedCheck::Clean) => {
-                    out.push((i, Vec::new()));
-                    continue;
+        let formatted = match gofmt.take_if(|(k, _)| *k == i) {
+            Some((_, formatted)) => formatted,
+            None => timing::timed(Stage::Format, || {
+                if gofmted {
+                    formatter.format_gofmted_or_defer(path_str, src)
+                } else {
+                    formatter.format_or_defer(path_str, src)
                 }
-                Some(CachedCheck::Lines(lines)) => {
-                    out.push((i, lines));
-                    continue;
-                }
-                None => {}
-            }
-        }
-
-        let formatted = timing::timed(Stage::Format, || formatter.format(path_str, src))?;
-        let lines = if formatted == src {
-            Vec::new()
-        } else {
-            timing::timed(Stage::Diff, || first_changed_lines(src, &formatted))
+            }),
+        }?;
+        let Some((formatted, basis)) = formatted else {
+            out.push((i, None));
+            all = Basis::Module;
+            continue;
         };
-        if let (Some(cache), Some(ch)) = (cache, ch.as_ref()) {
-            let entry = if lines.is_empty() {
-                CachedCheck::Clean
-            } else {
-                CachedCheck::Lines(lines.clone())
-            };
-            cache.put(name, opts_fp, ch, &entry);
-        }
-        out.push((i, lines));
+        let lines = timing::timed(Stage::Diff, || formatter.changed_lines(src, &formatted));
+        out.push((i, Some(lines)));
+        all = all.max(basis);
     }
-    if let Some(cache) = multi_cache {
-        if let Some(ch) = ch.as_ref() {
-            debug_assert!(out.iter().enumerate().all(|(k, (i, _))| k == *i));
-            let vals: Vec<CachedCheck> = out
-                .iter()
-                .map(|(_, lines)| {
-                    if lines.is_empty() {
-                        CachedCheck::Clean
-                    } else {
-                        CachedCheck::Lines(lines.clone())
-                    }
-                })
-                .collect();
-            cache.put_multi(fingerprints, ch, &vals);
-        }
-    }
-    Ok(out)
+    Ok((out, all))
 }
 
 /// When two or more of native `gci`, `gofumpt` and `goimports` are present,
@@ -866,103 +1039,62 @@ fn check_src_multi(
 /// applicable.
 fn try_shared_gci_gofumpt(
     formatters: &[Box<dyn Formatter>],
-    fingerprints: &[(&str, String)],
     path_str: &str,
     src: &[u8],
-    content_hash: Option<&str>,
-    cache: Option<&crate::FormatCheckCache>,
-) -> Option<Vec<Option<Vec<i64>>>> {
+    gofmted: bool,
+) -> Option<Vec<Option<(Vec<i64>, Basis)>>> {
     use crate::native::SharedSkipObject;
-    use crate::CachedCheck;
 
     if std::env::var_os("GUFF_NATIVE_FMT").is_some_and(|v| v == "0") {
         return None;
     }
-    let mut slots: Vec<Option<Vec<i64>>> = vec![None; formatters.len()];
-    // (index, options) per role, for the participants the cache cannot answer.
+    // (index, options) per role.
     let (mut gci, mut gofumpt, mut goimports) = (None, None, None);
-    let mut participants = 0usize;
     for (i, f) in formatters.iter().enumerate() {
-        let role = match f.native_shared_skip_object(path_str) {
-            Some(r) => r,
-            None => continue,
-        };
-        let taken = match &role {
-            SharedSkipObject::Gci(_) => gci.is_some(),
-            SharedSkipObject::Gofumpt(_) => gofumpt.is_some(),
-            SharedSkipObject::Goimports(_) => goimports.is_some(),
-        };
-        if taken {
-            continue;
-        }
-        participants += 1;
-        if let (Some(cache), Some(ch)) = (cache, content_hash) {
-            if let Some(hit) = cache.get(fingerprints[i].0, &fingerprints[i].1, ch) {
-                slots[i] = Some(match hit {
-                    CachedCheck::Clean => Vec::new(),
-                    CachedCheck::Lines(l) => l,
-                });
-                continue;
-            }
-        }
-        match role {
-            SharedSkipObject::Gci(o) => gci = Some((i, o)),
-            SharedSkipObject::Gofumpt(o) => gofumpt = Some((i, o)),
-            SharedSkipObject::Goimports(o) => goimports = Some((i, o)),
+        match f.native_shared_skip_object(path_str) {
+            Some(SharedSkipObject::Gci(o)) if gci.is_none() => gci = Some((i, o)),
+            Some(SharedSkipObject::Gofumpt(o)) if gofumpt.is_none() => gofumpt = Some((i, o)),
+            Some(SharedSkipObject::Goimports(o)) if goimports.is_none() => goimports = Some((i, o)),
+            _ => {}
         }
     }
+    let participants = [&gci, &gofumpt, &goimports].into_iter().flatten().count();
     if participants < 2 {
         return None;
     }
-    let misses = [gci.is_some(), gofumpt.is_some(), goimports.is_some()]
-        .iter()
-        .filter(|&&m| m)
-        .count();
-    // One miss alone gains nothing from a shared parse: the caller formats it
-    // on its own and the cached slots stand.
-    if misses >= 2 {
-        let out = crate::native::format_shared(
-            src,
-            path_str,
-            gci.as_ref().map(|(_, o)| o),
-            gofumpt.as_ref().map(|(_, o)| o),
-            goimports.as_ref().map(|(_, o)| o),
-        )?;
-        for (role, bytes) in [(&gci, out.gci), (&gofumpt, out.gofumpt), (&goimports, out.goimports)] {
-            let (Some((i, _)), Some(bytes)) = (role, bytes) else {
-                continue;
-            };
-            let lines = if bytes.as_slice() == src {
-                Vec::new()
-            } else {
-                first_changed_lines(src, &bytes)
-            };
-            if let (Some(cache), Some(ch)) = (cache, content_hash) {
-                let entry = if lines.is_empty() {
-                    CachedCheck::Clean
-                } else {
-                    CachedCheck::Lines(lines.clone())
-                };
-                cache.put(fingerprints[*i].0, &fingerprints[*i].1, ch, &entry);
-            }
-            slots[*i] = Some(lines);
-        }
+    for (_, o) in [&mut gci, &mut gofumpt, &mut goimports].into_iter().flatten() {
+        o.gofmted = gofmted;
+    }
+    let out = crate::native::format_shared(
+        src,
+        path_str,
+        gci.as_ref().map(|(_, o)| o),
+        gofumpt.as_ref().map(|(_, o)| o),
+        goimports.as_ref().map(|(_, o)| o),
+    )?;
+    let mut slots = vec![None; formatters.len()];
+    let from_source = |bytes| (bytes, Basis::Source);
+    for (role, answer) in [
+        (&gci, out.gci.map(from_source)),
+        (&gofumpt, out.gofumpt.map(from_source)),
+        (&goimports, out.goimports),
+    ] {
+        let (Some((i, _)), Some((bytes, basis))) = (role, answer) else {
+            continue;
+        };
+        let lines =
+            if bytes.as_slice() == src { Vec::new() } else { first_changed_lines(src, &bytes) };
+        slots[*i] = Some((lines, basis));
     }
     Some(slots)
 }
 
-fn is_excluded_path(path: &Path, exclude_paths: &[String]) -> bool {
-    if exclude_paths.is_empty() {
-        return false;
-    }
-    let s = path.to_string_lossy().replace('\\', "/");
-    exclude_paths.iter().any(|pat| path_matches(&s, pat))
-}
-
-/// Recursively gather formatter-eligible `.go` files under `root`, applying the
-/// same directory skips as the in-place [`walk`](Runner::walk). Per-file
-/// exclusion / generated checks stay in [`Runner::check_file`].
-fn collect_go_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), FormatError> {
+/// Gather formatter-eligible `.go` files under `root` (only directly in it
+/// unless `recursive`), applying the same directory skips as the in-place
+/// [`walk`](Runner::walk), and go's own: a name that starts with `_` is not
+/// part of any package. Per-file exclusion / generated checks stay in
+/// [`Runner::check_file`].
+fn collect_go_files(root: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> Result<(), FormatError> {
     let meta = fs::metadata(root).map_err(FormatError::Walk)?;
     if meta.is_file() {
         if is_go_path(root) {
@@ -978,11 +1110,11 @@ fn collect_go_files(root: &Path, out: &mut Vec<PathBuf>) -> Result<(), FormatErr
         let name = name.to_string_lossy();
         let ft = entry.file_type().map_err(FormatError::Walk)?;
         if ft.is_dir() {
-            if skip_dir(&name) || is_nested_module(&path) {
+            if !recursive || skip_dir(&name) || name.starts_with('_') || is_nested_module(&path) {
                 continue;
             }
-            collect_go_files(&path, out)?;
-        } else if ft.is_file() && is_go_path(&path) {
+            collect_go_files(&path, true, out)?;
+        } else if ft.is_file() && is_go_path(&path) && !name.starts_with('_') {
             out.push(path);
         }
     }
@@ -1159,68 +1291,6 @@ pub(crate) fn first_changed_lines(old: &[u8], new: &[u8]) -> Vec<i64> {
     crate::godiff::changes(old, new).into_iter().map(|c| c.from).collect()
 }
 
-/// Apply ANSI colors to a unified diff (golangci-style `fmt -d`).
-fn colorize_diff(diff: &str) -> String {
-    const RESET: &str = "\x1b[0m";
-    const RED: &str = "\x1b[31m";
-    const GREEN: &str = "\x1b[32m";
-    const CYAN: &str = "\x1b[36m";
-    const BOLD: &str = "\x1b[1m";
-
-    let mut out = String::with_capacity(diff.len() + 64);
-    for line in diff.split_inclusive('\n') {
-        let (body, nl) = match line.strip_suffix('\n') {
-            Some(b) => (b, "\n"),
-            None => (line, ""),
-        };
-        let color = if body.starts_with("+++") || body.starts_with("---") {
-            BOLD
-        } else if body.starts_with("@@") {
-            CYAN
-        } else if body.starts_with('+') {
-            GREEN
-        } else if body.starts_with('-') {
-            RED
-        } else {
-            ""
-        };
-        if color.is_empty() {
-            out.push_str(body);
-        } else {
-            out.push_str(color);
-            out.push_str(body);
-            out.push_str(RESET);
-        }
-        out.push_str(nl);
-    }
-    out
-}
-
-/// Substring match, or `*` wildcard glob (DEFERRED: full regex like golangci).
-fn path_matches(path: &str, pat: &str) -> bool {
-    if !pat.contains('*') {
-        return path.contains(pat);
-    }
-    let parts: Vec<&str> = pat.split('*').collect();
-    let mut rest = path;
-    if !parts[0].is_empty() {
-        match rest.find(parts[0]) {
-            Some(i) => rest = &rest[i + parts[0].len()..],
-            None => return false,
-        }
-    }
-    for part in &parts[1..] {
-        if part.is_empty() {
-            continue;
-        }
-        match rest.find(part) {
-            Some(i) => rest = &rest[i + part.len()..],
-            None => return false,
-        }
-    }
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1256,6 +1326,10 @@ mod tests {
             ("gcionly.go", "package p\n\nimport (\n\t\"example.com/m/q\"\n\t\"fmt\"\n)\n\nfunc J() { fmt.Println(q.Q) }\n"),
             ("single.go", "package p\n\nimport \"fmt\"\n\nfunc K()  { fmt.Println( 1 ) }\n"),
             ("noimports.go", "package p\n\nfunc L()   {\n  var x  = 1\n  _ = x\n}\n"),
+            // The `//` is without a space, and a path without a dot stands in the
+            // group below.
+            ("comment.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"os\" //needed for args\n\n\t\"corp/lib\"\n)\n\nfunc O() { fmt.Println(os.Args, lib.X) }\n"),
+            ("simplify.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc N() { fmt.Println([][]int{[]int{1}}, os.Args) }\n"),
             ("fumpt.go", "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc M() {\n\n\tvar (\n\t\ta = 1\n\t)\n\tfmt.Println(a)\n}\n"),
         ];
         let gci = || -> Box<dyn Formatter> {
@@ -1270,11 +1344,15 @@ mod tests {
                 local_prefixes: vec!["example.com/m".into()],
             }))
         };
+        let gofmt = || -> Box<dyn Formatter> { Box::new(crate::Gofmt::default()) };
         let sets: Vec<Vec<Box<dyn Formatter>>> = vec![
             vec![gci(), gofumpt(), goimports()],
             vec![goimports(), gci()],
             vec![gofumpt(), goimports()],
             vec![gci(), gofumpt()],
+            vec![gci(), gofmt()],
+            vec![gofmt(), goimports()],
+            vec![gci(), gofmt(), gofumpt(), goimports()],
         ];
         for (name, src) in shapes {
             let path = dir.path().join("p").join(name);
@@ -1283,7 +1361,7 @@ mod tests {
             for set in &sets {
                 let fps: Vec<(&str, String)> =
                     set.iter().map(|f| (f.name(), f.options_fingerprint())).collect();
-                let got = check_src_multi(path_str, src.as_bytes(), set, &fps, None, None).unwrap();
+                let (got, _) = format_src(path_str, src.as_bytes(), set).unwrap();
                 for (i, f) in set.iter().enumerate() {
                     let alone = f.format(path_str, src.as_bytes()).unwrap();
                     let want = if alone == src.as_bytes() {
@@ -1291,7 +1369,7 @@ mod tests {
                     } else {
                         first_changed_lines(src.as_bytes(), &alone)
                     };
-                    assert_eq!(got[i], (i, want), "{name}: {} in {:?}", f.name(), fps);
+                    assert_eq!(got[i], (i, Some(want)), "{name}: {} in {:?}", f.name(), fps);
                 }
             }
             let out = crate::native::format_shared(
@@ -1310,17 +1388,22 @@ mod tests {
         }
     }
 
-    /// Files the standalone goimports defers to the system binary (cgo) come
-    /// back from the shared path as `None`, so the caller runs that fallback.
+    /// Files the standalone goimports defers to the system binary (here for a
+    /// package that nothing says where to find) come back from the shared path
+    /// as `None`, so the caller runs that fallback. A cgo file does not.
     #[test]
-    fn shared_parse_hands_cgo_back_to_goimports() {
-        let src = b"package p\n\n// #include <stdio.h>\nimport \"C\"\n\nimport \"fmt\"\n\nfunc A() { fmt.Println() }\n";
+    fn shared_parse_hands_unresolved_files_back_to_goimports() {
+        let src = "package p\n\n// #include <stdio.h>\nimport \"C\"\n\nimport \"fmt\"\n\nfunc A() { fmt.Println(nosuchpkg.CString(nil)) }\n";
         let opts = crate::native::NativeOptions::default();
-        let out = crate::native::format_shared(src, "c.go", Some(&opts), Some(&opts), Some(&opts)).unwrap();
+        let shared = |src: &str| {
+            crate::native::format_shared(src.as_bytes(), "c.go", Some(&opts), Some(&opts), Some(&opts))
+        };
+        let out = shared(src).unwrap();
         assert!(out.goimports.is_none());
         assert!(out.gci.is_some() && out.gofumpt.is_some());
+        assert!(shared(&src.replace("nosuchpkg", "C")).unwrap().goimports.is_some());
         // And a file that does not parse is no shared result at all.
-        assert!(crate::native::format_shared(b"package p\nfunc (", "b.go", Some(&opts), None, Some(&opts)).is_none());
+        assert!(shared("package p\nfunc (").is_none());
     }
 
     fn meta_gofmt() -> MetaFormatter {
@@ -1470,12 +1553,12 @@ mod tests {
             warm_set.iter().map(|f| (f.name(), f.options_fingerprint())).collect();
         let ch = crate::content_hash(&fs::read(&a).unwrap());
         assert_eq!(
-            opts.format_cache.as_ref().unwrap().get_multi(&fps, &ch),
-            Some(vec![
+            opts.format_cache.as_ref().unwrap().get(&fps, &ch),
+            Some(FormatRecord::Done(vec![
                 crate::CachedCheck::Clean,
                 crate::CachedCheck::Lines(vec![4]),
                 crate::CachedCheck::Lines(vec![4]),
-            ])
+            ]))
         );
 
         // Changing one formatter's options misses the combined record, and
@@ -1483,7 +1566,6 @@ mod tests {
         let changed = render(check_files_multi(&set("p1-changed"), &files, &opts).unwrap());
         assert_eq!(changed, want);
         assert_eq!(take(), vec![2, 2, 2]);
-        assert!(opts.format_cache.as_ref().unwrap().get("f0", "p0", &ch).is_none());
         let again = render(check_files_multi(&set("p1-changed"), &files, &opts).unwrap());
         assert_eq!(again, want);
         assert_eq!(take(), vec![0, 0, 0]);
@@ -1507,6 +1589,149 @@ mod tests {
         assert_eq!(take(), vec![0, 0, 0]);
     }
 
+    /// After each edit, a run with the cache of the runs before it finds what a
+    /// run without one does, although the file with the finding is the same.
+    #[test]
+    fn an_answer_does_not_outlive_the_files_it_was_made_from() {
+        if std::env::var_os("GUFF_NATIVE_FMT").is_some_and(|v| v == "0") {
+            return;
+        }
+        let bytes = "package p\n\nfunc F() any { return bytes.Buffer }\n";
+        let named = "package p\n\nimport (\n\t\"example.com/m/log/def\"\n)\n\nfunc F() { log.P() }\n";
+        let var = "package p\n\nvar bytes = struct{ Buffer int }{1}\n";
+        // (edit, findings after it)
+        let steps: &[(&str, &str, &[&str])] = &[
+            ("p/a.go", bytes, &["p/a.go 2"]),
+            // The package has a `bytes` of its own, and loses it again.
+            ("p/b.go", var, &[]),
+            ("p/b.go", "package p\n", &["p/a.go 2"]),
+            // Of a test only another test knows.
+            ("p/b_test.go", var, &["p/a.go 2"]),
+            ("p/a_test.go", bytes, &["p/a.go 2"]),
+            // The same source where nothing of the kind is declared.
+            ("q/a.go", bytes, &["p/a.go 2", "q/a.go 2"]),
+            // The name of an imported package. When it is not the one used, there
+            // is nobody to ask what is, and the imports are left as they are.
+            ("log/def/d.go", "package log\n", &["p/a.go 2", "q/a.go 2"]),
+            ("p/a.go", named, &["p/a.go 4", "q/a.go 2"]),
+            ("log/def/d.go", "package other\n", &["q/a.go 2"]),
+            ("log/def/d.go", "package log\n", &["p/a.go 4", "q/a.go 2"]),
+            ("go.mod", "module example.com/other\n", &["q/a.go 2"]),
+        ];
+        for several in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let write = |name: &str, text: &str| {
+                let path = dir.path().join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, text).unwrap();
+            };
+            write("go.mod", "module example.com/m\n");
+            let cache = crate::FormatCheckCache::open(dir.path().join("cache")).unwrap();
+            let check = |format_cache| {
+                // Without a binary to ask, whatever this machine has.
+                let goimports = crate::Goimports::new(Default::default()).with_binary("no/such/tool");
+                let mut set: Vec<Box<dyn Formatter>> = vec![Box::new(goimports)];
+                if several {
+                    set.push(Box::new(crate::Gofumpt::new(Default::default())));
+                }
+                let mut files = Vec::new();
+                collect_go_files(dir.path(), true, &mut files).unwrap();
+                let opts = RunnerOptions { format_cache, ..RunnerOptions::default() };
+                check_files_multi(&set, &files, &opts)
+                    .unwrap()
+                    .iter()
+                    .filter(|f| f.formatter == "goimports")
+                    .map(|f| {
+                        let name = Path::new(&f.file).strip_prefix(dir.path()).unwrap();
+                        format!("{} {}", name.to_string_lossy().replace('\\', "/"), f.line)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            for (name, text, want) in steps {
+                write(name, text);
+                assert_eq!(check(None), *want, "{name}: {text}");
+                assert_eq!(check(Some(cache.clone())), *want, "cached, {name}: {text}");
+                assert_eq!(check(Some(cache.clone())), *want, "cached twice, {name}: {text}");
+            }
+        }
+    }
+
+    /// Answers with the basis its source names, and counts how often.
+    struct BasisFormatter {
+        calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        outside: &'static str,
+    }
+
+    impl Formatter for BasisFormatter {
+        fn name(&self) -> &str {
+            "basis"
+        }
+        fn outside(&self) -> String {
+            self.outside.into()
+        }
+        fn format(&self, _: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
+            Ok(src.to_vec())
+        }
+        fn format_or_defer(
+            &self,
+            _: &str,
+            src: &[u8],
+        ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let basis = match src {
+                b"package source\n" => Basis::Source,
+                b"package package\n" => Basis::Package,
+                b"package module\n" => Basis::Module,
+                _ => return Ok(None),
+            };
+            Ok(Some((src.to_vec(), basis)))
+        }
+    }
+
+    /// Each answer is served from the cache until something it was made from
+    /// changes, and no longer: files of every basis stay cached side by side.
+    #[test]
+    fn every_basis_is_cached_until_what_it_covers_changes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| fs::write(dir.path().join(name), text).unwrap();
+        write("go.mod", "module m\n");
+        write("a.go", "package source\n");
+        write("b.go", "package package\n");
+        write("c.go", "package module\n");
+        write("d.go", "package deferred\n");
+        let files: Vec<PathBuf> =
+            ["a.go", "b.go", "c.go", "d.go"].iter().map(|n| dir.path().join(n)).collect();
+        let cache_dir = dir.path().join("cache");
+        let calls = std::sync::Arc::new(AtomicUsize::new(0));
+        let formatted = |outside| {
+            let set: Vec<Box<dyn Formatter>> =
+                vec![Box::new(BasisFormatter { calls: calls.clone(), outside })];
+            let opts = RunnerOptions {
+                format_cache: Some(crate::FormatCheckCache::open(&cache_dir).unwrap()),
+                ..RunnerOptions::default()
+            };
+            assert!(check_files_multi(&set, &files, &opts).unwrap().is_empty());
+            calls.swap(0, Ordering::SeqCst)
+        };
+        assert_eq!(formatted("1"), 4);
+        assert_eq!(formatted("1"), 0);
+        // The tool: the module's answer and the one put off.
+        assert_eq!(formatted("2"), 2);
+        assert_eq!(formatted("2"), 0);
+        assert_eq!(formatted("1"), 0);
+        write("go.mod", "module other\n");
+        assert_eq!(formatted("1"), 2);
+        // A file next to them that is not checked itself.
+        write("e.go", "package e\n");
+        assert_eq!(formatted("1"), 3);
+        assert_eq!(formatted("1"), 0);
+        write("a.go", "package source \n");
+        // It is of no basis the test knows, so it is put off, too.
+        assert_eq!(formatted("1"), 4);
+        assert_eq!(formatted("1"), 0);
+    }
+
     #[test]
     fn collect_go_files_stops_at_a_nested_module() {
         let dir = std::env::temp_dir().join(format!(
@@ -1523,7 +1748,7 @@ mod tests {
         fs::write(dir.join("nested/pkg/b.go"), "package pkg\n").unwrap();
 
         let mut files = Vec::new();
-        collect_go_files(&dir, &mut files).unwrap();
+        collect_go_files(&dir, true, &mut files).unwrap();
         let names: Vec<String> = files
             .iter()
             .map(|p| {
@@ -1578,6 +1803,42 @@ mod tests {
         assert_eq!(go_clean("/.."), "/");
         assert_eq!(go_clean("a/../.."), "..");
         assert_eq!(go_clean(""), ".");
+    }
+
+    /// What `fmt` writes to one file counts for those after it, and a runner
+    /// that is used again sees what has changed since.
+    #[test]
+    fn goimports_sees_what_became_of_the_other_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        // The walk skips a directory with a dot in front, as `tmp` has.
+        let dir = tmp.path().join("p");
+        fs::create_dir(&dir).unwrap();
+        let write = |name: &str, src: &str| fs::write(dir.join(name), src).unwrap();
+        // Has the siblings read. Nothing is missing, given y.go.
+        write("0.go", "package p\n\nvar _ = Conf.X\n");
+        // Of the two that `mrand` may be, this is the first, but it is unused
+        // and is removed.
+        write("a.go", "package p\n\nimport mrand \"math/rand\"\n");
+        write("t.go", "package p\n\nvar _ = mrand.Int\n");
+        write("y.go", "package p\n\nimport \"math/rand\"\n\nvar Conf = struct{ X any }{rand.Int}\n");
+        write("z.go", "package p\n\nimport mrand \"crypto/rand\"\n\nvar _ = mrand.Int\n");
+        let run = |runner: &Runner| {
+            let mut out = Vec::new();
+            runner.run(&[dir.clone()], &mut out).unwrap();
+            String::from_utf8(out).unwrap()
+        };
+        let runner = |diff| {
+            let meta = MetaFormatter::new(&["goimports".to_string()], Default::default(), Default::default(),
+                Default::default(), Default::default(), Default::default()).unwrap();
+            Runner::new(meta, RunnerOptions { diff, ..Default::default() })
+        };
+
+        let diff = runner(true);
+        assert!(run(&diff).contains("+import mrand \"math/rand\""));
+        run(&runner(false));
+        let t = fs::read_to_string(dir.join("t.go")).unwrap();
+        assert!(t.contains("import mrand \"crypto/rand\""), "{t}");
+        assert_eq!(run(&diff), "");
     }
 
     #[test]
@@ -1736,16 +1997,6 @@ mod tests {
         let runner = Runner::new(meta_gofmt(), RunnerOptions::default());
         let findings = runner.check(&[path.clone()]).unwrap();
         assert!(findings.is_empty(), "unexpected findings: {findings:?}");
-    }
-
-    #[test]
-    fn colorize_diff_wraps_added_and_removed() {
-        let diff = "--- a.go.orig\n+++ a.go\n@@ -1,2 +1,2 @@\n-old\n+new\n ctx\n";
-        let colored = colorize_diff(diff);
-        assert!(colored.contains("\x1b[32m+new\x1b[0m"), "green add:\n{colored}");
-        assert!(colored.contains("\x1b[31m-old\x1b[0m"), "red del:\n{colored}");
-        assert!(colored.contains("\x1b[36m@@"), "cyan hunk:\n{colored}");
-        assert!(colored.contains(" ctx\n"), "context unchanged:\n{colored}");
     }
 
     #[test]
@@ -1931,20 +2182,8 @@ mod tests {
         );
     }
 
-    fn golines_available() -> bool {
-        Command::new("golines")
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-    }
-
     #[test]
     fn golines_shortens_in_place() {
-        if !golines_available() {
-            eprintln!("skip: golines not on PATH");
-            return;
-        }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("p.go");
         fs::write(
@@ -1971,7 +2210,7 @@ mod tests {
         assert_eq!(stats.rewritten, 1);
         let got = fs::read_to_string(&path).unwrap();
         assert!(
-            got.contains("foo(\n") || got.lines().count() > 5,
+            got.contains("foo(\n\t\taaaa"),
             "expected golines wrap, got:\n{got}"
         );
     }

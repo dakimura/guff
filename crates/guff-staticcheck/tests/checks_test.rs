@@ -1434,6 +1434,29 @@ fn s1004_flags_bad_patterns() {
 }
 
 #[test]
+fn sa4003_compares_with_both_ends_of_the_range() {
+    let dir = support::testdata("sa4003");
+    let pkg =
+        support::typecheck_file(&dir, "range.go", "example.com/staticcheck/sa4003/range");
+    support::assert_well_typed(&pkg);
+    let mut got = support::run_analyzer(sa4003::analyzer(), &pkg);
+    got.sort();
+    let mut want = vec![
+        "no value of type uint8 is greater than math.MaxUint8",
+        "every value of type uint8 is <= math.MaxUint8",
+        "no value of type uint64 is greater than math.MaxUint64",
+        "no value of type int8 is less than math.MinInt8",
+        "every value of type int8 is >= math.MinInt8",
+        // `one` and `several`; the runner folds nothing, the positions differ.
+        "no value of type T is less than 0",
+        "no value of type T is greater than math.MaxUint8",
+        "no value of type T is less than 0",
+    ];
+    want.sort();
+    assert_eq!(got, want);
+}
+
+#[test]
 fn integer_literal_is_syntactic_not_a_folded_constant() {
     // honnef's `IntegerLiteral` is a pattern —
     // `(Or (BasicLit "INT" _) (UnaryExpr (Or "+" "-") (IntegerLiteral _)))` —
@@ -3006,6 +3029,54 @@ fn sa4006_partial_array_literals_are_initialized_in_place() {
     );
 }
 
+/// The shapes where only the form of honnef's IR decides whether a value has a
+/// use (guff-ssa's `irview`). The fixture marks the lines golangci-lint 2.16.0
+/// reports; the golden case `staticcheck-sa4006-ssa-only` has the exact keys.
+#[test]
+fn uses_are_decided_by_honnefs_ir_alone() {
+    let pkg = typecheck_rule("sa4006", "ssa_only.go");
+    support::assert_well_typed(&pkg);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let lines = |a| -> std::collections::BTreeSet<i64> {
+        support::run_analyzer_diagnostics(a, &pkg)
+            .into_iter()
+            .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+            .collect()
+    };
+    let src = include_str!("testdata/sa4006/ssa_only.go");
+    let marked: std::collections::BTreeSet<i64> = (1..)
+        .zip(src.lines())
+        .filter(|(_, l)| l.contains("// reported"))
+        .map(|(n, _)| n)
+        .collect();
+    let mut got = lines(sa4006::analyzer());
+    got.extend(lines(sa4010::analyzer()));
+    got.extend(lines(sa4017::analyzer()));
+    assert_eq!(got, marked);
+
+    let funcs: Vec<&str> = lines(sa4009::analyzer())
+        .into_iter()
+        .map(|n| src.lines().nth(n as usize - 1).unwrap_or_default())
+        .filter_map(|l| l.strip_prefix("func ")?.split('(').next())
+        .collect();
+    assert_eq!(
+        funcs,
+        [
+            "splitDefer",
+            "splitByLocalPointer",
+            "selfAssign",
+            "uselessPhiIsAUse",
+            "everyArm",
+            "noReturn",
+            "literals",
+            "zeroArray",
+            "zeroNamedArray",
+            "appendsIntoOld",
+            "blankAddrParamRead",
+        ]
+    );
+}
+
 #[test]
 fn sa4006_allows_ok_cases() {
     let pkg = typecheck_rule("sa4006", "ok.go");
@@ -3251,6 +3322,18 @@ fn sa5008_is_silent_on_tags_that_are_not_tags() {
     support::assert_well_typed(&pkg);
     let messages = support::run_analyzer(sa5008::analyzer(), &pkg);
     assert!(messages.is_empty(), "{messages:?}");
+}
+
+/// `,string` on a field whose type is a type parameter is judged by the
+/// constraint, also when nothing instantiates the type parameter. Pinned by
+/// `compat/golden/cases/staticcheck-typeparam-bounds`.
+#[test]
+fn sa5008_reads_single_type_constraints() {
+    for file in ["typeparam_uncalled.go", "typeparam_called.go"] {
+        let pkg = typecheck_rule("sa5008", file);
+        support::assert_well_typed(&pkg);
+        assert_eq!(support::run_analyzer(sa5008::analyzer(), &pkg).len(), 13, "{file}");
+    }
 }
 
 /// go-flags repeats `choice` / `optional-value` / `default` by design, so
@@ -3543,6 +3626,15 @@ fn sa6001_flags_map_string_key() {
     assert!(messages[0].contains("string("), "{messages:?}");
 }
 
+/// A map behind a type parameter counts, one with an interface key does not.
+/// Pinned by `compat/golden/cases/staticcheck-typeparam-bounds`.
+#[test]
+fn sa6001_reads_the_core_type_of_the_map() {
+    let pkg = typecheck_rule("sa6001", "typeparam.go");
+    support::assert_well_typed(&pkg);
+    assert_eq!(support::run_analyzer(sa6001::analyzer(), &pkg).len(), 11);
+}
+
 #[test]
 fn sa6001_allows_direct_byte_slice_key() {
     let pkg = typecheck_rule("sa6001", "ok.go");
@@ -3785,6 +3877,42 @@ fn st1006_allows_good_receiver_names() {
     let pkg = support::typecheck_file(&dir, "ok.go", "example.com/staticcheck/st1006/ok");
     support::assert_well_typed(&pkg);
     assert!(support::run_analyzer(st1006::analyzer(), &pkg).is_empty());
+}
+
+/// The lines of `file` marked `// want`.
+fn wanted_lines(file: &std::path::Path) -> Vec<i64> {
+    std::fs::read_to_string(file)
+        .expect("read fixture")
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.contains("// want"))
+        .map(|(i, _)| i as i64 + 1)
+        .collect()
+}
+
+fn reported_lines(
+    analyzer: &'static guff_analysis::Analyzer,
+    pkg: &std::sync::Arc<guff_analysis::Package>,
+) -> Vec<i64> {
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut lines: Vec<i64> = support::run_analyzer_diagnostics(analyzer, pkg)
+        .into_iter()
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    lines.sort();
+    lines
+}
+
+/// Methods named `_`, receivers spelled through an alias, and methods of generic
+/// types are not in the set upstream looks at; an alias of a pointer is.
+#[test]
+fn st1006_counts_the_receivers_upstream_counts() {
+    let dir = support::testdata("st1006");
+    let pkg = support::typecheck_file(&dir, "receivers.go", "example.com/staticcheck/st1006/receivers");
+    support::assert_well_typed(&pkg);
+    let want = wanted_lines(&dir.join("receivers.go"));
+    assert_eq!(want.len(), 10);
+    assert_eq!(reported_lines(st1006::analyzer(), &pkg), want);
 }
 
 #[test]
@@ -4342,6 +4470,18 @@ fn st1016_flags_inconsistent_receiver_names() {
     // The eighth shape — a method set spread over two files — needs a
     // multi-file package, which this helper does not build.
     // `compat/golden/cases/staticcheck-st` carries it as `st1016/bad/bad_more.go`.
+}
+
+/// Same selection for ST1016. (`C8` spans two files, so only the golden case
+/// `staticcheck-st-receivers` sees it.)
+#[test]
+fn st1016_counts_the_receivers_upstream_counts() {
+    let dir = support::testdata("st1016");
+    let pkg = support::typecheck_file(&dir, "alias.go", "example.com/staticcheck/st1016/alias");
+    support::assert_well_typed(&pkg);
+    let want = wanted_lines(&dir.join("alias.go"));
+    assert_eq!(want.len(), 3);
+    assert_eq!(reported_lines(st1016::analyzer(), &pkg), want);
 }
 
 /// A generic type is never reported: every method's receiver is an
@@ -5521,4 +5661,98 @@ fn sa1016_fixes_reprint_the_call() {
             ]),
         ]
     );
+}
+
+/// Every fix text below comes out of go/printer upstream (`report.Render`,
+/// `edit.ReplaceWithNode`), and no gate compares it: the golden tier sees the
+/// message only, and the fix tier drops a file whose fixes overlap.
+///
+/// `fixes.golden` is golangci-lint 2.16.0's json output for the same file,
+/// one `<line> <check> | <fix message> | <new text>` per text edit, with `\\n`
+/// and `\\t` escaped.
+#[test]
+fn fix_texts_are_laid_out_like_go_printer() {
+    let dir = support::testdata("render");
+    let stubs = support::collect_stubs(&dir);
+    let deps: Vec<_> = stubs.iter().map(|(i, p)| (i.as_str(), p.as_path())).collect();
+    let pkg = support::typecheck_with_deps(
+        "example.com/staticcheck/render/fixes",
+        &dir.join("fixes.go"),
+        &deps,
+    );
+    support::assert_well_typed(&pkg);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got = Vec::new();
+    for analyzer in [
+        qf1001::analyzer(),
+        qf1002::analyzer(),
+        qf1003::analyzer(),
+        qf1004::analyzer(),
+        qf1005::analyzer(),
+        qf1006::analyzer(),
+        qf1009::analyzer(),
+        qf1012::analyzer(),
+        s1001::analyzer(),
+        s1002::analyzer(),
+        s1003::analyzer(),
+        s1011::analyzer(),
+        s1030::analyzer(),
+        sa4013::analyzer(),
+        st1017::analyzer(),
+    ] {
+        for d in support::run_analyzer_diagnostics(analyzer, &pkg) {
+            let line = fset.position(guff::position::Pos(d.pos as i64)).line;
+            for fix in &d.suggested_fixes {
+                for edit in &fix.text_edits {
+                    let text = edit
+                        .new_text
+                        .replace('\\', "\\\\")
+                        .replace('\n', "\\n")
+                        .replace('\t', "\\t");
+                    got.push(format!("{line} {} | {} | {text}", analyzer.name, fix.message));
+                }
+            }
+        }
+    }
+    let golden = std::fs::read_to_string(dir.join("fixes.golden")).expect("read fixes.golden");
+    let mut want: Vec<_> = golden.lines().map(str::to_string).collect();
+    got.sort();
+    want.sort();
+    for (got, want) in got.iter().zip(&want) {
+        assert_eq!(got, want);
+    }
+    assert_eq!(got.len(), want.len());
+}
+
+/// The checks that name a binding twice compare the whole expression, whatever
+/// its shape. Counts are golangci-lint 2.16.0's (golden `staticcheck-pattern`).
+#[test]
+fn recalled_bindings_compare_whole_expressions() {
+    let dir = support::testdata("pattern");
+    let count = |file: &str, analyzer: &'static guff_analysis::Analyzer| {
+        let pkg = support::typecheck_file(&dir, file, "example.com/staticcheck/pattern");
+        support::assert_well_typed(&pkg);
+        support::run_analyzer(analyzer, &pkg).len()
+    };
+    assert_eq!(count("deletes.go", s1033::analyzer()), 20);
+    assert_eq!(count("guards.go", s1036::analyzer()), 27);
+}
+
+/// Both range over a Go map upstream. Golangci's limits keep what is reported
+/// first, so guff's order has to be the same on every run.
+#[test]
+fn findings_from_a_map_come_in_a_fixed_order() {
+    let pkg = typecheck_rule("st1019_order", "order.go");
+    let got = support::run_analyzer_diagnostics(st1019::analyzer(), &pkg);
+    assert_eq!(got.len(), 8, "{got:?}");
+    assert!(got.is_sorted_by_key(|d| d.pos), "{got:?}");
+
+    // One tag, one position: the options come by name.
+    let pkg = typecheck_rule("sa5008", "xml_order.go");
+    let got: Vec<String> = support::run_analyzer_diagnostics(sa5008::analyzer(), &pkg)
+        .into_iter()
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(got.len(), 7, "{got:?}");
+    assert!(got.is_sorted(), "{got:?}");
 }

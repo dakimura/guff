@@ -1,0 +1,1241 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-related
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-related/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+cells/cells.go:7:2:staticcheck::SA4031(related information): this is the value of v
+cells/cells.go:9:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:14:2:staticcheck::SA4031(related information): this is the value of v
+cells/cells.go:16:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:18:2:staticcheck::SA4031(related information): this is the value of v2
+cells/cells.go:20:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:22:2:staticcheck::SA4031(related information): this is the value of v3
+cells/cells.go:22:2:staticcheck::SA4031(related information): this is the value of v4
+cells/cells.go:24:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:27:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:29:2:staticcheck::SA4031(related information): this is the value of v5
+cells/cells.go:31:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:33:2:staticcheck::SA4031(related information): this is the value of v6
+cells/cells.go:35:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:37:6:staticcheck::SA4031(related information): this is one of the value of v7
+cells/cells.go:37:6:staticcheck::SA4031(related information): this is one of the value of v7
+cells/cells.go:39:6:staticcheck::SA4031: this nil check is never true
+cells/cells.go:42:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+cells/cells.go:42:2:staticcheck::SA4031(related information): this is the value of v8
+cells/cells.go:44:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:47:6:staticcheck::SA4023: this comparison is never true
+cells/cells.go:49:6:staticcheck::SA4023: this comparison is never true
+cells/cells.go:50:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+cells/cells.go:52:6:staticcheck::SA4023: this comparison is never true
+cells/cells.go:53:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+cells/cells.go:55:6:staticcheck::SA4023: this comparison is never true
+cells/cells.go:57:2:staticcheck::SA4031(related information): this is the value of v9
+cells/cells.go:59:6:staticcheck::SA4031: this nil check is never true
+cells/cells.go:66:10:staticcheck::SA4031(related information): this is the value of w
+cells/cells.go:66:21:staticcheck::SA4031(related information): this is the value of v
+cells/cells.go:66:28:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+cells/cells.go:68:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:71:5:staticcheck::SA4031: this nil check is never true
+cells/cells.go:74:6:staticcheck::SA4023: this comparison is never true
+cells/cells.go:75:7:staticcheck::SA4031(related information): this is the value of z
+cells/cells.go:77:6:staticcheck::SA4031: this nil check is never true
+cells/cells.go:87:5:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:15:6:staticcheck::SA4023(related information): example.com/clausevar.get never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:17:6:staticcheck::SA4023(related information): example.com/clausevar.two never returns a nil interface value
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:22:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:25:6:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:28:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:30:7:staticcheck::SA4023: this comparison is always true
+clausevar/clausevar.go:31:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:33:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:36:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:41:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:41:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:41:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:42:6:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:43:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:45:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:47:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:49:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:66:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:68:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:70:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:71:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:74:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:75:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:76:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:77:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:83:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:84:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:87:3:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:88:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:97:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:98:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:103:3:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:104:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:111:24:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:111:24:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:112:20:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:114:10:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:120:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:120:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:120:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+clausevar/clausevar.go:123:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:126:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:134:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:139:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:140:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:142:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:145:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:149:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:152:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:155:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:157:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:171:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:173:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:181:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:183:18:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:184:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:188:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:196:15:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:197:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:204:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:206:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:210:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+clausevar/clausevar.go:214:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:253:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+clausevar/clausevar.go:259:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:263:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:265:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:267:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:270:7:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:273:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:275:8:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:280:9:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:293:6:staticcheck::SA4023: this comparison is never true
+clausevar/clausevar.go:294:6:staticcheck::SA4023: this comparison is never true
+failed/failed.go:13:5:staticcheck::SA9008(related information): this is the variable being read
+failed/failed.go:13:16:staticcheck::SA9008(related information): this is the variable being shadowed
+failed/failed.go:18:20:staticcheck::SA9008: err refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+failed/failed.go:24:6:staticcheck::SA9008(related information): this is the variable being read
+failed/failed.go:24:17:staticcheck::SA9008(related information): this is the variable being shadowed
+failed/failed.go:27:21:staticcheck::SA9008: err refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+never/b.go:3:1:staticcheck::SA4031(related information): this is one of the value of f
+never/b.go:12:5:staticcheck::SA4031(related information): this is one of the value of f
+never/b.go:12:5:staticcheck::SA4031: this nil check is never true
+never/never.go:15:1:staticcheck::SA4031(related information): this is one of the value of nilf
+never/never.go:20:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:25:5:staticcheck::SA4031: this nil check is always true
+never/never.go:29:7:staticcheck::SA4031(related information): this is one of the value of g
+never/never.go:31:5:staticcheck::SA4031: this nil check is never true
+never/never.go:33:5:staticcheck::SA4031: functions are never nil; did you mean to call it?
+never/never.go:38:5:staticcheck::SA4031: this nil check is never true
+never/never.go:40:5:staticcheck::SA4031: functions are never nil; did you mean to call it?
+never/never.go:42:5:staticcheck::SA4031: functions are never nil; did you mean to call it?
+never/never.go:45:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:48:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:50:5:staticcheck::SA4031: functions are never nil; did you mean to call it?
+never/never.go:52:5:staticcheck::SA4031: functions are never nil; did you mean to call it?
+never/never.go:54:5:staticcheck::SA4031: this nil check is never true
+never/never.go:56:5:staticcheck::SA4031: this nil check is never true
+never/never.go:58:5:staticcheck::SA4031: this nil check is never true
+never/never.go:60:5:staticcheck::SA4031: this nil check is never true
+never/never.go:62:5:staticcheck::SA4031: this nil check is never true
+never/never.go:73:2:staticcheck::SA4031(related information): this is the value of q6
+never/never.go:74:15:staticcheck::SA4031(related information): this is the value of q2
+never/never.go:75:5:staticcheck::SA4031: this nil check is never true
+never/never.go:80:13:staticcheck::SA4031(related information): this is the value of q4
+never/never.go:81:5:staticcheck::SA4031: this nil check is never true
+never/never.go:83:16:staticcheck::SA4031(related information): this is the value of q5
+never/never.go:84:5:staticcheck::SA4031: this nil check is never true
+never/never.go:87:5:staticcheck::SA4031: this nil check is never true
+never/never.go:89:8:staticcheck::SA4031(related information): this is the value of q7
+never/never.go:90:5:staticcheck::SA4031: this nil check is never true
+never/never.go:108:9:staticcheck::SA4031(related information): this is the value of q13
+never/never.go:109:5:staticcheck::SA4031: this nil check is never true
+never/never.go:111:9:staticcheck::SA4031(related information): this is the value of q14
+never/never.go:112:5:staticcheck::SA4031: this nil check is never true
+never/never.go:117:7:staticcheck::SA4031(related information): this is one of the value of c
+never/never.go:117:7:staticcheck::SA4031(related information): this is one of the value of c
+never/never.go:117:7:staticcheck::SA4031(related information): this is one of the value of c
+never/never.go:117:7:staticcheck::SA4031(related information): this is the value of d
+never/never.go:117:7:staticcheck::SA4031(related information): this is the value of e
+never/never.go:119:5:staticcheck::SA4031: this nil check is never true
+never/never.go:121:13:staticcheck::SA4031(related information): this is the value of f
+never/never.go:122:5:staticcheck::SA4031: this nil check is never true
+never/never.go:124:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:128:8:staticcheck::SA4031(related information): this is one of the value of c
+never/never.go:128:8:staticcheck::SA4031(related information): this is one of the value of c
+never/never.go:128:8:staticcheck::SA4031(related information): this is one of the value of c
+never/never.go:130:6:staticcheck::SA4031: this nil check is never true
+never/never.go:137:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:140:6:staticcheck::SA4031: this nil check is always true
+never/never.go:143:10:staticcheck::SA4031(related information): this is one of the value of nilf
+never/never.go:155:8:staticcheck::SA4031(related information): this is the value of x
+never/never.go:156:6:staticcheck::SA4031: this nil check is never true
+never/never.go:162:7:staticcheck::SA4031(related information): this is the value of z
+never/never.go:163:6:staticcheck::SA4031: this nil check is never true
+never/never.go:167:5:staticcheck::SA4031: this nil check is never true
+never/never.go:169:14:staticcheck::SA4031(related information): this is the value of im
+never/never.go:170:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:177:5:staticcheck::SA4031: this nil check is never true
+never/never.go:180:12:staticcheck::SA4031: this nil check is always true
+never/never.go:183:8:staticcheck::SA4031(related information): this is the value of ss
+never/never.go:184:5:staticcheck::SA4031: this nil check is never true
+never/never.go:186:9:staticcheck::SA4031(related information): this is the value of ss2
+never/never.go:187:5:staticcheck::SA4031: this nil check is never true
+never/never.go:215:7:staticcheck::SA4031(related information): this is the value of c
+never/never.go:216:5:staticcheck::SA4031: this nil check is never true
+never/never.go:219:14:staticcheck::SA4031(related information): this is the value of c
+never/never.go:221:6:staticcheck::SA4031: this nil check is never true
+never/never.go:238:10:staticcheck::SA4031(related information): this is the value of y
+never/never.go:239:5:staticcheck::SA4031: this nil check is never true
+never/never.go:241:12:staticcheck::SA4031(related information): this is the value of z
+never/never.go:242:5:staticcheck::SA4031: this nil check is never true
+never/never.go:244:9:staticcheck::SA4031(related information): this is the value of f
+never/never.go:245:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:247:5:staticcheck::SA4031: this nil check is never true
+never/never.go:252:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+never/never.go:257:5:staticcheck::SA4031(related information): this is one of the value of f
+never/never.go:257:5:staticcheck::SA4031(related information): this is one of the value of f
+never/never.go:257:5:staticcheck::SA4031: this nil check is never true
+s1034/s1034.go:10:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:12:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:13:15:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:13:24:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:15:10:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:16:8:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:27:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:29:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:37:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:42:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:47:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:51:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:56:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:58:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:61:4:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:62:4:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:67:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:71:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:79:10:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:81:8:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:87:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:91:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:113:10:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:115:8:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:118:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:123:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:129:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:131:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:133:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:135:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:142:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:146:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:151:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:155:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:160:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:162:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:164:12:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:170:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:172:15:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:181:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch g := g.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:183:7:staticcheck::S1034(related information): could eliminate this type assertion
+s1034/s1034.go:188:9:staticcheck::S1034: assigning the result of this type assertion to a variable (switch i := i.(type)) could eliminate type assertions in switch cases
+s1034/s1034.go:196:7:staticcheck::S1034(related information): could eliminate this type assertion
+sa2002/sa2002.go:10:2:staticcheck::SA2002: the goroutine calls T.Fatal, which must be called in the same goroutine as the test
+sa2002/sa2002.go:11:3:staticcheck::SA2002(related information): call to T.Fatal
+sa2002/sa2002.go:16:2:staticcheck::SA2002: the goroutine calls T.Fatal, which must be called in the same goroutine as the test
+sa2002/sa2002.go:16:2:staticcheck::SA2002: the goroutine calls T.Skipf, which must be called in the same goroutine as the test
+sa2002/sa2002.go:18:4:staticcheck::SA2002(related information): call to T.Fatal
+sa2002/sa2002.go:20:3:staticcheck::SA2002(related information): call to T.Skipf
+sa2002/sa2002.go:28:28:staticcheck::SA2002(related information): call to T.Fatalf
+sa2002/sa2002.go:28:28:staticcheck::SA2002(related information): call to T.Fatalf
+sa2002/sa2002.go:31:2:staticcheck::SA2002: the goroutine calls T.Fatalf, which must be called in the same goroutine as the test
+sa2002/sa2002.go:32:2:staticcheck::SA2002: the goroutine calls T.Fatalf, which must be called in the same goroutine as the test
+sa2002/sa2002.go:46:2:staticcheck::SA2002: the goroutine calls T.SkipNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:46:14:staticcheck::SA2002(related information): call to T.SkipNow
+sa2002/sa2002.go:47:2:staticcheck::SA2002: the goroutine calls T.Skip, which must be called in the same goroutine as the test
+sa2002/sa2002.go:47:14:staticcheck::SA2002(related information): call to T.Skip
+sa2002/sa2002.go:51:2:staticcheck::SA2002: the goroutine calls T.Fatal, which must be called in the same goroutine as the test
+sa2002/sa2002.go:51:14:staticcheck::SA2002(related information): call to T.Fatal
+sa2002/sa2002.go:52:2:staticcheck::SA2002: the goroutine calls T.Fatal, which must be called in the same goroutine as the test
+sa2002/sa2002.go:52:14:staticcheck::SA2002(related information): call to T.Fatal
+sa2002/sa2002.go:59:28:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:62:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:69:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:69:14:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:73:16:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:74:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:76:15:staticcheck::SA2002(related information): call to T.SkipNow
+sa2002/sa2002.go:77:2:staticcheck::SA2002: the goroutine calls T.SkipNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:81:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:81:26:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:101:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:102:3:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:108:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:108:14:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:119:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:119:14:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:122:32:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:122:44:staticcheck::SA2002(related information): call to T.FailNow
+sa2002/sa2002.go:125:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002/sa2002.go:125:14:staticcheck::SA2002(related information): call to T.FailNow
+sa2002more/sa2002more.go:12:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002more/sa2002more.go:12:14:staticcheck::SA2002(related information): call to T.FailNow
+sa2002more/sa2002more.go:29:2:staticcheck::SA2002: the goroutine calls T.Fatal, which must be called in the same goroutine as the test
+sa2002more/sa2002more.go:31:4:staticcheck::SA2002(related information): call to T.Fatal
+sa2002more/sa2002more.go:44:28:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002more/sa2002more.go:44:40:staticcheck::SA2002(related information): call to T.FailNow
+sa2002more/sa2002more.go:46:24:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002more/sa2002more.go:46:36:staticcheck::SA2002(related information): call to T.FailNow
+sa2002more/sa2002more.go:48:33:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002more/sa2002more.go:48:45:staticcheck::SA2002(related information): call to T.FailNow
+sa2002more/sa2002more.go:52:25:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+sa2002more/sa2002more.go:52:37:staticcheck::SA2002(related information): call to T.FailNow
+sa2002more/sa2002more.go:57:3:staticcheck::SA2002: the goroutine calls T.Fatalf, which must be called in the same goroutine as the test
+sa2002more/sa2002more.go:60:6:staticcheck::SA2002(related information): call to T.Fatalf
+sa4023/sa4023.go:15:6:staticcheck::SA4023(related information): example.com/sa4023.get never returns a nil interface value
+sa4023/sa4023.go:15:6:staticcheck::SA4023(related information): example.com/sa4023.get never returns a nil interface value
+sa4023/sa4023.go:15:6:staticcheck::SA4023(related information): example.com/sa4023.get never returns a nil interface value
+sa4023/sa4023.go:15:6:staticcheck::SA4023(related information): example.com/sa4023.get never returns a nil interface value
+sa4023/sa4023.go:15:6:staticcheck::SA4023(related information): example.com/sa4023.get never returns a nil interface value
+sa4023/sa4023.go:15:6:staticcheck::SA4023(related information): example.com/sa4023.get never returns a nil interface value
+sa4023/sa4023.go:15:6:staticcheck::SA4023(related information): example.com/sa4023.get never returns a nil interface value
+sa4023/sa4023.go:17:6:staticcheck::SA4023(related information): example.com/sa4023.two never returns a nil interface value
+sa4023/sa4023.go:19:6:staticcheck::SA4023(related information): example.com/sa4023.many never returns a nil interface value
+sa4023/sa4023.go:19:6:staticcheck::SA4023(related information): example.com/sa4023.many never returns a nil interface value
+sa4023/sa4023.go:23:10:staticcheck::SA4023(related information): (example.com/sa4023.R).get never returns a nil interface value
+sa4023/sa4023.go:23:10:staticcheck::SA4023(related information): (example.com/sa4023.R).get never returns a nil interface value
+sa4023/sa4023.go:23:10:staticcheck::SA4023(related information): (example.com/sa4023.R).get never returns a nil interface value
+sa4023/sa4023.go:23:10:staticcheck::SA4023(related information): (example.com/sa4023.R).get never returns a nil interface value
+sa4023/sa4023.go:24:13:staticcheck::SA4023(related information): (*example.com/sa4023.R).pget never returns a nil interface value
+sa4023/sa4023.go:30:6:staticcheck::SA4023(related information): example.com/sa4023.gen never returns a nil interface value
+sa4023/sa4023.go:33:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:33:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:34:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:34:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:35:5:staticcheck::SA4023: this comparison is always true
+sa4023/sa4023.go:37:12:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:37:19:staticcheck::SA4023: this comparison is always true
+sa4023/sa4023.go:39:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+sa4023/sa4023.go:40:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:41:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+sa4023/sa4023.go:41:2:staticcheck::SA4023(related information): the lhs of the comparison is the 3rd return value of this function call
+sa4023/sa4023.go:42:22:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:42:32:staticcheck::SA4023: this comparison is always true
+sa4023/sa4023.go:43:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:43:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:44:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+sa4023/sa4023.go:45:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:46:6:staticcheck::SA4023(related information): example.com/sa4023.otherFile never returns a nil interface value
+sa4023/sa4023.go:46:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:46:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:47:6:staticcheck::SA4023(related information): example.com/sa4023/dep.Get never returns a nil interface value
+sa4023/sa4023.go:47:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:47:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:48:2:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+sa4023/sa4023.go:49:6:staticcheck::SA4023(related information): example.com/sa4023/dep.Two never returns a nil interface value
+sa4023/sa4023.go:49:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:50:6:staticcheck::SA4023(related information): (example.com/sa4023/dep.R).Get never returns a nil interface value
+sa4023/sa4023.go:50:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:50:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:51:6:staticcheck::SA4023(related information): (*example.com/sa4023/dep.R).PGet never returns a nil interface value
+sa4023/sa4023.go:51:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:51:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:53:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:53:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:54:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:54:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:55:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:55:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:57:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:57:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:59:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:59:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:61:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:63:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:63:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:68:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023/sa4023.go:70:7:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:78:1:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:78:12:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:78:18:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:78:23:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:78:30:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:80:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:82:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:83:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:84:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:85:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:86:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:87:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:88:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:89:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:90:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:92:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:93:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:94:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:95:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:96:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:97:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:98:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:99:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:100:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:101:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:102:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:104:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:105:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:106:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:107:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:108:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:109:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:110:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:111:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:112:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:113:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:114:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:115:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:116:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:118:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:119:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:120:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:121:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:122:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:123:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:124:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:125:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:126:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:127:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:128:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:129:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:130:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:131:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:132:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:133:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:134:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:135:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:136:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:137:25:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:138:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:139:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:140:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:141:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:142:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:143:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:144:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:145:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:146:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:147:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:148:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:156:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:157:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:158:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:159:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:160:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:161:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:162:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:162:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:164:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:166:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:167:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:167:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:169:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:170:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:172:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:177:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:178:18:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:179:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:180:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:180:13:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:181:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:181:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:182:6:staticcheck::SA4023: this comparison is always true
+sa4023/sa4023.go:182:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:184:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:185:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:186:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:186:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:188:7:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:190:7:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:192:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:194:7:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:196:17:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:197:12:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:198:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:198:24:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:199:9:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:199:19:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:205:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:207:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:208:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:208:26:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:208:30:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:209:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:210:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:212:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:216:45:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:216:50:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:218:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:220:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:223:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:225:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:229:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:230:6:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:234:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:234:33:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:236:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:236:50:staticcheck::SA4023: this comparison is never true
+sa4023/sa4023.go:238:12:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023/sa4023.go:238:29:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:11:6:staticcheck::SA4023(related information): example.com/sa4023more.get never returns a nil interface value
+sa4023more/sa4023more.go:11:6:staticcheck::SA4023(related information): example.com/sa4023more.get never returns a nil interface value
+sa4023more/sa4023more.go:13:6:staticcheck::SA4023(related information): example.com/sa4023more.two never returns a nil interface value
+sa4023more/sa4023more.go:13:6:staticcheck::SA4023(related information): example.com/sa4023more.two never returns a nil interface value
+sa4023more/sa4023more.go:26:6:staticcheck::SA4023(related information): example.com/dep.Gen never returns a nil interface value
+sa4023more/sa4023more.go:26:6:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023more/sa4023more.go:26:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:37:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023more/sa4023more.go:38:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:46:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:47:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:48:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:49:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:67:8:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+sa4023more/sa4023more.go:68:5:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:76:24:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+sa4023more/sa4023more.go:76:48:staticcheck::SA4023: this comparison is always true
+sa4023more/sa4023more.go:78:10:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:78:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:83:9:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+sa4023more/sa4023more.go:84:12:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:86:17:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:89:12:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:90:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:91:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:93:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:94:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:95:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:96:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:97:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:98:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:100:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+sa4023more/sa4023more.go:101:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:102:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:103:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:104:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:105:11:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:106:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:107:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:108:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:109:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:110:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:111:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:112:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:113:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:114:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:115:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:116:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:117:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:118:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:119:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:120:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:123:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:123:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:125:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:126:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:128:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:129:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:130:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:131:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:133:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:134:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:135:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:136:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:138:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:139:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:141:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:142:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:144:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:145:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:147:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:148:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:148:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:149:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:149:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:151:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:153:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:155:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:157:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:159:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:161:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:162:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:164:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:166:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:168:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:170:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:172:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:174:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:174:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:176:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:178:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:180:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:180:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:182:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:184:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:186:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:188:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:190:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:191:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:192:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:193:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:194:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:195:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:196:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:197:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:199:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:201:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:202:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:203:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:205:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+sa4023more/sa4023more.go:206:18:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:208:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:211:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:218:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:218:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:219:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:220:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:221:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:222:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:224:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:225:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:227:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:229:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+sa4023more/sa4023more.go:230:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:231:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:233:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:234:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:235:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:237:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:239:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:241:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:243:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:248:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:249:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:251:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:254:12:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:256:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:259:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:259:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:261:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:263:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:266:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:266:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:268:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:270:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:273:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:273:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:278:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:280:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:282:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:287:7:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:289:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:290:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:291:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:292:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:293:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:295:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:308:1:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:313:16:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:314:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:316:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+sa4023more/sa4023more.go:317:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:318:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:319:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:320:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:321:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:322:6:staticcheck::SA4023: this comparison is never true
+sa4023more/sa4023more.go:323:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4023more/sa4023more.go:324:6:staticcheck::SA4023: this comparison is never true
+sa4031/sa4031.go:5:1:staticcheck::SA4031(related information): this is one of the value of f
+sa4031/sa4031.go:8:7:staticcheck::SA4031(related information): this is the value of c
+sa4031/sa4031.go:8:7:staticcheck::SA4031(related information): this is the value of c
+sa4031/sa4031.go:8:7:staticcheck::SA4031(related information): this is the value of c
+sa4031/sa4031.go:9:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:11:7:staticcheck::SA4031(related information): this is the value of m
+sa4031/sa4031.go:12:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:14:8:staticcheck::SA4031(related information): this is the value of ml
+sa4031/sa4031.go:15:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:17:8:staticcheck::SA4031(related information): this is the value of mv
+sa4031/sa4031.go:18:5:staticcheck::SA4031: this nil check is always true
+sa4031/sa4031.go:20:7:staticcheck::SA4031(related information): this is the value of s
+sa4031/sa4031.go:21:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:23:8:staticcheck::SA4031(related information): this is the value of sn
+sa4031/sa4031.go:24:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:26:8:staticcheck::SA4031(related information): this is the value of sl
+sa4031/sa4031.go:27:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:29:8:staticcheck::SA4031(related information): this is the value of se
+sa4031/sa4031.go:30:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:32:7:staticcheck::SA4031(related information): this is the value of p
+sa4031/sa4031.go:33:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:35:8:staticcheck::SA4031(related information): this is the value of q
+sa4031/sa4031.go:36:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:38:6:staticcheck::SA4031(related information): this is the value of r
+sa4031/sa4031.go:40:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:43:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+sa4031/sa4031.go:45:7:staticcheck::SA4031(related information): this is the value of g
+sa4031/sa4031.go:46:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+sa4031/sa4031.go:48:7:staticcheck::SA4031(related information): this is the value of h
+sa4031/sa4031.go:49:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+sa4031/sa4031.go:51:8:staticcheck::SA4031(related information): this is the value of sa
+sa4031/sa4031.go:52:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:55:8:staticcheck::SA4031(related information): this is the value of sb
+sa4031/sa4031.go:56:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:58:11:staticcheck::SA4031(related information): this is the value of fa
+sa4031/sa4031.go:59:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:64:8:staticcheck::SA4031(related information): this is the value of sc
+sa4031/sa4031.go:65:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:67:5:staticcheck::SA4031: functions are never nil; did you mean to call it?
+sa4031/sa4031.go:69:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:71:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:73:6:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:75:10:staticcheck::SA4031(related information): this is the value of mm
+sa4031/sa4031.go:76:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+sa4031/sa4031.go:81:9:staticcheck::SA4031(related information): this is the value of pp
+sa4031/sa4031.go:82:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:84:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:97:7:staticcheck::SA4031(related information): this is one of the value of c
+sa4031/sa4031.go:99:7:staticcheck::SA4031(related information): this is one of the value of c
+sa4031/sa4031.go:101:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:111:7:staticcheck::SA4031(related information): this is one of the value of f
+sa4031/sa4031.go:113:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:115:7:staticcheck::SA4031(related information): this is one of the value of p
+sa4031/sa4031.go:116:6:staticcheck::SA4031(related information): this is one of the value of p
+sa4031/sa4031.go:116:6:staticcheck::SA4031(related information): this is one of the value of p
+sa4031/sa4031.go:117:6:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:124:7:staticcheck::SA4031(related information): this is the value of c
+sa4031/sa4031.go:125:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:127:11:staticcheck::SA4031(related information): this is the value of x
+sa4031/sa4031.go:127:31:staticcheck::SA4031: this nil check is always true
+sa4031/sa4031.go:136:8:staticcheck::SA4031(related information): this is the value of d
+sa4031/sa4031.go:137:6:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:145:7:staticcheck::SA4031(related information): this is the value of s
+sa4031/sa4031.go:146:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:151:22:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+sa4031/sa4031.go:152:5:staticcheck::SA4023: this comparison is never true
+sa4031/sa4031.go:161:13:staticcheck::SA4031(related information): this is the value of a
+sa4031/sa4031.go:161:29:staticcheck::SA4031(related information): this is the value of b
+sa4031/sa4031.go:164:5:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:165:12:staticcheck::SA4031: this nil check is never true
+sa4031/sa4031.go:176:6:staticcheck::SA4031(related information): this is the value of r
+sa4031/sa4031.go:178:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:8:7:staticcheck::SA4031(related information): this is the value of c
+sa4031more/sa4031more.go:9:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:31:7:staticcheck::SA4031(related information): this is the value of c
+sa4031more/sa4031more.go:32:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:39:7:staticcheck::SA4031(related information): this is the value of c
+sa4031more/sa4031more.go:40:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:45:7:staticcheck::SA4031(related information): this is the value of q
+sa4031more/sa4031more.go:46:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:48:10:staticcheck::SA4031(related information): this is the value of r
+sa4031more/sa4031more.go:49:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:53:11:staticcheck::SA4031(related information): this is the value of r
+sa4031more/sa4031more.go:54:8:staticcheck::SA4031(related information): this is the value of a
+sa4031more/sa4031more.go:55:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:57:8:staticcheck::SA4031(related information): this is the value of s
+sa4031more/sa4031more.go:58:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:60:13:staticcheck::SA4031(related information): this is the value of x
+sa4031more/sa4031more.go:60:23:staticcheck::SA4031(related information): this is the value of y
+sa4031more/sa4031more.go:61:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:63:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:65:7:staticcheck::SA4031(related information): this is the value of z
+sa4031more/sa4031more.go:66:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:68:8:staticcheck::SA4031(related information): this is one of the value of w
+sa4031more/sa4031more.go:70:7:staticcheck::SA4031(related information): this is one of the value of w
+sa4031more/sa4031more.go:72:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:74:6:staticcheck::SA4031(related information): this is the value of p
+sa4031more/sa4031more.go:74:9:staticcheck::SA4031(related information): this is the value of q
+sa4031more/sa4031more.go:76:6:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:79:6:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:83:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:85:7:staticcheck::SA4031(related information): this is one of the value of f
+sa4031more/sa4031more.go:87:7:staticcheck::SA4031(related information): this is one of the value of f
+sa4031more/sa4031more.go:89:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:92:5:staticcheck::SA4031: the checked variable contains a function and is never nil; did you mean to call it?
+sa4031more/sa4031more.go:94:7:staticcheck::SA4031(related information): this is the value of k
+sa4031more/sa4031more.go:95:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:98:7:staticcheck::SA4031(related information): this is the value of l
+sa4031more/sa4031more.go:99:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:101:10:staticcheck::SA4031(related information): this is the value of o
+sa4031more/sa4031more.go:101:20:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:105:7:staticcheck::SA4031(related information): this is the value of u
+sa4031more/sa4031more.go:106:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:111:11:staticcheck::SA4031(related information): this is the value of t
+sa4031more/sa4031more.go:111:28:staticcheck::SA4031(related information): this is the value of tt
+sa4031more/sa4031more.go:114:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:116:5:staticcheck::SA4031: this nil check is always true
+sa4031more/sa4031more.go:118:10:staticcheck::SA4031(related information): this is the value of lit
+sa4031more/sa4031more.go:119:5:staticcheck::SA4031: this nil check is never true
+sa4031more/sa4031more.go:121:8:staticcheck::SA4031(related information): this is the value of se
+sa4031more/sa4031more.go:124:5:staticcheck::SA4031: this nil check is never true
+sa9007/sa9007.go:11:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:11:15:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:12:6:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:12:20:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:18:7:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:18:7:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:18:7:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:19:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:20:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:21:12:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:26:2:staticcheck::SA9007(related information): this call to os.UserHomeDir returns the user's home directory, for example <dir>
+sa9007/sa9007.go:27:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire home directory, not a subdirectory therein
+sa9007/sa9007.go:28:2:staticcheck::SA9007(related information): this call to os.UserCacheDir returns the user's cache directory, for example <dir>
+sa9007/sa9007.go:32:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire cache directory, not a subdirectory therein
+sa9007/sa9007.go:34:2:staticcheck::SA9007(related information): this call to os.UserConfigDir returns the user's config directory, for example <dir>
+sa9007/sa9007.go:35:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire config directory, not a subdirectory therein
+sa9007/sa9007.go:57:7:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:59:3:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:66:17:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:66:30:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:75:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:76:3:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:82:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:82:4:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:84:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:84:15:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:86:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:86:22:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:91:21:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:91:34:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:93:9:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:93:22:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:95:12:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:95:25:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007/sa9007.go:102:15:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007/sa9007.go:102:28:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007more/sa9007more.go:12:7:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007more/sa9007more.go:13:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007more/sa9007more.go:25:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007more/sa9007more.go:25:12:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007more/sa9007more.go:26:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007more/sa9007more.go:26:14:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007more/sa9007more.go:27:6:staticcheck::SA9007(related information): this call to os.UserHomeDir returns the user's home directory, for example <dir>
+sa9007more/sa9007more.go:28:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire home directory, not a subdirectory therein
+sa9007more/sa9007more.go:29:6:staticcheck::SA9007(related information): this call to os.UserCacheDir returns the user's cache directory, for example <dir>
+sa9007more/sa9007more.go:30:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire cache directory, not a subdirectory therein
+sa9007more/sa9007more.go:32:5:staticcheck::SA9007(related information): this call to os.UserConfigDir returns the user's config directory, for example <dir>
+sa9007more/sa9007more.go:33:3:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire config directory, not a subdirectory therein
+sa9007more/sa9007more.go:35:2:staticcheck::SA9007(related information): this call to os.UserHomeDir returns the user's home directory, for example <dir>
+sa9007more/sa9007more.go:36:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire home directory, not a subdirectory therein
+sa9007more/sa9007more.go:38:9:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007more/sa9007more.go:39:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007more/sa9007more.go:57:7:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007more/sa9007more.go:58:3:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9007more/sa9007more.go:69:2:staticcheck::SA9007(related information): this call to os.UserHomeDir returns the user's home directory, for example <dir>
+sa9007more/sa9007more.go:70:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire home directory, not a subdirectory therein
+sa9007more/sa9007more.go:82:8:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+sa9007more/sa9007more.go:83:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+sa9008/sa9008.go:10:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:10:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:13:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:18:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:18:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:18:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:18:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:18:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:18:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:20:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:20:18:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:21:7:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:26:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:26:16:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:28:7:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:38:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:38:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:40:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:57:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:57:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:57:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:57:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:59:9:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:60:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:72:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:72:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:75:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:80:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:80:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:80:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:80:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:82:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:84:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:89:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:89:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:90:25:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:107:6:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:107:15:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:110:16:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:118:7:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:118:16:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:120:17:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:128:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:128:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:131:16:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:149:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:149:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:151:15:staticcheck::SA9008: e refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:156:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:156:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:158:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:163:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:163:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:165:16:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:167:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:167:15:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:169:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:191:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:191:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:191:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:191:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:193:3:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:194:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:224:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:224:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:224:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:224:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:226:7:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:227:10:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:232:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:232:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:235:12:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:240:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:240:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:242:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:249:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:250:3:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:252:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008/sa9008.go:259:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008/sa9008.go:259:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008/sa9008.go:261:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:15:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:15:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:17:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:24:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:24:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:27:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:32:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:32:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:34:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:41:6:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:41:15:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:43:12:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:50:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:50:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:52:7:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:58:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:58:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:58:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:58:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:60:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:61:8:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:63:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:63:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:65:14:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:68:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:68:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:68:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:68:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:68:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:68:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:70:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:70:21:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:71:3:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:73:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:73:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:75:3:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:85:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:85:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:85:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:85:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:85:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:85:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:87:3:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:87:7:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:88:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:90:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:90:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:92:13:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:98:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:98:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:100:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:114:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:114:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:114:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:114:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:114:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:114:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:114:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:114:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:114:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:114:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:114:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:114:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:116:10:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:118:12:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:120:15:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:122:7:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:123:12:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:128:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:133:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:133:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:137:11:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:145:7:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:145:16:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:148:13:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:156:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:156:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:156:5:staticcheck::SA9008(related information): this is the variable being read
+sa9008more/sa9008more.go:156:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:156:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:156:14:staticcheck::SA9008(related information): this is the variable being shadowed
+sa9008more/sa9008more.go:158:12:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:159:19:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+sa9008more/sa9008more.go:159:22:staticcheck::SA9008: x refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted
+split/split.go:6:2:staticcheck::SA4031(related information): this is the value of p
+split/split.go:9:5:staticcheck::SA4031: this nil check is never true
+split/split.go:14:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+split/split.go:17:6:staticcheck::SA4023: this comparison is never true
+split/split.go:21:2:staticcheck::SA4031(related information): this is the value of p
+split/split.go:21:2:staticcheck::SA4031(related information): this is the value of q
+split/split.go:24:5:staticcheck::SA4031: this nil check is never true
+split/split.go:26:5:staticcheck::SA4031: this nil check is never true
+split/split.go:33:6:staticcheck::SA4031(related information): this is the value of p
+split/split.go:36:5:staticcheck::SA4031: this nil check is never true
+split/split.go:38:10:staticcheck::SA4031(related information): this is the value of q
+split/split.go:39:5:staticcheck::SA4031: this nil check is never true
+split/split.go:44:8:staticcheck::SA4031(related information): this is the value of r
+split/split.go:45:9:staticcheck::SA4031(related information): this is the value of p
+split/split.go:48:6:staticcheck::SA4031: this nil check is never true
+split/split.go:54:5:staticcheck::SA4031: this nil check is never true
+split/split.go:58:11:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+split/split.go:58:11:staticcheck::SA4031(related information): this is the value of p
+split/split.go:61:5:staticcheck::SA4031: this nil check is never true
+split/split.go:64:6:staticcheck::SA4023: this comparison is never true
+split/split.go:68:8:staticcheck::SA4031(related information): this is the value of p
+split/split.go:71:5:staticcheck::SA4031: this nil check is never true
+typeswitch/typeswitch.go:7:5:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:9:6:staticcheck::SA4023(related information): example.com/typeswitch.get never returns a nil interface value
+typeswitch/typeswitch.go:10:1:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:10:6:staticcheck::SA4023(related information): example.com/typeswitch.two never returns a nil interface value
+typeswitch/typeswitch.go:10:6:staticcheck::SA4023(related information): example.com/typeswitch.two never returns a nil interface value
+typeswitch/typeswitch.go:12:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:13:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:13:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:13:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:13:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:15:7:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:17:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:18:7:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:21:9:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+typeswitch/typeswitch.go:22:7:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:24:18:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:25:10:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:27:6:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:30:13:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:30:20:staticcheck::SA4023: this comparison is always true
+typeswitch/typeswitch.go:37:5:staticcheck::SA4023: this comparison is always true
+typeswitch/typeswitch.go:45:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:62:13:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:62:20:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:67:16:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:67:25:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:69:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:69:13:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:71:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:90:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:90:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:92:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:92:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:94:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:96:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:96:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:98:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:100:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:100:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:102:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:102:11:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:104:5:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+typeswitch/typeswitch.go:106:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:106:13:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:116:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+typeswitch/typeswitch.go:120:11:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:120:18:staticcheck::SA4023: this comparison is always true
+typeswitch/typeswitch.go:128:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:129:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:132:11:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:132:18:staticcheck::SA4023: this comparison is always true
+typeswitch/typeswitch.go:143:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:145:6:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:152:33:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:152:33:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:152:52:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:152:56:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:153:42:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+typeswitch/typeswitch.go:153:64:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:154:16:staticcheck::SA4023: this comparison is always true
+typeswitch/typeswitch.go:154:21:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:157:5:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+typeswitch/typeswitch.go:157:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:162:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:162:18:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:169:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:169:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:171:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:171:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:173:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:173:13:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:175:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:175:12:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:177:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:177:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:179:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:179:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:184:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:184:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:187:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:187:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:189:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:189:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:191:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:191:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:193:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:193:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:195:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:195:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:197:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:197:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:199:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:199:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:201:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:201:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:203:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:203:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:207:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:207:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:209:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:209:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:213:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:213:9:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:216:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:217:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:219:12:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:220:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:223:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:225:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:227:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:228:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:230:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:232:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:235:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:236:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:238:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:239:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:241:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:243:5:staticcheck::SA4023: this comparison is never true
+typeswitch/typeswitch.go:245:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+typeswitch/typeswitch.go:247:5:staticcheck::SA4023: this comparison is never true
+written/written.go:9:5:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:9:5:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:13:6:staticcheck::SA4023(related information): example.com/written.get never returns a nil interface value
+written/written.go:13:6:staticcheck::SA4023(related information): example.com/written.get never returns a nil interface value
+written/written.go:13:6:staticcheck::SA4023(related information): example.com/written.get never returns a nil interface value
+written/written.go:15:6:staticcheck::SA4023(related information): example.com/written.two never returns a nil interface value
+written/written.go:21:6:staticcheck::SA4023: this comparison is never true
+written/written.go:24:6:staticcheck::SA4023: this comparison is never true
+written/written.go:26:6:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+written/written.go:27:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:28:6:staticcheck::SA4023: this comparison is never true
+written/written.go:29:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:30:6:staticcheck::SA4023: this comparison is never true
+written/written.go:32:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:32:6:staticcheck::SA4023: this comparison is never true
+written/written.go:36:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:39:6:staticcheck::SA4023: this comparison is never true
+written/written.go:40:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:42:6:staticcheck::SA4023: this comparison is never true
+written/written.go:43:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:45:6:staticcheck::SA4023: this comparison is never true
+written/written.go:48:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:48:2:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:50:6:staticcheck::SA4023: this comparison is never true
+written/written.go:52:6:staticcheck::SA4023: this comparison is never true
+written/written.go:53:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:53:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:55:6:staticcheck::SA4023: this comparison is never true
+written/written.go:57:6:staticcheck::SA4023: this comparison is never true
+written/written.go:62:14:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:64:7:staticcheck::SA4023: this comparison is never true
+written/written.go:78:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+written/written.go:78:7:staticcheck::SA4023: this comparison is never true
+written/written.go:85:9:staticcheck::SA4023(related information): the lhs of the comparison is the 2nd return value of this function call
+written/written.go:88:7:staticcheck::SA4023: this comparison is never true
+written/written.go:93:2:staticcheck::SA4031(related information): this is the value of p
+written/written.go:95:6:staticcheck::SA4031: this nil check is never true
+written/written.go:97:2:staticcheck::SA4031(related information): this is the value of p
+written/written.go:99:6:staticcheck::SA4031: this nil check is never true
+written/written.go:101:2:staticcheck::SA4031(related information): this is the value of p
+written/written.go:103:6:staticcheck::SA4031: this nil check is never true
+written/written.go:106:9:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+written/written.go:107:7:staticcheck::SA4023: this comparison is never true
+written/written.go:130:7:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+written/written.go:130:7:staticcheck::SA4023: this comparison is never true
+written/written.go:132:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+written/written.go:134:7:staticcheck::SA4023: this comparison is never true; the lhs of the comparison has been assigned a concretely typed value
+written/written.go:136:7:staticcheck::SA4023: this comparison is never true
+written/written.go:139:8:staticcheck::SA4031(related information): this is the value of c
+written/written.go:140:6:staticcheck::SA4031: this nil check is never true
+written/written.go:146:7:staticcheck::SA4031(related information): this is the value of c
+written/written.go:146:7:staticcheck::SA4031(related information): this is the value of c
+written/written.go:147:5:staticcheck::SA4031: this nil check is never true
+written/written.go:149:5:staticcheck::SA4031: this nil check is never true

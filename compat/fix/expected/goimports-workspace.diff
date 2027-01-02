@@ -1,0 +1,43 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh goimports-workspace
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/goimports-workspace/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/nested/a.go
++++ b/nested/a.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"os"
+ 
+-	"example.com/lib/def"
++	nested "example.com/lib/def"
+ )
+ 
+ var _ = os.Args
+--- a/replaced/a.go
++++ b/replaced/a.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"os"
+ 
+-	"example.com/repl/k"
++	chosen "example.com/repl/k"
+ )
+ 
+ var _ = os.Args
+--- a/used/a.go
++++ b/used/a.go
+@@ -3,7 +3,7 @@
+ import (
+ 	"os"
+ 
+-	"example.com/lib/go-odd"
++	strange "example.com/lib/go-odd"
+ )
+ 
+ var _ = os.Args

@@ -1,0 +1,33 @@
+# Golden case: misspell-rules-uk-restricted.
+#
+# The sources of misspell-rules with the other locale, comments only.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - misspell
+  settings:
+    misspell:
+      locale: UK
+      mode: restricted
+      ignore-rules:
+        - ReciEve
+        - occured
+      extra-words:
+        - typo: Fobar
+          correction: FooBar
+        - typo: seperate
+          correction: separated
+        - typo: occured
+          correction: occurring
+        - typo: normalisque
+          correction: normalizque
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

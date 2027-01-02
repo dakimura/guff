@@ -1,0 +1,9 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+types/types.go  crates/guff-staticcheck/tests/testdata/render/types.go
+simple/simple.go  crates/guff-staticcheck/tests/testdata/render/simple.go
+quickfix/quickfix.go  crates/guff-staticcheck/tests/testdata/render/quickfix.go
+static/static.go  crates/guff-staticcheck/tests/testdata/render/static.go
+terms/terms.go  crates/guff-staticcheck/tests/testdata/render/terms.go
+fixes/fixes.go  crates/guff-staticcheck/tests/testdata/render/fixes.go
+parens/parens.go  crates/guff-staticcheck/tests/testdata/render/parens.go

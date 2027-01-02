@@ -113,7 +113,7 @@ tree_compiles() {
 for case_dir in "$CASES_DIR"/*/; do
   name="$(basename "$case_dir")"
   [[ -n "$CASE_FILTER" && "$name" != "$CASE_FILTER" ]] && continue
-  [[ -f "$case_dir/config.yml" ]] || die "$name: missing config.yml"
+  config="$(case_config "$name" "$case_dir")" || exit 1
   [[ -f "$case_dir/sources.txt" ]] || die "$name: missing sources.txt"
   [[ -f "$case_dir/go.mod" ]] || die "$name: missing go.mod"
   SELECTED=$((SELECTED + 1))
@@ -148,7 +148,7 @@ for case_dir in "$CASES_DIR"/*/; do
         env "GOLANGCI_LINT_CACHE=$gcl_cache" \
           ${case_env[@]+"${case_env[@]}"} \
           "$GOLANGCI" run \
-          -c "$case_dir/config.yml" \
+          -c "$config" \
           --fix \
           --issues-exit-code 0 \
           --allow-parallel-runners \
@@ -198,7 +198,7 @@ for case_dir in "$CASES_DIR"/*/; do
       "GUFF_DEBUG_ILL_TYPED=1" \
       ${case_env[@]+"${case_env[@]}"} \
       "$GUFF" run \
-      -c "$case_dir/config.yml" \
+      -c "$config" \
       --fix \
       --issues-exit-code 0 \
       --no-cache \

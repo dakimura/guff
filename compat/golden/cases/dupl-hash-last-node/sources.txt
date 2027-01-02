@@ -1,0 +1,7 @@
+# Materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+#
+# The fixtures the guff-dupl unit test reads.
+differs/a.go  crates/guff-dupl/tests/testdata/dupl/hash-last-node/differs/a.go
+earlier/a.go  crates/guff-dupl/tests/testdata/dupl/hash-last-node/earlier/a.go
+single/a.go  crates/guff-dupl/tests/testdata/dupl/hash-last-node/single/a.go

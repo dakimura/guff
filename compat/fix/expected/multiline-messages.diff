@@ -1,0 +1,230 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh multiline-messages
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/multiline-messages/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/critic/critic.go
++++ b/critic/critic.go
+@@ -226,6 +226,7 @@
+ 			i++
+ 		}
+ 	}
++
+ 	const lo, hi = 1, 2
+ 	if n < lo && n > hi {
+ 		println()
+--- a/decls/decls.go
++++ b/decls/decls.go
+@@ -2,23 +2,27 @@
+ package decls
+ 
+ func joined() {
+-	var a struct {
+-		// x is documented.
+-		x int // trailing
+-		/* y */ y int
+-	}
+-	var b interface {
+-		// M is documented.
+-		M() // trailing
+-	}
+-	var c int
++	var (
++		a struct {
++			// x is documented.
++			x int // trailing
++			y int
++		}
++		b interface {
++			// M is documented.
++			M() // trailing
++		}
++		c int
++	)
+ 
+ 	// The doc of a declaration stays where it is.
+-	var d int
+-	var e = func() int {
+-		// free
+-		return 1 // trailing
+-	}
++	var (
++		d int
++		e = func() int {
++
++			return 1
++		}
++	)
+ 
+ 	_, _, _, _, _ = a, b, c, d, e
+ }
+--- a/mixed/mixed.go
++++ b/mixed/mixed.go
+@@ -24,13 +24,10 @@
+ }
+ 
+ func errs(err error, w struct{ e error }) error {
+-	if err ==
+-		w.
+-			e {
++	if errors.Is(err, w.e) {
+ 		return nil
+ 	}
+-	if err != w. // c
+-			e {
++	if !errors.Is(err, w.e) {
+ 		return nil
+ 	}
+ 	return errors.New("a" +
+@@ -55,17 +52,16 @@
+ 		1))
+ 	fmt.
+ 		Println(fmt.Sprintf("%d", 1))
+-	s.
+-		sb.WriteString(fmt.Sprintf("%d", 1))
+-	s.sb.WriteString(fmt.Sprintf("%d %d", 1,
+-		2))
++	fmt.Fprintf(s.
++		sb, "%d", 1)
++	fmt.Fprintf(s.sb, "%d %d", 1,
++		2)
+ 	t.
+ 		Error(fmt.Sprintf("%d", 1))
+ 	(t).Error(fmt.Sprintf("%d", 2))
+-	_ = errors.New(fmt.Sprintf("%d",
+-		1))
+-	_ = errors.
+-		New(fmt.Sprintf("%d", 1))
++	_ = fmt.Errorf("%d",
++		1)
++	_ = fmt.Errorf("%d", 1)
+ }
+ 
+ func counts(a []int, i int) {
+@@ -95,7 +91,7 @@
+ 	for range 3 {
+ 		d.in.
+ 			ctx = context.Background()
+-		d.in.ctx = context.WithValue(d.in.ctx, d, 1)
++		d.in.ctx := context.WithValue(d.in.ctx, d, 1)
+ 	}
+ 	for range 3 {
+ 		d.in.
+@@ -105,7 +101,7 @@
+ 	}
+ 	for range 3 {
+ 		(ctx) = context.Background()
+-		ctx = context.WithValue(ctx, d, 1)
++		ctx := context.WithValue(ctx, d, 1)
+ 	}
+ }
+ 
+--- a/modern/modern.go
++++ b/modern/modern.go
+@@ -3,6 +3,7 @@
+ package modern
+ 
+ import (
++	"maps"
+ 	"strings"
+ 
+ 	"example.com/golden/dep"
+@@ -11,47 +12,39 @@
+ type pair struct{ src, dst map[string]int }
+ 
+ func copies(p pair, f func(int, int) map[string]int) {
+-	for k, v := range p.
+-		src {
+-		p.dst[k] = v
+-	}
+-	for k, v := range f(1,
+-		2) {
+-		p.dst[k] = v
+-	}
+-	for k, v := range p.src { // c1
+-		// c2
+-		p.dst[k] = v // c3
+-	}
++	maps.Copy(p.dst, p.
++		src)
++	maps.Copy(p.dst, f(1,
++		2))
++	// c1
++	// c2
++	// c3
++	maps.Copy(p.dst, p.src)
+ }
+ 
+ func bounds(a, b int, f func(int, int) int) int {
+-	x := f(a,
+-		b)
+-	if x < b {
+-		x = b
+-	}
+-	y := a // y
+-	if y > b+
+-		1 {
++	x := max(f(a,
++		b), b)
++	y := min(
++		// y
++		a,
+ 		// smaller
+-		y = b +
+-			1
+-	}
++		b+
++			1)
+ 	return x + y
+ }
+ 
+ func seqs(s string, f func(int, int) string) {
+-	for _, p := range strings.Split(s,
++	for p := range strings.SplitSeq(s,
+ 		",") {
+ 		_ = p
+ 	}
+-	for _, p := range strings.Split(f(1,
++	for p := range strings.SplitSeq(f(1,
+ 		2), ",") {
+ 		_ = p
+ 	}
+-	for _, p := range strings. // c
+-					Fields(s) {
++	for p := range strings. // c
++				FieldsSeq(s) {
+ 		_ = p
+ 	}
+ }
+@@ -66,5 +59,4 @@
+ 	return false
+ }
+ 
+-var inlined = dep.
+-	Old + dep.Old
++var inlined = dep.New + dep.New
+--- a/suitehelper/suite_test.go
++++ b/suitehelper/suite_test.go
+@@ -16,6 +16,8 @@
+ }
+ 
+ func (s *S) two() {
++	s.T().Helper()
++
+ 	s.T().
+ 		Helper()
+ 	s.True(true)
+@@ -27,6 +29,8 @@
+ }
+ 
+ func (s *S) four() {
++	s.T().Helper()
++
+ 	(s.T()).Helper()
+ 	s.True(true)
+ }

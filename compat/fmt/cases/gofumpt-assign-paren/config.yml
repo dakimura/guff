@@ -1,0 +1,7 @@
+# The break behind `:=` is looked at while the parentheses still stand, so the one
+# inside them stays.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

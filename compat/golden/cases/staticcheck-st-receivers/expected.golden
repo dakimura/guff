@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-st-receivers
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-st-receivers/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+st1006/receivers/receivers.go:8:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1006/receivers/receivers.go:8:15:staticcheck::ST1016: methods on the same type should have the same receiver name (seen 1x "this", 5x "self")
+st1006/receivers/receivers.go:9:7:staticcheck::ST1006: receiver name should not be an underscore, omit the name if it is unused
+st1006/receivers/receivers.go:16:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1006/receivers/receivers.go:17:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1006/receivers/receivers.go:37:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1006/receivers/receivers.go:38:7:staticcheck::ST1006: receiver name should not be an underscore, omit the name if it is unused
+st1006/receivers/receivers.go:39:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1006/receivers/receivers.go:40:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1006/receivers/receivers.go:62:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1006/receivers/receivers.go:67:7:staticcheck::ST1006: receiver name should be a reflection of its identity; don't use generic names such as "this" or "self"
+st1016/alias/alias.go:20:13:staticcheck::ST1016: methods on the same type should have the same receiver name (seen 1x "a", 1x "b")
+st1016/alias/alias.go:30:13:staticcheck::ST1016: methods on the same type should have the same receiver name (seen 1x "a", 1x "b")
+st1016/alias/alias.go:45:14:staticcheck::ST1016: methods on the same type should have the same receiver name (seen 1x "p", 1x "q", 2x "r")
+st1016/alias/alias_more.go:3:14:staticcheck::ST1016: methods on the same type should have the same receiver name (seen 1x "a", 1x "b")

@@ -2,3 +2,4 @@
 # Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
 upstream/d/d.go  crates/guff-govet/tests/testdata/upstream-x-tools-v0.53/nilness/d/d.go
 shapes/typeset.go  crates/guff-govet/tests/testdata/nilness/typeset.go
+panicnil/panicnil.go  crates/guff-govet/tests/testdata/nilness/panicnil.go

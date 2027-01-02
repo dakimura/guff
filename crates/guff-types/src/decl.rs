@@ -47,6 +47,7 @@ use crate::operand::Operand;
 use crate::predicates::{is_const_type, is_type_param, is_valid};
 use crate::typelists::bind_tparams;
 use crate::typeparam::{new_type_param, set_constraint};
+use crate::version::{go1_18, go1_23, go1_9};
 use crate::ObjectId;
 use guff::ast::{Field, FieldList, Ident, InterfaceType};
 
@@ -358,6 +359,7 @@ impl Checker {
             // type inference).
             let target = self.new_target(obj.typ(&self.objects));
             self.expr_with_target(&mut x, init, target);
+            self.invalidate_for(obj, typ_ptr.is_some(), &mut x);
             self.init_var(obj, &mut x, "variable declaration");
             return;
         }
@@ -374,7 +376,7 @@ impl Checker {
                 self.set_var_typ(l, t);
             }
         }
-        self.init_vars(lhs, std::slice::from_ref(init), None);
+        self.init_vars(lhs, std::slice::from_ref(init), None, typ_ptr.is_some());
     }
 
     /// Type-check a local declaration statement (`const` / `var` / `type`
@@ -542,7 +544,7 @@ impl Checker {
                                 self.set_var_typ(obj, t);
                             }
                         }
-                        self.init_vars(&lhs, &vs.values, None);
+                        self.init_vars(&lhs, &vs.values, None, vs.ty.is_some());
                     }
 
                     self.process_delayed(top);
@@ -637,11 +639,23 @@ impl Checker {
     ///
     /// Equivalent to `Checker.typeDecl` (non-generic subset).
     fn type_decl(&mut self, obj: ObjectId, tdecl: &TypeSpec) {
+        // First type parameter, if any.
+        let ty_pos = crate::util::start_pos(crate::stmt::unparen(&tdecl.ty)).0 as u32;
+        let tparam0 = tdecl
+            .type_params
+            .as_ref()
+            .and_then(|fl| fl.list.first())
+            .map(|f| f.pos().0 as u32);
+
         // alias declaration: `type T = U`, possibly generic (`type A[P any] = B[P]`,
         // go1.24). The Alias is allocated before the RHS is checked — it
         // back-fills obj.typ, and a generic alias needs somewhere to hang its
         // type parameters while the RHS that mentions them is resolved.
         if tdecl.assign.is_valid() {
+            // The highest requirement first, and only one of the two.
+            let version_ok = tparam0
+                .is_none_or(|at| self.verify_versionf(at, &go1_23(), "generic type alias"))
+                && self.verify_versionf(tdecl.name.pos().0 as u32, &go1_9(), "type alias");
             let alias = new_alias(&mut self.types, &mut self.objects, obj, None);
 
             let has_tparams = tdecl
@@ -669,6 +683,9 @@ impl Checker {
             }
 
             alias_set_rhs(&mut self.types, alias, rhs);
+            if version_ok {
+                self.later_verify_constraint_use(ty_pos, rhs);
+            }
             if has_tparams {
                 self.close_scope();
             }
@@ -676,6 +693,7 @@ impl Checker {
         }
 
         // type definition or generic type declaration: `type T[P ...] U`.
+        let version_ok = tparam0.is_none_or(|at| self.verify_versionf(at, &go1_18(), "type parameter"));
         // Create the named type up-front (it back-fills obj.typ) so the RHS can
         // refer to T recursively.
         let named = new_named(&mut self.types, &mut self.objects, obj, None, Vec::new());
@@ -711,6 +729,9 @@ impl Checker {
         }
 
         let rhs = self.typ(&tdecl.ty);
+        if version_ok {
+            self.later_verify_constraint_use(ty_pos, rhs);
+        }
 
         // spec: "In a type definition the given type cannot be a type
         // parameter." (go.dev/issue/45639)
@@ -777,6 +798,19 @@ impl Checker {
             self.close_scope();
         }
 
+    }
+
+    /// `type T pkg.Constraint` needs go1.18, checked once `rhs` is complete.
+    fn later_verify_constraint_use(&mut self, pos: u32, rhs: TypeId) {
+        if self.allow_version(&go1_18()) {
+            return;
+        }
+        self.later(move |c| {
+            if c.is_imported_constraint(rhs) {
+                let msg = format!("using type constraint {}", c.type_str(rhs));
+                c.version_errorf(pos, &go1_18(), msg);
+            }
+        });
     }
 
     /// `Checker.cycleError(makeObjList(path[start:]), 0)` from `validType`:
@@ -1026,7 +1060,7 @@ impl Checker {
     /// Attach the methods collected for `obj` (during object collection) to its
     /// named type, reporting duplicate method names.
     ///
-    /// Equivalent to `Checker.collectMethods` (minus `checkFieldUniqueness`).
+    /// Equivalent to `Checker.collectMethods`.
     fn collect_methods(&mut self, obj: ObjectId) {
         let methods = match self.methods.remove(&obj) {
             Some(m) => m,
@@ -1040,6 +1074,9 @@ impl Checker {
             _ => return,
         };
 
+        // Delayed: base may not be fully set up yet (go.dev/issue/52529).
+        self.later(move |check| check.check_field_uniqueness(base));
+
         // Use an objset to detect duplicate method names. Seed it with any
         // pre-existing methods (additional package files may add to an
         // already type-checked type).
@@ -1051,7 +1088,7 @@ impl Checker {
         }
 
         for m in methods {
-            if let Some(_alt) = mset.insert(&self.objects, &self.packages, m) {
+            if let Some(alt) = mset.insert(&self.objects, &self.packages, m) {
                 let on = obj.name(&self.objects).to_string();
                 let mn = m.name(&self.objects).to_string();
                 self.error(
@@ -1059,13 +1096,41 @@ impl Checker {
                     Code::DuplicateMethod,
                     format!("method {}.{} already declared", on, mn),
                 );
+                if let Some(e) = self.errors.last_mut() {
+                    e.at = alt.pos(&self.objects);
+                }
                 continue;
             }
             add_method(&mut self.types, &self.objects, base, m);
         }
+    }
 
-        // DEFERRED: checkFieldUniqueness(base) via check.later — struct
-        // field-vs-method name clash detection.
+    /// "If the base type is a struct type, the non-blank method and field
+    /// names must be distinct." The error is at the method, the other
+    /// declaration at the field.
+    ///
+    /// Equivalent to `Checker.checkFieldUniqueness`.
+    fn check_field_uniqueness(&mut self, base: TypeId) {
+        let fields = match self.types.get(base.underlying(&self.types)) {
+            TypeData::Struct(s) => s.fields(),
+            _ => return,
+        };
+        let methods: crate::hash::HashMap<&str, ObjectId> = (0..named_num_methods(&self.types, base))
+            .map(|i| named_method(&self.types, base, i))
+            .map(|m| (m.name(&self.objects), m))
+            .collect();
+        let clashes: Vec<(ObjectId, ObjectId)> = fields
+            .iter()
+            .filter_map(|&f| Some((*methods.get(f.name(&self.objects))?, f)))
+            // Two unexported names of different packages are not the same.
+            .filter(|(m, f)| m.id(&self.objects, &self.packages) == f.id(&self.objects, &self.packages))
+            .collect();
+        for (m, f) in clashes {
+            // The field of an instance (`type T P[int]`) has no position.
+            let f = crate::object::var::var_origin(&self.objects, f);
+            let msg = format!("field and method with the same name {}", f.name(&self.objects));
+            self.error_with_alt_decl(m.pos(&self.objects), Code::DuplicateFieldAndMethod, msg, f);
+        }
     }
 }
 

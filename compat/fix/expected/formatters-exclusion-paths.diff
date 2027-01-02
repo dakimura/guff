@@ -1,0 +1,114 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh formatters-exclusion-paths
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/formatters-exclusion-paths/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/fmtexcl/anchored/a.go
++++ b/fmtexcl/anchored/a.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // Anchored: `^fmtexcl/anchored/` matches from the start of the relative path.
+-func  Anchored() { // recieve
++func Anchored() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  AnchoredNolint() {} //nolint:gofmt
++func AnchoredNolint() {}
+--- a/fmtexcl/case_folded.go
++++ b/fmtexcl/case_folded.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // Folded: `(?i)CASE_` ignores case.
+-func  Folded() { // recieve
++func Folded() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  FoldedNolint() {} //nolint:gofmt
++func FoldedNolint() {}
+--- a/fmtexcl/escaped.go
++++ b/fmtexcl/escaped.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // Escaped: `escaped\.go` is a dot, not any character.
+-func  Escaped() { // recieve
++func Escaped() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  EscapedNolint() {} //nolint:gofmt
++func EscapedNolint() {}
+--- a/fmtexcl/escapedxgo.go
++++ b/fmtexcl/escapedxgo.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // NotADot: an unescaped dot would match here; the escaped one does not.
+-func  NotADot() { // recieve
++func NotADot() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  NotADotNolint() {} //nolint:gofmt
++func NotADotNolint() {} //nolint:gofmt
+--- a/fmtexcl/nested/fmtexcl/anchored/b.go
++++ b/fmtexcl/nested/fmtexcl/anchored/b.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // NotAtStart: the same words further in are not at the start, so this is reported.
+-func  NotAtStart() { // recieve
++func NotAtStart() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  NotAtStartNolint() {} //nolint:gofmt
++func NotAtStartNolint() {} //nolint:gofmt
+--- a/fmtexcl/one_or_two.go
++++ b/fmtexcl/one_or_two.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // Alternative: the second alternative of `/(two|one)_.*`.
+-func  Alternative() { // recieve
++func Alternative() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  AlternativeNolint() {} //nolint:gofmt
++func AlternativeNolint() {}
+--- a/fmtexcl/plain.go
++++ b/fmtexcl/plain.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // Plain: no pattern matches.
+-func  Plain() { // recieve
++func Plain() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  PlainNolint() {} //nolint:gofmt
++func PlainNolint() {} //nolint:gofmt
+--- a/fmtexcl/uppercase.go
++++ b/fmtexcl/uppercase.go
+@@ -3,8 +3,8 @@
+ import "os"
+ 
+ // NotFolded: `UPPERCASE` does not.
+-func  NotFolded() { // recieve
++func NotFolded() { // receive
+ 	os.Remove("x")
+ }
+ 
+-func  NotFoldedNolint() {} //nolint:gofmt
++func NotFoldedNolint() {} //nolint:gofmt

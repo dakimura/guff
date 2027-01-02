@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-syntax-testfile
+# Produced by running golangci-lint on compat/golden/cases/typecheck-syntax-testfile/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+p.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-syntax-testfile [github.com/dakimura/guff/compat/golden/cases/typecheck-syntax-testfile.test]\n./p_test.go:5:25: syntax error: unexpected { in parameter list; possibly missing comma or )\n./p_test.go:6:1: syntax error: unexpected } after top level declaration
+p_test.go:5:25:typecheck::missing ',' in parameter list
+p_test.go:6:1:typecheck::expected ')', found '}'

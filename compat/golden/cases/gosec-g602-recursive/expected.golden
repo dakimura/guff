@@ -1,0 +1,24 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gosec-g602-recursive
+# Produced by running golangci-lint on compat/golden/cases/gosec-g602-recursive/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+recursive/recursive.go:12:14:gosec:low:G602: slice index out of range
+recursive/recursive.go:14:13:gosec:low:G602: slice index out of range
+recursive/recursive.go:16:31:gosec:low:G602: slice bounds out of range
+recursive/recursive.go:18:31:gosec:low:G602: slice bounds out of range
+recursive/recursive.go:20:31:gosec:low:G602: slice bounds out of range
+recursive/recursive.go:31:11:gosec:low:G602: slice index out of range
+recursive/recursive.go:33:14:gosec:low:G602: slice bounds out of range
+recursive/recursive.go:33:32:gosec:low:G602: slice bounds out of range
+recursive/recursive.go:38:11:gosec:low:G602: slice index out of range
+recursive/recursive.go:40:15:gosec:low:G602: slice bounds out of range
+recursive/recursive.go:53:10:gosec:low:G602: slice index out of range
+recursive/recursive.go:53:24:gosec:low:G602: slice index out of range
+recursive/recursive.go:53:30:gosec:low:G602: slice bounds out of range
+recursive/recursive.go:57:35:gosec:low:G602: slice index out of range
+recursive/recursive.go:69:10:gosec:low:G602: slice index out of range
+recursive/recursive.go:77:36:gosec:low:G602: slice index out of range

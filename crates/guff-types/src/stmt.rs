@@ -822,23 +822,21 @@ impl Checker {
             let vtyp = v.typ.unwrap_or_else(|| self.invalid_type());
             // Snapshot the previously-seen types for this key to avoid holding
             // a borrow of `seen` across the `Identical` calls on `self.types`.
-            let prev: Vec<TypeId> = seen
-                .get(&key)
-                .map(|list| list.iter().map(|(t, _)| *t).collect())
-                .unwrap_or_default();
-            let dup = prev.iter().any(|&other| {
+            let prev: Vec<(TypeId, u32)> = seen.get(&key).cloned().unwrap_or_default();
+            let dup = prev.iter().find(|&&(other, _)| {
                 identical(&mut self.types, &self.objects, &self.packages, vtyp, other)
             });
-            if dup {
+            if let Some(&(_, first)) = dup {
                 let vs = self.operand_string_of(&v);
-                self.error(
-                    e.pos().0 as u32,
+                self.error_with_parts(
+                    crate::util::start_pos(e).0 as u32,
                     Code::DuplicateCase,
                     format!("duplicate case {} in expression switch", vs),
+                    &[(first, "previous case".to_string())],
                 );
                 continue;
             }
-            seen.entry(key).or_default().push((vtyp, e.pos().0 as u32));
+            seen.entry(key).or_default().push((vtyp, crate::util::err_pos(crate::util::syntax_pos(e), e.pos())));
         }
     }
 
@@ -889,8 +887,8 @@ impl Checker {
                 }
             }
             // Look for duplicate types (quadratic, but type switches are small).
-            for (other, _pos) in seen.iter() {
-                let dup = match (t, *other) {
+            for &(other, first) in seen.iter() {
+                let dup = match (t, other) {
                     (None, None) => true,
                     (Some(a), Some(b)) => {
                         identical(&mut self.types, &self.objects, &self.packages, a, b)
@@ -902,15 +900,16 @@ impl Checker {
                         Some(ty) => self.type_str(ty),
                         None => "nil".to_string(),
                     };
-                    self.error(
-                        e.pos().0 as u32,
+                    self.error_with_parts(
+                        crate::util::start_pos(e).0 as u32,
                         Code::DuplicateCase,
                         format!("duplicate case {} in type switch", ts),
+                        &[(first, "previous case".to_string())],
                     );
                     continue 'outer;
                 }
             }
-            seen.push((t, e.pos().0 as u32));
+            seen.push((t, crate::util::start_pos(e).0 as u32));
             if let Some(sx) = sx {
                 if let Some(ty) = t {
                     self.type_assertion(e, sx, ty, true);
@@ -1083,7 +1082,7 @@ impl Checker {
                         // Upstream prints the expression `s.X`, not the operand.
                         let (xs, ts) = (expr_string(&s.x), self.type_str(xtyp));
                         self.error(
-                            s.x.pos().0 as u32,
+                            crate::util::start_pos(&s.x).0 as u32,
                             Code::NonNumericIncDec,
                             format!(
                                 "invalid operation: {}{} (non-numeric type {})",
@@ -1119,7 +1118,8 @@ impl Checker {
                 self.expr(&mut ch, &s.chan_);
                 self.generic_expr(&mut val, &s.value, None);
                 if ch.mode != OperandMode::Invalid && val.mode != OperandMode::Invalid {
-                    if let Some(elem) = self.chan_elem(s.arrow.0 as u32, &ch, false) {
+                    // types2 reports at the statement's start (go/types: the `<-`).
+                    if let Some(elem) = self.chan_elem(crate::util::err_pos(guff::position::Pos(ch.pos()), s.arrow), &ch, false) {
                         self.assignment(&mut val, Some(elem), "send");
                     }
                 }
@@ -1136,7 +1136,7 @@ impl Checker {
                 self.expr(&mut x, &s.cond);
                 if x.mode != OperandMode::Invalid && !self.all_boolean(x.typ) {
                     self.error(
-                        s.cond.pos().0 as u32,
+                        crate::util::start_pos(&s.cond).0 as u32,
                         Code::InvalidCond,
                         "non-boolean condition in if statement",
                     );
@@ -1167,7 +1167,7 @@ impl Checker {
                     self.expr(&mut x, cond);
                     if x.mode != OperandMode::Invalid && !self.all_boolean(x.typ) {
                         self.error(
-                            cond.pos().0 as u32,
+                            crate::util::start_pos(cond).0 as u32,
                             Code::InvalidCond,
                             "non-boolean condition in for statement",
                         );
@@ -1285,16 +1285,29 @@ impl Checker {
                         }
                         if let Some(alt) = self.lookup(&name) {
                             if alt != obj {
-                                self.error(
+                                // go/types describes the result here, not
+                                // `alt`, at whose position the line is.
+                                let cur = self.pkg;
+                                let decl = crate::typestring::object_string(
+                                    &self.types,
+                                    &self.objects,
+                                    &self.packages,
+                                    obj,
+                                    Some(&move |p, parena: &crate::arena::PackageArena| {
+                                        crate::format::qualifier(cur, p, parena)
+                                    }),
+                                );
+                                self.error_with_parts(
                                     s.return_.0 as u32,
                                     Code::OutOfScopeResult,
                                     format!("result parameter {} not in scope at return", name),
+                                    &[(alt.pos(&self.objects), format!("inner declaration of {decl}"))],
                                 );
                             }
                         }
                     }
                 } else {
-                    self.init_vars(&res, &s.results, Some(s.return_.0 as u32));
+                    self.init_vars(&res, &s.results, Some(s.return_.0 as u32), true);
                 }
             }
 
@@ -1320,14 +1333,14 @@ impl Checker {
                     } else if k.is_none() && s.key.is_some() {
                         let xs = self.operand_string_of(&x);
                         self.error(
-                            s.key.as_ref().unwrap().pos().0 as u32,
+                            crate::util::start_pos(s.key.as_ref().unwrap()).0 as u32,
                             Code::InvalidIterVar,
                             format!("range over {} permits no iteration variables", xs),
                         );
                     } else if v.is_none() && s.value.is_some() {
                         let xs = self.operand_string_of(&x);
                         self.error(
-                            s.value.as_ref().unwrap().pos().0 as u32,
+                            crate::util::start_pos(s.value.as_ref().unwrap()).0 as u32,
                             Code::InvalidIterVar,
                             format!("range over {} permits only one iteration variable", xs),
                         );
@@ -1443,7 +1456,7 @@ impl Checker {
                                 if !is_integer(&self.types, typ) {
                                     let ts = self.type_str(typ);
                                     self.error(
-                                        lhs_e.pos().0 as u32,
+                                        crate::util::start_pos(lhs_e).0 as u32,
                                         Code::InvalidRangeExpr,
                                         format!("cannot use iteration variable of type {}", ts),
                                     );

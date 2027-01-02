@@ -12,7 +12,8 @@ pub struct Pattern {
     pub root: Node,
     /// AST kind names (`"RangeStmt"`, …) that may initiate a match.
     pub entry_kinds: Vec<&'static str>,
-    pub bindings: Vec<String>,
+    /// Binding names, by [`Binding::idx`].
+    pub bindings: std::sync::Arc<[String]>,
     /// When the pattern root is a [`Node::CallExpr`] whose `Fun` is only
     /// [`Node::Symbol`](s), the resolved symbols for typeindex fast-path
     /// matching (port of Go `Pattern.RootCallSymbols`).

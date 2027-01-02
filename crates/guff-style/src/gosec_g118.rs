@@ -40,7 +40,7 @@
 //! The SSA program and the `SrcFuncs` list come from [`crate::gosec_ssa`],
 //! which builds them once for every SSA-based gosec analyzer.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use guff::token::Token;
 use guff::Pos;
@@ -233,8 +233,9 @@ pub(crate) fn collect_g118(
     };
 
     // gosec keys its issues by position and keeps the first, so a `for` loop
-    // whose header is also a `context.WithCancel` line reports once.
-    let mut issues: HashMap<Pos, &'static str> = HashMap::new();
+    // whose header is also a `context.WithCancel` line reports once. It then
+    // ranges over that map; here the order is fixed, by position.
+    let mut issues: BTreeMap<Pos, &'static str> = BTreeMap::new();
 
     for &fid in src_funcs {
         let func = prog.functions.get(fid);
@@ -256,7 +257,7 @@ pub(crate) fn collect_g118(
     }
 }
 
-fn add_issue(issues: &mut HashMap<Pos, &'static str>, pos: Pos, what: &'static str) {
+fn add_issue(issues: &mut BTreeMap<Pos, &'static str>, pos: Pos, what: &'static str) {
     if !pos.is_valid() {
         return;
     }
@@ -568,7 +569,7 @@ fn detect_unsafe_goroutines(
     fid: FuncId,
     func: &Function,
     context_values: &HashSet<Value>,
-    issues: &mut HashMap<Pos, &'static str>,
+    issues: &mut BTreeMap<Pos, &'static str>,
 ) {
     let prog = ctx.prog;
     for (_, block) in func.live_blocks() {
@@ -683,7 +684,7 @@ fn detect_lost_cancel(
     ctx: &Ctx<'_>,
     fid: FuncId,
     func: &Function,
-    issues: &mut HashMap<Pos, &'static str>,
+    issues: &mut BTreeMap<Pos, &'static str>,
 ) {
     for (_, block) in func.live_blocks() {
         for &iid in &block.instrs {
@@ -1114,7 +1115,7 @@ fn detect_loops_without_cancellation_guard(
     ctx: &Ctx<'_>,
     func: &Function,
     context_values: &HashSet<Value>,
-    issues: &mut HashMap<Pos, &'static str>,
+    issues: &mut BTreeMap<Pos, &'static str>,
 ) {
     if context_values.is_empty() || func.blocks.is_empty() {
         return;
@@ -1272,7 +1273,7 @@ fn build_region(
     let mut pos = guff::NO_POS;
     for &b in &scc {
         if !pos.is_valid() {
-            if let Some(&iid) = first_real_instr(func, b) {
+            if let Some(&iid) = func.blocks.get(b).instrs.first() {
                 pos = func.pos(iid);
             }
         }
@@ -1289,9 +1290,6 @@ fn build_region(
     }
     if !pos.is_valid() {
         for &iid in &func.blocks.get(root).instrs {
-            if matches!(func.instrs.get(iid), InstrData::DebugRef(_)) {
-                continue;
-            }
             if func.pos(iid).is_valid() {
                 pos = func.pos(iid);
                 break;
@@ -1303,14 +1301,4 @@ fn build_region(
         has_external_exit,
         pos,
     }
-}
-
-/// `block.Instrs[0]` as a `buildssa` build would see it: guff's SSA carries
-/// `DebugRef` pseudo-instructions that `ssa.BuilderMode(0)` never emits.
-fn first_real_instr(func: &Function, b: BlockId) -> Option<&InstrId> {
-    func.blocks
-        .get(b)
-        .instrs
-        .iter()
-        .find(|&&iid| !matches!(func.instrs.get(iid), InstrData::DebugRef(_)))
 }

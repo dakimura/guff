@@ -1,0 +1,14 @@
+version: "2"
+
+# Whatever the order here, gofumpt runs before gci: it puts the standard library
+# first, and gci is told to put it last.
+formatters:
+  enable:
+    - gci
+    - gofumpt
+  settings:
+    gci:
+      custom-order: true
+      sections:
+        - default
+        - standard

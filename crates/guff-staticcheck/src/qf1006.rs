@@ -15,76 +15,25 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{Expr, ForStmt, Stmt};
-use guff::node_mask;
-use guff::token::Token;
-use guff::walk::NodeRef;
+use guff::commentmap::{node_end, node_pos};
 use guff_analysis::passes::inspect;
 use guff_analysis::{
-    AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
+    matches, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
+use guff_pattern::{must_parse, Pattern};
 
+use crate::astutil::negate_de_morgan;
 use crate::render::render_expr;
 
-/// Negate an expression for a loop condition (non-recursive De Morgan for `&&`/`||`).
-fn negate_expr(expr: &Expr) -> String {
-    match expr {
-        Expr::UnaryExpr(u) if u.op == Token::NOT => render_expr(&u.x),
-        Expr::BinaryExpr(b) => match b.op {
-            Token::EQL => format!("{} != {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::NEQ => format!("{} == {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::LSS => format!("{} >= {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::GTR => format!("{} <= {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::LEQ => format!("{} > {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::GEQ => format!("{} < {}", render_expr(&b.x), render_expr(&b.y)),
-            Token::LAND => format!("{} || {}", negate_expr(&b.x), negate_expr(&b.y)),
-            Token::LOR => format!("{} && {}", negate_expr(&b.x), negate_expr(&b.y)),
-            _ => format!("!({})", render_expr(expr)),
-        },
-        Expr::ParenExpr(_) => format!("!{}", render_expr(expr)),
-        Expr::Ident(_) | Expr::SelectorExpr(_) | Expr::CallExpr(_) | Expr::IndexExpr(_) => {
-            format!("!{}", render_expr(expr))
-        }
-        _ => format!("!({})", render_expr(expr)),
-    }
-}
+static PAT: OnceLock<Pattern> = OnceLock::new();
 
-fn is_break_only(body: &guff::ast::BlockStmt) -> bool {
-    if body.list.len() != 1 {
-        return false;
-    }
-    matches!(
-        &body.list[0],
-        Stmt::BranchStmt(b) if b.tok == Token::BREAK && b.label.is_none()
-    )
-}
-
-fn check_for(for_stmt: &ForStmt, pending: &mut Vec<(u32, u32, u32, String)>) {
-    if for_stmt.init.is_some() || for_stmt.cond.is_some() || for_stmt.post.is_some() {
-        return;
-    }
-    if for_stmt.body.list.is_empty() {
-        return;
-    }
-    let if_stmt = &for_stmt.body.list[0];
-    let Stmt::IfStmt(if_) = if_stmt else {
-        return;
-    };
-    if if_.init.is_some() || if_.else_.is_some() {
-        return;
-    }
-    if !is_break_only(&if_.body) {
-        return;
-    }
-    let negated = negate_expr(&if_.cond);
-    // Insert after `for` (3 bytes).
-    let insert_pos = for_stmt.for_.0 as u32 + 3;
-    pending.push((
-        if_stmt.pos().0 as u32,
-        if_stmt.end().0 as u32,
-        insert_pos,
-        format!(" {negated}"),
-    ));
+/// `checkForLoopIfBreak`.
+fn pat() -> &'static Pattern {
+    PAT.get_or_init(|| {
+        must_parse(
+            r#"(ForStmt nil nil nil if@(IfStmt nil cond (BranchStmt "BREAK" nil) nil):_)"#,
+        )
+    })
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -94,11 +43,22 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .clone();
 
     let mut pending: Vec<(u32, u32, u32, String)> = Vec::new();
-    inspect.preorder_typed(node_mask!(ForStmt), pass.files(), |node| {
-        let NodeRef::ForStmt(for_stmt) = node else {
-            return;
+    matches(pass, &inspect, pat(), |node, m| {
+        let bound = |name| m.state.get(name);
+        let (Some(if_), Some(cond)) = (
+            bound("if").and_then(|v| v.as_node()),
+            bound("cond").and_then(|v| v.as_expr()),
+        ) else {
+            return true;
         };
-        check_for(for_stmt, &mut pending);
+        pending.push((
+            node_pos(if_).0 as u32,
+            node_end(if_).0 as u32,
+            // `node.Pos() + len("for")`
+            node_pos(node).0 as u32 + 3,
+            format!(" {}", render_expr(pass, &negate_de_morgan(cond, false))),
+        ));
+        true
     });
 
     for (if_pos, if_end, insert_pos, cond_text) in pending {

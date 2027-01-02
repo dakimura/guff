@@ -505,9 +505,9 @@ impl InspectResult {
     }
 
     /// Visit every AST node in each file once, in preorder.
-    pub fn preorder<F>(&self, files: &[File], f: F)
+    pub fn preorder<'a, F>(&self, files: &'a [File], f: F)
     where
-        F: FnMut(NodeRef<'_>),
+        F: FnMut(NodeRef<'a>),
     {
         self.preorder_typed(NodeMask::ALL, files, f);
     }
@@ -529,9 +529,11 @@ impl InspectResult {
     /// [`NodeMask::ALL`], which is how a migration is checked: one binary, two
     /// runs, and any silently-narrow mask anywhere shows up as a findings diff
     /// on real code. See [`masks_enabled`].
-    pub fn preorder_typed<F>(&self, mask: NodeMask, files: &[File], f: F)
+    ///
+    /// The nodes live as long as `files`, so a callback may keep them.
+    pub fn preorder_typed<'a, F>(&self, mask: NodeMask, files: &'a [File], f: F)
     where
-        F: FnMut(NodeRef<'_>),
+        F: FnMut(NodeRef<'a>),
     {
         let mask = if *MASKS_ENABLED { mask } else { NodeMask::ALL };
         if *PREORDER_ENABLED {
@@ -551,9 +553,9 @@ impl InspectResult {
     /// counters are only read under `GUFF_DEBUG_CACHE`) and exist so the arms
     /// can't disagree about what counts as work.
     #[inline]
-    fn visit_masked<F>(&self, mask: NodeMask, files: &[File], mut f: F) -> (u64, u64, Arm)
+    fn visit_masked<'a, F>(&self, mask: NodeMask, files: &'a [File], mut f: F) -> (u64, u64, Arm)
     where
-        F: FnMut(NodeRef<'_>),
+        F: FnMut(NodeRef<'a>),
     {
         let mut scanned: u64 = 0;
         let mut hits: u64 = 0;
@@ -690,9 +692,9 @@ impl InspectResult {
     /// call. The counters are plain locals published once at the end — no
     /// atomics per node.
     #[cold]
-    fn preorder_counted<F>(&self, mask: NodeMask, files: &[File], f: F)
+    fn preorder_counted<'a, F>(&self, mask: NodeMask, files: &'a [File], f: F)
     where
-        F: FnMut(NodeRef<'_>),
+        F: FnMut(NodeRef<'a>),
     {
         let guard = DepthGuard::enter();
         let start = (guard.0 == 0).then(std::time::Instant::now);

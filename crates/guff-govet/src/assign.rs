@@ -6,16 +6,18 @@ use std::sync::OnceLock;
 
 use guff::ast::{AssignStmt, Expr, IndexExpr};
 use guff::node_mask;
+use guff::position::Pos;
 use guff::token::Token;
 use guff::walk::NodeRef;
 use guff_analysis::passes::inspect;
 use guff_analysis::{
     refactor, AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix,
+    TextEdit,
 };
 use guff_types::arena::TypeData;
 
-use crate::expreq::{expr_equal, same_node_kind, unparen};
-use crate::govet_util::{format_expr, no_effects};
+use crate::expreq::unparen;
+use crate::govet_util::{no_effects, same_format, ExprFormatter};
 
 fn is_map_index(pass: &Pass<'_>, e: &Expr) -> bool {
     let Expr::IndexExpr(IndexExpr { x, .. }) = unparen(e) else {
@@ -30,7 +32,7 @@ fn is_map_index(pass: &Pass<'_>, e: &Expr) -> bool {
     let Some(t) = info.types.get(&x.id()).map(|tv| tv.typ) else {
         return false;
     };
-    matches!(artifacts.types.get(t), TypeData::Map(_))
+    matches!(artifacts.types.get(t.underlying(&artifacts.types)), TypeData::Map(_))
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -39,6 +41,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .ok_or_else(|| "assign requires inspect analyzer".to_string())?
         .clone();
 
+    let mut fmt = ExprFormatter::default();
     let mut pending = Vec::new();
     inspect.preorder_typed(node_mask!(AssignStmt), pass.files(), |n| {
         let NodeRef::AssignStmt(AssignStmt { tok, lhs, rhs, .. }) = n else {
@@ -48,76 +51,74 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             return;
         }
         let mut exprs = Vec::new();
-        for (l, r) in lhs.iter().zip(rhs) {
-            // Upstream's guard is a conjunction of four tests, and guff had
-            // only the map one. `NoEffects` keeps `a[f()] = a[f()]` out (the
-            // suggested fix would delete two calls), and the node-kind test
-            // keeps `x = (x)` out (the text comparison below runs through
-            // go/printer, which erases the parentheses).
-            if !no_effects(pass, l) || !no_effects(pass, r) {
-                continue;
+        let mut edits = Vec::new();
+        // The start of the current run of self-assignments, on either side.
+        let mut run_start: Option<(Pos, Pos)> = None;
+        for (i, (l, r)) in lhs.iter().zip(rhs).enumerate() {
+            // Upstream's tests in the cheapest order. The two sides have to be
+            // the same kind of node before their texts are compared: go/printer
+            // writes `((x))` as `(x)`.
+            let is_self_assign = std::mem::discriminant(l) == std::mem::discriminant(r)
+                && same_format(pass, &mut fmt, l, r)
+                && !is_map_index(pass, l)
+                && no_effects(pass, l)
+                && no_effects(pass, r);
+            if is_self_assign {
+                exprs.push(fmt.format(pass, l));
+                if run_start.is_none() {
+                    // A run takes the comma before it, or, when it opens the
+                    // statement, the one after it.
+                    run_start = Some(match i {
+                        0 => (l.pos(), r.pos()),
+                        _ => (lhs[i - 1].end(), rhs[i - 1].end()),
+                    });
+                }
+            } else if let Some((from_l, from_r)) = run_start.take() {
+                let (to_l, to_r) = if from_l == lhs[0].pos() {
+                    (l.pos(), r.pos())
+                } else {
+                    (lhs[i - 1].end(), rhs[i - 1].end())
+                };
+                edits.extend([deletion(from_l, to_l), deletion(from_r, to_r)]);
             }
-            if is_map_index(pass, l) {
-                continue;
-            }
-            if !same_node_kind(l, r) || !expr_equal(l, r) {
-                continue;
-            }
-            // Upstream names the operand with `analysisutil.Format(lhs)`, not
-            // with the identifier: `s.f = s.f` reports "self-assignment of s.f".
-            // guff printed "_" for everything that was not a bare ident.
-            exprs.push(format_expr(pass, l));
         }
         if exprs.is_empty() {
             return;
         }
-        // Upstream removes the whole statement when *every* part of it is a
-        // self-assignment, and edits the redundant lhs/rhs runs otherwise.
-        // Only the first is done here: the run form has to splice out
-        // intervening commas, and getting that half-right writes worse code
-        // than leaving the finding unfixed.
-        let span = (exprs.len() == lhs.len())
-            .then(|| {
-                Some((
-                    lhs[0].pos().0 as u32,
-                    rhs.last()?.end().0 as u32,
-                ))
-            })
-            .flatten();
-        pending.push((
-            lhs[0].pos().0 as u32,
-            format!("self-assignment of {}", exprs.join(", ")),
-            span,
-        ));
-    });
-
-    for (pos, message, span) in pending {
-        let text_edits = span
-            .and_then(|(from, to)| {
-                let file = refactor::enclosing_file(pass, from)?;
-                Some(refactor::delete_with_line(
-                    file,
-                    refactor::file_source(pass, file),
-                    from,
-                    to,
-                ))
-            })
-            .unwrap_or_default();
-        if text_edits.is_empty() {
-            pass.reportf(pos, message);
-            continue;
+        let (pos, end) = (lhs[0].pos(), rhs[rhs.len() - 1].end());
+        if let Some((from_l, from_r)) = run_start {
+            edits.extend([deletion(from_l, lhs[lhs.len() - 1].end()), deletion(from_r, end)]);
         }
-        pass.report(Diagnostic {
-            pos,
-            message,
+        if exprs.len() == lhs.len() {
+            // Nothing else is assigned: the statement goes.
+            edits = refactor::enclosing_file(pass, pos.0 as u32)
+                .map(|file| refactor::delete_stmt(pass, file, pos.0 as u32, end.0 as u32))
+                .unwrap_or_default();
+        }
+        pending.push(Diagnostic {
+            pos: pos.0 as u32,
+            message: format!("self-assignment of {}", exprs.join(", ")),
             suggested_fixes: vec![SuggestedFix {
                 message: "Remove self-assignment".into(),
-                text_edits,
+                text_edits: edits,
             }],
             ..Diagnostic::default()
         });
+    });
+
+    for diagnostic in pending {
+        pass.report(diagnostic);
     }
     Ok(None)
+}
+
+fn deletion(from: Pos, to: Pos) -> TextEdit {
+    TextEdit {
+        pos: from.0 as u32,
+        end: to.0 as u32,
+        new_text: String::new(),
+        empty_non_nil: false,
+    }
 }
 
 pub fn analyzer() -> &'static Analyzer {

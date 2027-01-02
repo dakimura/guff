@@ -1,0 +1,10 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+CheckPrintf/CheckPrintf.go  crates/guff-staticcheck/tests/testdata/upstream-v0.8.2/sa5009/testdata/go1.0/CheckPrintf/CheckPrintf.go
+types/types.go    crates/guff-staticcheck/tests/testdata/sa5009/types.go
+misc/misc.go      crates/guff-staticcheck/tests/testdata/sa5009/misc.go
+spread/spread.go  crates/guff-staticcheck/tests/testdata/sa5009/spread.go
+ir/ir.go          crates/guff-staticcheck/tests/testdata/sa5009/ir.go
+xerr/xerr.go      crates/guff-staticcheck/tests/testdata/sa5009/xerrors.go
+stub/go.mod       compat/golden/cases/staticcheck-sa5009/xerrors.go.mod
+stub/xerrors.go   crates/guff-staticcheck/tests/testdata/sa5009/stub/golang.org/x/xerrors/xerrors.go

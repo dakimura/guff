@@ -27,6 +27,6 @@ a.go:40:8: cannot use generic type G[T any] without instantiation
 a.go:41:9: cannot use generic type G without instantiation
 a.go:42:11: cannot use generic type G[T any] without instantiation
 a.go:43:5: cannot use generic type G without instantiation
-a.go:44:8: not enough arguments in call to id
+a.go:44:5: not enough arguments in call to id
 	have ()
 	want (T)

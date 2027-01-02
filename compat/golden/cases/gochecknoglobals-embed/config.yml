@@ -1,0 +1,13 @@
+# Golden case: gochecknoglobals-embed.
+#
+# Which variables a `//go:embed` exempts: the linter parses only the files that may have one.
+version: "2"
+
+linters:
+  default: none
+  enable: [gochecknoglobals]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

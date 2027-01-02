@@ -103,6 +103,7 @@ mod tests {
             column,
             source_lines: source.map(|s| vec![s.into()]),
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

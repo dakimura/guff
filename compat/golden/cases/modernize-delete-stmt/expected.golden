@@ -1,0 +1,33 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh modernize-delete-stmt
+# Produced by running golangci-lint on compat/golden/cases/modernize-delete-stmt/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+m/a.go:13:3:modernize::forvar: copying variable is unneeded
+m/a.go:16:25:modernize::forvar: copying variable is unneeded
+m/a.go:17:33:modernize::forvar: copying variable is unneeded
+m/a.go:21:3:modernize::forvar: copying variable is unneeded
+m/a.go:21:11:modernize::forvar: copying variable is unneeded
+m/a.go:25:3:modernize::forvar: copying variable is unneeded
+m/a.go:29:6:modernize::forvar: copying variable is unneeded
+m/a.go:34:14:modernize::forvar: copying variable is unneeded
+m/a.go:50:6:modernize::forvar: copying variable is unneeded
+m/a.go:59:2:modernize::waitgroupgo: Goroutine creation can be simplified using WaitGroup.Go
+m/a.go:64:2:modernize::waitgroupgo: Goroutine creation can be simplified using WaitGroup.Go
+m/a.go:66:2:modernize::waitgroupgo: Goroutine creation can be simplified using WaitGroup.Go
+m/a.go:69:13:modernize::waitgroupgo: Goroutine creation can be simplified using WaitGroup.Go
+m/a.go:73:2:modernize::waitgroupgo: Goroutine creation can be simplified using WaitGroup.Go
+m/a.go:77:3:modernize::waitgroupgo: Goroutine creation can be simplified using WaitGroup.Go
+m/a.go:87:5:modernize::errorsastype: errors.As can be simplified using AsType[*fs.PathError]
+m/a.go:91:5:modernize::errorsastype: errors.As can be simplified using AsType[*fs.PathError]
+m/a.go:95:5:modernize::errorsastype: errors.As can be simplified using AsType[*fs.PathError]
+m/a.go:98:35:modernize::errorsastype: errors.As can be simplified using AsType[*fs.PathError]
+m/a.go:102:6:modernize::errorsastype: errors.As can be simplified using AsType[*fs.PathError]
+m/a_test.go:9:17:modernize::testingcontext: context.WithCancel can be modernized using t.Context
+m/a_test.go:15:17:modernize::testingcontext: context.WithCancel can be modernized using t.Context
+m/a_test.go:19:43:modernize::testingcontext: context.WithCancel can be modernized using t.Context
+m/a_test.go:24:17:modernize::testingcontext: context.WithCancel can be modernized using t.Context
+m/a_test.go:30:17:modernize::testingcontext: context.WithCancel can be modernized using t.Context

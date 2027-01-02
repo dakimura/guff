@@ -1,0 +1,9 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+dep/dep.go  crates/guff-style/tests/testdata/unparam/reachgate/dep/dep.go
+foreignvalue/foreignvalue.go  crates/guff-style/tests/testdata/unparam/reachgate/foreignvalue/foreignvalue.go
+twostep/twostep.go  crates/guff-style/tests/testdata/unparam/reachgate/twostep/twostep.go
+genericfunc/genericfunc.go  crates/guff-style/tests/testdata/unparam/reachgate/genericfunc/genericfunc.go
+instonly/instonly.go  crates/guff-style/tests/testdata/unparam/reachgate/instonly/instonly.go
+invoke/invoke.go  crates/guff-style/tests/testdata/unparam/reachgate/invoke/invoke.go
+foreignholds/foreignholds.go  crates/guff-style/tests/testdata/unparam/reachgate/foreignholds/foreignholds.go

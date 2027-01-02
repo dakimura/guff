@@ -30,6 +30,7 @@
 //!   `ParseUint`, not `strconv.ParseInt`, so a local function of that name is
 //!   read as a bit-size-bounded parse.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use guff::token::Token;
@@ -797,30 +798,34 @@ pub(crate) struct RangeAnalyzer<'a> {
     prog: &'a Program,
     func: &'a Function,
     /// `Instruction.Block()`, which guff-ssa does not store on the instruction.
-    block_of: HashMap<InstrId, BlockId>,
+    /// Filled on first use: most functions have no conversion that asks.
+    block_of: OnceCell<HashMap<InstrId, BlockId>>,
     cache: HashMap<RangeCacheKey, RangeResult>,
     depth: u32,
 }
 
 impl<'a> RangeAnalyzer<'a> {
     pub(crate) fn new(prog: &'a Program, func: &'a Function) -> Self {
-        let mut block_of = HashMap::new();
-        for (bid, block) in func.live_blocks() {
-            for &iid in &block.instrs {
-                block_of.insert(iid, bid);
-            }
-        }
         Self {
             prog,
             func,
-            block_of,
+            block_of: OnceCell::new(),
             cache: HashMap::new(),
             depth: 0,
         }
     }
 
     fn instr_block(&self, iid: InstrId) -> Option<BlockId> {
-        self.block_of.get(&iid).copied()
+        let block_of = self.block_of.get_or_init(|| {
+            let mut block_of = HashMap::new();
+            for (bid, block) in self.func.live_blocks() {
+                for &iid in &block.instrs {
+                    block_of.insert(iid, bid);
+                }
+            }
+            block_of
+        });
+        block_of.get(&iid).copied()
     }
 
     fn is_uint(&self, v: Value) -> bool {

@@ -1,11 +1,13 @@
 //! Enabled revive rules and per-rule arguments.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use guff_analysis::Pass;
 
+use crate::filefilter::FileFilter;
 use crate::settings::{RuleArgument, Settings};
 
 thread_local! {
@@ -130,8 +132,7 @@ pub const EXTENDED_RULES: &[&str] = &[
 
 /// The configured Go version (`run.go`), without cloning the whole rule list.
 ///
-/// Version-gated rules ask this on every run, and [`effective_settings`] copies
-/// every rule's arguments to answer it.
+/// Version-gated rules ask this on every run.
 pub fn configured_go_version(pass: &Pass<'_>) -> Option<String> {
     if let Some(s) = pass.settings::<Settings>("revive") {
         return s.go.clone();
@@ -139,11 +140,14 @@ pub fn configured_go_version(pass: &Pass<'_>) -> Option<String> {
     THREAD_SETTINGS.with(|slot| slot.borrow().as_ref().and_then(|s| s.go.clone()))
 }
 
-pub fn effective_settings(pass: &Pass<'_>) -> Settings {
+/// The settings of this run, borrowed from the pass. Only the test hook's are
+/// copied: a package asks about a hundred times, and a copy holds every rule's
+/// arguments and `exclude` list (PERF_TASKS_V9 §V9-153).
+pub fn effective_settings<'a>(pass: &'a Pass<'_>) -> Cow<'a, Settings> {
     if let Some(s) = pass.settings::<Settings>("revive") {
-        return s.clone();
+        return Cow::Borrowed(s);
     }
-    THREAD_SETTINGS.with(|slot| slot.borrow().clone().unwrap_or_default())
+    Cow::Owned(THREAD_SETTINGS.with(|slot| slot.borrow().clone().unwrap_or_default()))
 }
 
 /// Rules guff implements that the pinned upstream does not have yet.
@@ -203,10 +207,11 @@ const SEVERITY_ERROR: &str = "error";
 
 /// Parsed `exclude` lists, keyed by rule name.
 ///
-/// Built once per package: `ParseFileFilter` compiles a regular expression per
-/// entry, and telegraf's `exported` alone carries twenty-three of them.
-pub fn rule_excludes(pass: &Pass<'_>) -> std::collections::HashMap<String, Vec<crate::filefilter::FileFilter>> {
-    let mut out = std::collections::HashMap::new();
+/// The filters themselves are built once per process: `ParseFileFilter`
+/// compiles a regular expression per entry, and telegraf's `exported` alone
+/// carries twenty-three of them.
+pub fn rule_excludes(pass: &Pass<'_>) -> HashMap<String, Vec<Arc<FileFilter>>> {
+    let mut out = HashMap::new();
     let settings = effective_settings(pass);
     let Some(rules) = settings.rules.as_ref() else {
         return out;
@@ -217,10 +222,7 @@ pub fn rule_excludes(pass: &Pass<'_>) -> std::collections::HashMap<String, Vec<c
         }
         out.insert(
             rule.name.clone(),
-            rule.exclude
-                .iter()
-                .map(|e| crate::filefilter::FileFilter::parse(e))
-                .collect(),
+            rule.exclude.iter().map(|e| crate::filefilter::cached(e)).collect(),
         );
     }
     out
@@ -310,24 +312,6 @@ pub fn banned_characters(pass: &Pass<'_>) -> Vec<String> {
     rule_arg_strings(pass, "banned-characters")
 }
 
-/// `arguments: [{ max: 350, skipComments: true, skipBlankLines: true }]`.
-///
-/// Upstream takes a k,v map here and errors on a bare int, so guff reading
-/// argument 0 as an integer meant every valid config left the limit at 0 —
-/// which this rule treats as "no limit", i.e. the rule was off.
-pub fn file_length_limit_max(pass: &Pass<'_>) -> usize {
-    let Some(map) = rule_arg_map(pass, "file-length-limit", 0) else {
-        return 0;
-    };
-    map.iter()
-        .find(|(k, _)| is_rule_option(k, "max"))
-        .and_then(|(_, v)| match v {
-            RuleArgument::Integer(n) => usize::try_from(*n).ok(),
-            _ => None,
-        })
-        .unwrap_or(0)
-}
-
 /// All arguments of `name` that are strings, in order.
 pub fn rule_arg_strings(pass: &Pass<'_>, name: &str) -> Vec<String> {
     rule_arguments(pass, name)
@@ -382,7 +366,7 @@ pub fn allow_regex_pattern(pass: &Pass<'_>, rule: &str) -> Option<String> {
 /// An unparsable pattern is upstream's second start-up error; here it falls
 /// back to the default, so a bad config cannot turn the rule into a crash.
 pub struct AllowRegex {
-    regex: regex::Regex,
+    regex: crate::util::GoRegex,
     /// The configured pattern, when one was given and compiled — this is what
     /// the "…to match <regex>" message interpolates.
     pub configured: Option<String>,
@@ -390,21 +374,15 @@ pub struct AllowRegex {
 
 impl AllowRegex {
     pub fn new(pass: &Pass<'_>, rule: &str) -> Self {
-        static DEFAULT: OnceLock<regex::Regex> = OnceLock::new();
-        let default = DEFAULT.get_or_init(|| regex::Regex::new("^_$").expect("valid regex"));
-        match allow_regex_pattern(pass, rule) {
-            Some(pattern) => match regex::Regex::new(&pattern) {
-                Ok(regex) => Self {
-                    regex,
-                    configured: Some(pattern),
-                },
-                Err(_) => Self {
-                    regex: default.clone(),
-                    configured: None,
-                },
+        let configured = allow_regex_pattern(pass, rule)
+            .and_then(|pattern| Some((crate::util::go_regex(&pattern)?, pattern)));
+        match configured {
+            Some((regex, pattern)) => Self {
+                regex,
+                configured: Some(pattern),
             },
             None => Self {
-                regex: default.clone(),
+                regex: crate::util::go_regex("^_$").expect("valid regex"),
                 configured: None,
             },
         }
@@ -417,28 +395,24 @@ impl AllowRegex {
     }
 }
 
-pub fn string_format_rules(pass: &Pass<'_>) -> Vec<(String, String, String)> {
-    let args = rule_arguments(pass, "string-format");
-    let mut out = Vec::new();
-    for arg in args {
-        let RuleArgument::List(items) = arg else {
-            continue;
-        };
-        if items.len() < 3 {
-            continue;
-        }
-        let Some(RuleArgument::String(scope)) = items.first() else {
-            continue;
-        };
-        let Some(RuleArgument::String(regex)) = items.get(1) else {
-            continue;
-        };
-        let Some(RuleArgument::String(message)) = items.get(2) else {
-            continue;
-        };
-        out.push((scope.clone(), regex.clone(), message.clone()));
-    }
-    out
+/// The arguments of `string-format`: scopes, pattern and, if there are more, the
+/// message and the rest.
+pub fn string_format_rules(pass: &Pass<'_>) -> Vec<Vec<String>> {
+    rule_arguments(pass, "string-format")
+        .into_iter()
+        .filter_map(|arg| {
+            let RuleArgument::List(items) = arg else {
+                return None;
+            };
+            items
+                .into_iter()
+                .map(|item| match item {
+                    RuleArgument::String(s) => Some(s),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn extended_test_arguments(name: &str) -> Vec<RuleArgument> {
@@ -505,6 +479,7 @@ pub fn extended_test_settings() -> Settings {
         // one too (revive v1.17.0).
         go: Some("1.25".to_string()),
         directives: Vec::new(),
+        config_error: None,
     }
 }
 

@@ -19,9 +19,9 @@ use notify_debouncer_mini::{new_debouncer, DebouncedEventKind};
 
 use guff_runner::IssueCache;
 
-use crate::format::print_issues_with;
+use crate::format::print_issues;
 use crate::{
-    prepare_linter_run, run_format_checks, run_format_checks_raw, run_linters_on_graph,
+    prepare_linter_run, run_format_checks, run_linters_on_graph,
     LintOptions, PreparedLint, RunError,
 };
 
@@ -108,15 +108,16 @@ pub fn run_watch(opts: &LintOptions) -> Result<i32, RunError> {
         }
 
         // Drain events until we have a actionable batch.
-        let changes = wait_for_changes(&rx)?;
-        let class = classify_changes(&changes, &prepared.graph);
-        if !matches!(class, ChangeClass::Ignore) {
-            // The source lines printed under issues are read once per file
-            // and kept; the next pass must read the edited files again.
-            crate::exclude::clear_source_cache();
-        }
+        let class = loop {
+            let changes = wait_for_changes(&rx)?;
+            if let Some(class) = classify_changes(&changes, &prepared.graph) {
+                break class;
+            }
+        };
+        // The source lines printed under issues are read once per file
+        // and kept; the next pass must read the edited files again.
+        crate::exclude::clear_source_cache();
         match class {
-            ChangeClass::Ignore => continue,
             ChangeClass::Content(paths) => {
                 if crate::debug::enabled() {
                     eprintln!(
@@ -156,18 +157,10 @@ fn run_one_pass(
 
     if let Some(fmt_cfg) = &opts.formatters {
         let tfmt = Instant::now();
-        let fmt_issues = if fmt_cfg.fix {
-            // The formatters rewrite files the issue cache hashed, so what it
-            // saw of them no longer tells the nolint index anything (V9-80).
-            result.filter.set_files_without_nolint(Default::default());
-            run_format_checks(fmt_cfg, &opts.filter)?
-        } else {
-            run_format_checks_raw(fmt_cfg)?
-        };
+        run_format_checks(fmt_cfg)?.report(fmt_cfg, &result.packages, &mut issues)?;
         if timing {
             eprintln!("guff: phase format_checks {:.2}s", tfmt.elapsed().as_secs_f64());
         }
-        issues.extend(fmt_issues);
     }
 
     let issues = result.filter_issues(issues);
@@ -177,7 +170,8 @@ fn run_one_pass(
 
     let tp = Instant::now();
     let mut out = io::stdout();
-    print_issues_with(&opts.out_formats, &opts.printer, &issues, &mut out).map_err(RunError::Io)?;
+    print_issues(&opts.out_formats, &issues, &mut out)
+        .map_err(|e| RunError::Failure(e.to_string(), crate::EXIT_RUN_FAILURE))?;
     let _ = out.flush();
     if timing {
         eprintln!("guff: phase print {:.2}s", tp.elapsed().as_secs_f64());
@@ -213,17 +207,20 @@ fn reclaim_and_invalidate(prepared: &mut PreparedLint, paths: &[PathBuf]) -> Res
 }
 
 enum ChangeClass {
-    Ignore,
     Content(Vec<PathBuf>),
     Structural,
 }
 
+/// What a batch of changes asks for; `None` if no change is to a linted file.
 fn classify_changes(
     paths: &[PathBuf],
     graph: &crate::MetadataGraph,
-) -> ChangeClass {
+) -> Option<ChangeClass> {
     let mut content = Vec::new();
     let mut structural = false;
+    // The graph holds cgo's failure. Its cause is in a `.go` file, or in one cgo
+    // reads (a missing header).
+    let cgo_failed = graph.all_packages.iter().chain(&graph.roots).any(|p| p.cgo_failed);
     for p in paths {
         let name = p
             .file_name()
@@ -231,6 +228,10 @@ fn classify_changes(
             .unwrap_or("")
             .to_ascii_lowercase();
         if name == "go.mod" || name == "go.sum" || name == "go.work" || name == "go.work.sum" {
+            structural = true;
+            break;
+        }
+        if cgo_failed && [".go", ".h", ".hh", ".hpp", ".hxx", ".c", ".cc", ".cpp", ".cxx", ".m"].iter().any(|e| name.ends_with(e)) {
             structural = true;
             break;
         }
@@ -262,11 +263,11 @@ fn classify_changes(
         }
     }
     if structural {
-        ChangeClass::Structural
+        Some(ChangeClass::Structural)
     } else if content.is_empty() {
-        ChangeClass::Ignore
+        None
     } else {
-        ChangeClass::Content(content)
+        Some(ChangeClass::Content(content))
     }
 }
 

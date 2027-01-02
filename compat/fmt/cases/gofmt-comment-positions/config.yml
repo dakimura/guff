@@ -1,0 +1,7 @@
+# No rewrite rules: comments right before a tag, a label, a function name and
+# the package name, and a comment that breaks the line inside a one-line
+# function's header.
+version: "2"
+formatters:
+  enable:
+    - gofmt

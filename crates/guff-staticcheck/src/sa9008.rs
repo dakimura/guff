@@ -1,139 +1,121 @@
 //! SA9008 — else branch of a type assertion reads the wrong value.
 //!
-//! Simplified port of `honnef.co/go/tools/staticcheck/sa9008`.
+//! Port of `honnef.co/go/tools/staticcheck/sa9008` (v0.8.2).
 //!
-//! Upstream's pattern is
+//! The pattern is
 //! `(IfStmt (AssignStmt [obj ok] ":=" (TypeAssertExpr obj _)) ok _ elseBranch)`:
 //! the asserted expression is the identifier being shadowed, so only
-//! `if x, ok := x.(T)` qualifies.
-//!
-//! DEFERRED: the IR verification upstream runs on each read in the else branch
-//! (`irfn.ValueForExpr` + `irutil.Flatten`), which drops reads whose IR value is
-//! no longer the type-assert result. Without it guff reports a shape upstream
-//! stays quiet about — an assert nested inside an `if` inside a loop
-//! (docs/COMPAT-HARDENING.md §4, 2026-08-09, has the minimal reproduction).
+//! `if x, ok := x.(T)` qualifies. A read of `x` in the else branch counts while
+//! its value is still the assertion's: not after `x = y`, and not once `x` is
+//! in memory because its address was taken.
 
 use std::sync::OnceLock;
 
-use guff::ast::{AssignStmt, Expr, IfStmt, Ident, Stmt, TypeAssertExpr};
+use guff::ast::{AssignStmt, Expr, IfStmt, Stmt, TypeAssertExpr};
 use guff::node_mask;
 use guff::token::Token;
-use guff::walk::{NodeRef, preorder, stmt_ref};
-use guff_analysis::code::object_of;
+use guff::walk::{preorder, stmt_ref, NodeRef};
+use guff_analysis::callcheck::flatten_ir_value;
+use guff_analysis::code::{object_of, unparen};
+use guff_analysis::passes::buildir::{self, BuildIrResult};
 use guff_analysis::passes::inspect;
-use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
+use guff_analysis::{
+    AnalysisResult, Analyzer, Diagnostic, Pass, RelatedInformation, RunError, RunFn,
+};
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let inspect = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "SA9008 requires inspect analyzer".to_string())?
         .clone();
+    let ir = pass
+        .result_of::<BuildIrResult>(buildir::analyzer())
+        .ok_or_else(|| "SA9008 requires buildir analyzer".to_string())?;
 
-    // `ir.EnclosingFunction` returns nil "for functions named `_`, because we
-    // don't generate IR for them" (v0.8 looks the declaration up by its name),
-    // and upstream skips the match — closures inside them included.
-    let blank_funcs: Vec<(i64, i64)> = pass
-        .files()
-        .iter()
-        .flat_map(|f| f.decls.iter())
-        .filter_map(|d| match d {
-            guff::ast::Decl::FuncDecl(fd) if fd.name.name == "_" => {
-                let n = NodeRef::FuncDecl(fd);
-                Some((guff::commentmap::node_pos(n).0, guff::commentmap::node_end(n).0))
-            }
-            _ => None,
-        })
-        .collect();
     let mut pending = Vec::new();
     inspect.preorder_typed(node_mask!(IfStmt), pass.files(), |n| {
-        let NodeRef::IfStmt(ifs) = n else {
-            return;
-        };
-        let at = ifs.if_.0;
-        if blank_funcs.iter().any(|&(s, e)| s <= at && at < e) {
-            return;
+        if let NodeRef::IfStmt(ifs) = n {
+            check_if(pass, ir, ifs, &mut pending);
         }
-        check_if(pass, ifs, &mut pending);
     });
-    for (pos, msg) in pending {
-        pass.reportf(pos, msg);
+    for d in pending {
+        pass.report(d);
     }
     Ok(None)
 }
 
-fn cond_is_bare_ok(cond: &Expr, ok: &Ident) -> bool {
-    let mut cur = cond;
-    while let Expr::ParenExpr(p) = cur {
-        cur = &p.x;
-    }
-    matches!(cur, Expr::Ident(id) if id.name == ok.name)
-}
-
-fn check_if(pass: &Pass<'_>, ifs: &IfStmt, pending: &mut Vec<(u32, String)>) {
-    let Some(init) = ifs.init.as_deref() else {
-        return;
+fn check_if(
+    pass: &Pass<'_>,
+    ir: &BuildIrResult,
+    ifs: &IfStmt,
+    pending: &mut Vec<Diagnostic>,
+) -> Option<()> {
+    let Stmt::AssignStmt(AssignStmt { lhs, rhs, tok, .. }) = ifs.init.as_deref()? else {
+        return None;
     };
-    let Stmt::AssignStmt(AssignStmt { lhs, rhs, tok, .. }) = init else {
-        return;
-    };
-    // Upstream's pattern spells the operator: `[obj ok] ":=" assert`.
+    // The pattern spells the operator.
     if *tok != Some(Token::DEFINE) {
-        return;
+        return None;
     }
-    if lhs.len() != 2 {
-        return;
+    let ([Expr::Ident(obj), Expr::Ident(ok)], [rhs]) = (lhs.as_slice(), rhs.as_slice()) else {
+        return None;
     };
-    let Expr::Ident(obj) = &lhs[0] else {
-        return;
+    let Expr::TypeAssertExpr(TypeAssertExpr { x, .. }) = unparen(rhs) else {
+        return None;
     };
-    let Expr::Ident(ok) = &lhs[1] else {
-        return;
+    // The second `obj` and `ok` of the pattern are compared by name: it is the
+    // *shadowed* `x` that is asserted.
+    let Expr::Ident(shadowed) = unparen(x) else {
+        return None;
     };
-    if ok.name != "ok" && object_of(pass, ok).is_some() {
-        return;
+    if shadowed.name != obj.name || !matches!(unparen(&ifs.cond), Expr::Ident(c) if c.name == ok.name)
+    {
+        return None;
     }
-    let Expr::TypeAssertExpr(TypeAssertExpr { x, .. }) = &rhs[0] else {
-        return;
-    };
-    // Upstream asserts the *shadowed* identifier itself — its pattern is
-    // `assert@(TypeAssertExpr obj _)`, with `obj` recalled from the left-hand
-    // side and compared by name. `if v, ok := x.(T); ok { … } else { use v }`
-    // shadows nothing, so reading `v` in the else is not this check's business,
-    // however zero-valued it is.
-    let mut asserted = x.as_ref();
-    while let Expr::ParenExpr(p) = asserted {
-        asserted = &p.x;
+    let else_ = ifs.else_.as_deref()?;
+
+    let (fid, shadowee, is_addr) = ir.view_ident(obj.id)?;
+    if is_addr || !ir.is_enclosing_func(fid) {
+        return None;
     }
-    let Expr::Ident(asserted) = asserted else {
-        return;
-    };
-    if asserted.name != obj.name {
-        return;
-    }
-    // Upstream only flags uses in the else of `if x, ok := x.(T); ok { … }`.
-    // `if …; !ok { … } else { use x }` is the success path — not SA9008.
-    if !cond_is_bare_ok(&ifs.cond, ok) {
-        return;
-    }
-    let obj_id = object_of(pass, obj);
-    let Some(else_) = &ifs.else_ else {
-        return;
-    };
-    preorder(stmt_ref(else_.as_ref()), &mut |n| {
+    let shadow = object_of(pass, obj)?;
+    let view = ir.view(fid);
+    let func = view.func(ir.prog.functions.get(fid));
+    preorder(stmt_ref(else_), |n| {
         let NodeRef::Ident(id) = n else {
             return true;
         };
-        if object_of(pass, id) == obj_id {
-            pending.push((
-                id.name_pos.0 as u32,
-                format!(
+        if object_of(pass, id) != Some(shadow) {
+            return true;
+        }
+        // `irfn.ValueForExpr`: a read in a closure belongs to another function.
+        let same = ir.view_ident(id.id).is_some_and(|(f, v, is_addr)| {
+            f == fid
+                && !is_addr
+                && flatten_ir_value(func, v).map(|v| view.resolve(v)) == Some(shadowee)
+        });
+        if same {
+            let related = |pos: guff::Pos, message: &str| RelatedInformation {
+                pos: pos.0 as u32,
+                end: 0,
+                message: message.into(),
+            };
+            pending.push(Diagnostic {
+                pos: id.name_pos.0 as u32,
+                message: format!(
                     "{} refers to the result of a failed type assertion and is a zero value, not the value that was being type-asserted",
                     id.name
                 ),
-            ));
+                related: vec![
+                    related(obj.name_pos, "this is the variable being read"),
+                    related(x.pos(), "this is the variable being shadowed"),
+                ],
+                ..Diagnostic::default()
+            });
         }
         true
     });
+    Some(())
 }
 
 fn sa9008_analyzer_impl() -> Analyzer {
@@ -143,7 +125,7 @@ fn sa9008_analyzer_impl() -> Analyzer {
         url: "https://staticcheck.dev/docs/checks/#SA9008",
         run: run as RunFn,
         run_despite_errors: false,
-        requires: vec![inspect::analyzer()],
+        requires: vec![inspect::analyzer(), buildir::analyzer()],
         fact_types: vec![],
     }
 }

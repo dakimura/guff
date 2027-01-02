@@ -20,8 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::native::{self, NativeOptions};
+use crate::fmt_cache::native_or_tool;
 use crate::runner::FormatError;
-use crate::Formatter;
+use crate::{Basis, Formatter};
 
 pub const NAME: &str = "gci";
 
@@ -56,16 +57,40 @@ impl Default for GciOptions {
 #[derive(Debug, Clone, Default)]
 pub struct Gci {
     options: GciOptions,
+    /// The module that the `localmodule` section stands for, if there is one.
+    local_module: Option<String>,
     /// Override binary path (tests / non-standard installs / subprocess path).
     binary: Option<String>,
 }
 
 impl Gci {
     pub fn new(options: GciOptions) -> Self {
+        let local_module = if uses_local_module(&options) { native::gci::local_module() } else { None };
         Self {
             options,
+            local_module,
             binary: None,
         }
+    }
+
+    /// The error upstream ends the run with when a section is not one, or when
+    /// there is a `localmodule` section and no module for it.
+    pub(crate) fn check_sections(&self) -> Result<(), FormatError> {
+        if let Some(message) = native::gci::invalid_sections(&self.options.sections) {
+            return Err(FormatError::Message {
+                formatter: NAME.to_string(),
+                path: "creating formatter".into(),
+                message,
+            });
+        }
+        if self.local_module.is_none() && uses_local_module(&self.options) {
+            return Err(FormatError::Message {
+                formatter: NAME.to_string(),
+                path: "go.mod".into(),
+                message: native::gci::NO_LOCAL_MODULE.into(),
+            });
+        }
+        Ok(())
     }
 
     pub fn with_binary(mut self, path: impl Into<String>) -> Self {
@@ -86,10 +111,17 @@ impl Gci {
             },
             gci_custom_order: self.options.custom_order,
             gci_no_lex_order: self.options.no_lex_order,
+            gci_local_module: self.local_module.clone(),
             filename: filename.to_string(),
             ..Default::default()
         }
     }
+}
+
+fn uses_local_module(options: &GciOptions) -> bool {
+    // An empty one makes them the default sections.
+    !options.sections.iter().any(String::is_empty)
+        && options.sections.iter().any(|s| s.eq_ignore_ascii_case("localmodule"))
 }
 
 impl Formatter for Gci {
@@ -105,6 +137,7 @@ impl Formatter for Gci {
         };
         crate::fingerprint_parts(&[
             ("sections", &sections),
+            ("local_module", self.local_module.as_deref().unwrap_or("")),
             (
                 "custom_order",
                 if self.options.custom_order { "1" } else { "0" },
@@ -129,26 +162,33 @@ impl Formatter for Gci {
                     "0"
                 },
             ),
-            ("native", if self.use_native() { "1" } else { "0" }),
+            ("native", &native_or_tool(self.use_native(), self.binary.as_deref().unwrap_or("gci"))),
         ])
     }
 
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
-        let out = if self.use_native() {
-            native::format(native::NativeKind::Gci, src, &self.native_opts(filename))?
-        } else {
-            self.format_subprocess(filename, src)?
-        };
+        self.format_as(filename, src, false)
+    }
 
-        if self.options.no_inline_comments || self.options.no_prefix_comments {
-            Ok(strip_import_comments(
-                &out,
-                self.options.no_inline_comments,
-                self.options.no_prefix_comments,
-            ))
-        } else {
-            Ok(out)
+    fn format_gofmted_or_defer(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
+        self.format_as(filename, src, true).map(|out| Some((out, Basis::Source)))
+    }
+
+    fn refuses(&self, filename: &str, src: &[u8], formatted: &[u8]) -> Option<String> {
+        const EMPTIED: &[u8] = b"import ()";
+        if !formatted.windows(EMPTIED.len()).any(|w| w == EMPTIED) {
+            return None;
         }
+        let import = native::gci::tied_import(src, &self.native_opts(filename))?;
+        Some(format!(
+            "two of the sections {:?} match the import {import} equally well, for which gci \
+             deletes all imports; the file is left as it is",
+            self.options.sections,
+        ))
     }
 
     fn native_shared_skip_object(&self, filename: &str) -> Option<native::SharedSkipObject> {
@@ -162,44 +202,42 @@ impl Formatter for Gci {
         Some(native::SharedSkipObject::Gci(self.native_opts(filename)))
     }
 
-    fn list_unformatted(&self, files: &[&Path]) -> Option<Vec<PathBuf>> {
-        // Comment-stripping options need per-file format (list mode can't see them).
-        if self.options.no_inline_comments || self.options.no_prefix_comments {
-            return None;
-        }
-        // Native: skip list pre-pass — runner `check_file` formats once per file
-        // (avoids formatting flagged files twice). Comment-stripping opts already
-        // returned above; unset here so `format` matches check_file.
-        if self.use_native() {
-            return None;
-        }
-        // Subprocess prefilter (`GUFF_NATIVE_FMT=0`): system `gci list`.
-        let bin = self.binary.as_deref().unwrap_or("gci");
-        let sections: Vec<String> = if self.options.sections.is_empty() {
-            vec!["standard".to_string(), "default".to_string()]
-        } else {
-            self.options.sections.clone()
-        };
-        crate::runner::batch_list(files, || {
-            let mut c = Command::new(bin);
-            c.arg("list");
-            for section in &sections {
-                if !section.is_empty() {
-                    c.arg("-s").arg(section);
-                }
-            }
-            if self.options.custom_order {
-                c.arg("--custom-order");
-            }
-            if self.options.no_lex_order {
-                c.arg("--no-lex-order");
-            }
-            c
-        })
-    }
+    // No `list_unformatted`: `gci list` does not name a file whose imports are
+    // right but which is not gofmt'd, and golangci-lint reports that one too.
 }
 
 impl Gci {
+    /// `gofmted`: see [`Formatter::format_gofmted_or_defer`].
+    fn format_as(
+        &self,
+        filename: &str,
+        src: &[u8],
+        gofmted: bool,
+    ) -> Result<Vec<u8>, FormatError> {
+        let out = if self.use_native() {
+            let opts = NativeOptions { gofmted, ..self.native_opts(filename) };
+            native::format(native::NativeKind::Gci, src, &opts)?
+        } else {
+            // The binary leaves a file with at most one import as it is;
+            // golangci-lint's wrapper formats every file (`native::gci`).
+            let out = self.format_subprocess(filename, src)?;
+            native::format(native::NativeKind::Gofmt, &out, &NativeOptions {
+                filename: filename.to_string(),
+                ..Default::default()
+            })?
+        };
+
+        if self.options.no_inline_comments || self.options.no_prefix_comments {
+            Ok(strip_import_comments(
+                &out,
+                self.options.no_inline_comments,
+                self.options.no_prefix_comments,
+            ))
+        } else {
+            Ok(out)
+        }
+    }
+
     fn format_subprocess(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
         let bin = self.binary.as_deref().unwrap_or("gci");
         let temp = stage_temp(filename, src)?;

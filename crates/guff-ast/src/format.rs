@@ -15,6 +15,7 @@ use crate::import::sort_imports;
 use crate::parser::{Mode as ParserMode, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
 use crate::parser_interface::{self, ParseError};
 use crate::position::FileSet;
+use crate::rewrite::{check_methods, rewrite_file, Rule};
 use crate::printer::{self, Config, Mode as PrinterMode, PrintNode, NORMALIZE_NUMBERS, TAB_INDENT, USE_SPACES};
 use crate::token::Token;
 
@@ -114,6 +115,33 @@ fn source_opt(src: &[u8], simplify_ast: bool) -> Result<Vec<u8>, FormatError> {
     }
 
     format_buf(&fset, &file, source_adj.as_ref(), indent_adj, src, default_config())
+}
+
+/// golangci-lint's `gofmt.Source`: parse, apply the rewrite rules in order,
+/// sort imports, simplify, print — all on one parse of the file.
+///
+/// Unlike [`source`], a fragment without a package clause is an error. The
+/// inner error is a rule that cannot be applied to this file.
+pub fn source_rewritten(
+    src: &[u8],
+    rules: &[Rule],
+    simplify: bool,
+) -> Result<Result<Vec<u8>, String>, FormatError> {
+    let fset = Arc::new(FileSet::new());
+    let mut file = parse(&fset, "", src, false)?.0;
+    for rule in rules {
+        if let Err(e) = rewrite_file(&fset, rule, &mut file) {
+            return Ok(Err(e));
+        }
+    }
+    if let Err(e) = check_methods(&file) {
+        return Ok(Err(e));
+    }
+    sort_imports(&fset, &mut file);
+    if simplify {
+        crate::simplify::simplify(&mut file);
+    }
+    format_buf(&fset, &file, None, 0, src, default_config()).map(Ok)
 }
 
 /// gofmt output for a file that has already been parsed from the same bytes.
@@ -290,7 +318,9 @@ fn format_buf(
     Ok(res)
 }
 
-fn has_unsorted_imports(file: &File) -> bool {
+/// go/format's `hasUnsortedImports`: whether the file has a parenthesized import
+/// declaration. [`node`] then prints, re-parses, sorts and prints again.
+pub fn has_unsorted_imports(file: &File) -> bool {
     for d in &file.decls {
         let Decl::GenDecl(g) = d else {
             return false;

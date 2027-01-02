@@ -19,7 +19,7 @@ Cold-cache wall time, median of 3, each repository's own config. Measured 2026-1
 
 | Area | Status |
 |---|---|
-| golangci-lint v2 linters | **115 / 115 implemented** (101 full ✅, 14 partial 🟡) |
+| golangci-lint v2 linters | **115 / 115 implemented** (103 full ✅, 12 partial 🟡) |
 | Config files | `.golangci.yml` / `.guff.yml` (v2; v1 via `guff migrate`) |
 | Output formats | text, json, checkstyle, sarif, github-actions, … |
 | Formatters | gofmt, gofumpt, goimports, gci, golines, swaggo |
@@ -40,7 +40,8 @@ These ship, but can differ from golangci-lint in the cases listed in
 | unused | `//go:linkname` / `//go:cgo_export_*` targets reported as unused |
 | revive | `early-return` with `allowJump` |
 | contextcheck | facts shared per module, not per repository |
-| depguard, gomoddirectives, gomodguard(_v2) | some settings not read |
+| depguard | some settings not read |
+| gomoddirectives | in a `go.work` run, every module is checked instead of one |
 | exhaustruct, godoclint, nilerr | some comment directives not honoured (`//nolint` always works) |
 | nilnesserr | some interface conversions not modelled |
 | wsl (deprecated v4) | only the core rules; use `wsl_v5` |

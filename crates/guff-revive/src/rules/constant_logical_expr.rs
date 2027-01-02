@@ -5,8 +5,8 @@ use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
+use crate::astfmt::expr_gofmt;
 use crate::failure::Failure;
-use crate::util::expr_equal;
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -70,7 +70,7 @@ fn check_binary(expr: &BinaryExpr, failures: &mut Vec<Failure>) {
     if !is_operator_with_logical_result(op) {
         return;
     }
-    if !expr_equal(&expr.x, &expr.y) {
+    if expr_gofmt(&expr.x) != expr_gofmt(&expr.y) {
         return;
     }
     let message = if is_equality_operator(op) {

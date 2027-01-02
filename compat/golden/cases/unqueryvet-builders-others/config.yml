@@ -1,0 +1,20 @@
+# Golden case: unqueryvet-builders-others.
+#
+# The other half of the libraries off.
+version: "2"
+
+linters:
+  default: none
+  enable: [unqueryvet, errcheck]
+  settings:
+    unqueryvet:
+      sql-builders:
+        gorm: false
+        ent: false
+        bun: false
+        jet: false
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

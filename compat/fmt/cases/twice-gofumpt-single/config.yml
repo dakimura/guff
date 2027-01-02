@@ -1,0 +1,8 @@
+# go/printer is not idempotent: printing its own output of this body changes it
+# again. So the bytes tell how often upstream formats a file.
+# gofumpt ends in `format.Node`, which prints a file without `import (` once.
+version: "2"
+
+formatters:
+  enable:
+    - gofumpt

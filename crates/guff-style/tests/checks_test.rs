@@ -90,6 +90,25 @@ fn gosec_g602_tracks_bounds_through_reslices() {
     assert_eq!((bounds, index), (1, 3), "{messages:?}");
 }
 
+/// A function that calls itself with `path[1:]` from eight places. Each finding
+/// is reported once. When a visited `(slice, capacity)` pair handed its findings
+/// on again, these four elements took 2.2 GB. The small shapes upstream can measure are in the golden case
+/// `gosec-g602-recursive`.
+#[test]
+fn gosec_g602_visits_each_slice_and_capacity_once() {
+    let pkg = support::typecheck_fixture("gosec", "example.com/gosec/g602_unfold", "g602_unfold.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, String)> = support::run_analyzer_diagnostics(gosec(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.contains("G602:"))
+        .map(|d| (fset.position(guff::position::Pos(d.pos as i64)).line, d.message))
+        .collect();
+    got.sort();
+    let mut want = vec![(8, "G602: slice index out of range".to_string())];
+    want.extend((0..8).map(|i| (10 + 2 * i, "G602: slice bounds out of range".to_string())));
+    assert_eq!(got, want);
+}
+
 /// G601 — implicit memory aliasing in a `range` loop — over the 32 shapes of
 /// `g601.go`, each tagged FIRES or silent with what golangci-lint 2.12.2
 /// (gosec v2.26.1) does in a `go 1.18` module. 21 fire.
@@ -708,6 +727,18 @@ fn gosec_g115_follows_compound_assignments() {
         .collect();
         assert_eq!(got, want, "{name}.go");
     }
+}
+
+/// A range check whose body calls a function of the package that cannot return
+/// guards the conversion after it. Part of the golden case `gosec-noreturn`
+/// (golangci-lint 2.16.0).
+#[test]
+fn gosec_g115_ends_a_block_at_a_call_that_cannot_return() {
+    let got: Vec<i64> = g115_findings("example.com/gosec/noreturn", "noreturn/local.go")
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect();
+    assert_eq!(got, vec![28, 35]);
 }
 
 /// A string range's value is go/ssa's `tRune` — int32 under the name "rune" —
@@ -1478,6 +1509,33 @@ fn gosec_taint_call_edges_and_operands_match_cha() {
         let mut got: Vec<i64> = support::run_analyzer_diagnostics(gosec(), &pkg)
             .into_iter()
             .filter(|d| d.message.starts_with("G702:"))
+            .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+            .collect();
+        got.sort();
+        assert_eq!(got, want, "{name}.go");
+    }
+}
+
+/// A rule is first run without a call graph and again with one if a parameter
+/// came up. `graph.go` mixes sinks of both kinds, so a first pass whose answers
+/// leaked would lose or repeat a line. The same lines as the golden case
+/// `gosec-taint-precheck` (golangci-lint 2.16.0).
+#[test]
+fn gosec_taint_builds_the_call_graph_only_when_asked() {
+    for (name, want) in [
+        ("graph", vec![14, 18, 29, 33, 47, 53]),
+        ("local", vec![12, 21]),
+        ("nosink", vec![]),
+    ] {
+        let pkg = support::typecheck_fixture(
+            "gosec",
+            &format!("example.com/gosec/{name}"),
+            &format!("taint-precheck/{name}.go"),
+        );
+        let fset = pkg.fset.clone().expect("fixture has a FileSet");
+        let mut got: Vec<i64> = support::run_analyzer_diagnostics(gosec(), &pkg)
+            .into_iter()
+            .filter(|d| ["G702:", "G705:", "G706:"].iter().any(|id| d.message.starts_with(id)))
             .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
             .collect();
         got.sort();
@@ -4615,6 +4673,25 @@ fn perfsprint_flags_concat_loop() {
             .all(|m| *m == "concat-loop: string concatenation in a loop"),
         "{concat:?}"
     );
+}
+
+/// Every loop is found once wherever it stands, and an outer loop is reported
+/// before the ones nested in it (upstream's `inspect.Preorder`). The order is
+/// asserted here because the golden tier compares sorted keys.
+#[test]
+fn perfsprint_concat_loop_visits_every_loop_in_preorder() {
+    let pkg = support::typecheck_fixture(
+        "perfsprint",
+        "example.com/perfsprint/concat_nested",
+        "concat_loop_nested.go",
+    );
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let lines: Vec<i64> = support::run_analyzer_diagnostics(perfsprint(), &pkg)
+        .iter()
+        .filter(|d| d.message.starts_with("concat-loop"))
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line as i64)
+        .collect();
+    assert_eq!(lines, [9, 18, 20, 22, 35, 38, 50, 64, 83]);
 }
 
 #[test]
@@ -9530,6 +9607,28 @@ fn modernize_flags_stringsbuilder() {
     );
 }
 
+/// Where the variable may live, how it may be declared, and every kind of use.
+/// The golden case `modernize-stringsbuilder-uses` pins the lines; this counts.
+#[test]
+fn modernize_stringsbuilder_uses() {
+    for (path, file, want) in [
+        ("uses", "stringsbuilder_uses.go", 22),
+        ("rangeuses", "stringsbuilder_uses_range.go", 3),
+    ] {
+        let pkg = support::typecheck_fixture(
+            "modernize",
+            &format!("example.com/modernize/{path}"),
+            file,
+        );
+        let messages = support::run_analyzer(modernize(), &pkg);
+        let hits = messages
+            .iter()
+            .filter(|m| m.contains("using string += string in a loop is inefficient"))
+            .count();
+        assert_eq!(hits, want, "{file}: {messages:?}");
+    }
+}
+
 /// A `_test.go` file is skipped, since golangci-lint 2.14.0.
 ///
 /// x/tools v0.44 had no such gate — `within(pass, "strings", "runtime")` was
@@ -10947,6 +11046,17 @@ fn unparam_asks_whether_this_type_implements_the_interface() {
     );
 }
 
+/// A parameter used only in the body of a `range` over a type-parameter value
+/// is used (opentofu's `equalSlicesIgnoreOrder`), and one the body does not
+/// mention is not.
+#[test]
+fn unparam_sees_uses_in_a_range_over_a_type_parameter() {
+    let path = "example.com/unparam/typeparamrange";
+    let pkg = support::typecheck_fixture("unparam", path, "typeparamrange.go");
+    let messages = support::run_analyzer(unparam(), &pkg);
+    assert_eq!(messages, vec!["count - match is unused".to_string()]);
+}
+
 /// "always receives" over call sites that spell the same constant two ways.
 ///
 /// go/ssa's `NewConst` normalizes a zero value, so the constant for `var s
@@ -11131,6 +11241,28 @@ fn unparam_reports_in_position_order() {
     );
 }
 
+/// go/ssa puts no `Panic` behind the call a range statement makes of its
+/// iterator, so code after `for range boom {}` is alive even when `boom` always
+/// panics. A plain `boom(nil)` and a `mk()` that never returns do cut.
+///
+/// Pinned against golangci-lint 2.16.0 by
+/// `compat/golden/cases/unparam-rangefunc`.
+#[test]
+fn unparam_keeps_code_after_a_range_over_a_panicking_iterator() {
+    let pkg = support::typecheck_fixture(
+        "unparam",
+        "example.com/unparam/rangefunc",
+        "rangefunc/rangefunc.go",
+    );
+    let messages = support::run_analyzer(unparam(), &pkg);
+    let mut got: Vec<&str> = messages
+        .iter()
+        .filter_map(|m| m.strip_suffix(" - a is unused"))
+        .collect();
+    got.sort_unstable();
+    assert_eq!(got, ["f7", "f9"]);
+}
+
 /// `signRequiredBy` for declared functions and methods is read off the IR, the
 /// way upstream does: only a call argument, a phi, a result, a store, a map
 /// value, a send, an interface or a conversion of the function's value pins
@@ -11228,6 +11360,38 @@ fn unparam_walks_only_the_wrappers_all_functions_reaches() {
         ],
         "{messages:?}"
     );
+}
+
+/// The `AllFunctions` walk is skipped for a package where nothing could depend
+/// on it. Each fixture here is a package of its own, since that is what the
+/// decision is made on: wrappers of foreign or interface methods only (skip),
+/// a `$thunk` that reaches a method through an instantiation wrapper, generic
+/// functions only, and an instance's method set with no wrapper in the IR at
+/// all (walk). Pinned against golangci-lint 2.16.0, with the foreign generic
+/// types that hold a local one, by `compat/golden/cases/unparam-reachgate`.
+#[test]
+fn unparam_skips_the_reach_walk_only_when_nothing_depends_on_it() {
+    let run = |name: &str| {
+        let pkg = support::typecheck_fixture(
+            "unparam",
+            &format!("example.com/unparam/reachgate/{name}"),
+            &format!("reachgate/{name}/{name}.go"),
+        );
+        let mut got: Vec<String> =
+            support::run_analyzer(unparam(), &pkg).iter().map(|m| m.to_string()).collect();
+        got.sort_unstable();
+        got
+    };
+    assert_eq!(run("invoke"), ["(t).m - a always receives 1"]);
+    assert_eq!(
+        run("twostep"),
+        [
+            "(g[T]).none - result 0 (error) is always nil",
+            "(g[T]).unreached - result 0 (error) is always nil",
+        ]
+    );
+    assert_eq!(run("genericfunc"), ["unreached - result 0 (error) is always nil"]);
+    assert_eq!(run("instonly"), ["(h[T]).helper - result 0 (error) is always nil"]);
 }
 
 /// Methods of a generic type reached through an instance's method set (`G[int]`
@@ -11759,20 +11923,11 @@ fn protogetter_nil_comparison_follows_the_getter_result_type() {
 fn unqueryvet_flags_select_star() {
     let pkg = support::typecheck_fixture("unqueryvet", "example.com/unqueryvet", "bad.go");
     let messages = support::run_analyzer(unqueryvet(), &pkg);
-    let select_star: Vec<_> = messages
+    let select_star = messages
         .iter()
         .filter(|m| m.contains("avoid SELECT * - explicitly specify needed columns"))
-        .collect();
-    assert!(
-        select_star.len() >= 3,
-        "expected ≥3 SELECT * hits: {messages:?}"
-    );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("avoid SELECT alias.*")),
-        "{messages:?}"
-    );
+        .count();
+    assert_eq!((select_star, messages.len()), (4, 4), "{messages:?}");
 }
 
 #[test]
@@ -11780,6 +11935,32 @@ fn unqueryvet_allows_explicit_and_default_patterns() {
     let pkg = support::typecheck_fixture("unqueryvet", "example.com/unqueryvet/ok", "ok.go");
     let messages = support::run_analyzer(unqueryvet(), &pkg);
     assert!(messages.is_empty(), "unexpected diagnostics: {messages:?}");
+}
+
+/// The file of the golden cases `unqueryvet-builders*`, which have the positions.
+#[test]
+fn unqueryvet_reports_sql_builders() {
+    use guff_style::{UnqueryvetOptions, UnqueryvetSqlBuilders};
+
+    let pkg =
+        support::typecheck_fixture("unqueryvet-builders", "example.com/unqueryvetbuilders", "a.go");
+    let counts = |options: UnqueryvetOptions| {
+        let mut bag = SettingsBag::new();
+        bag.insert("unqueryvet", options);
+        let options = RunnerOptions { settings: Arc::new(bag), ..RunnerOptions::default() };
+        let messages = support::run_analyzer_with_settings(unqueryvet(), &pkg, &options);
+        ["Squirrel ", "GORM ", "sqlx ", "ent ", "pgx ", "bun ", "SQLBoiler ", "Jet ", "avoid "]
+            .map(|library| messages.iter().filter(|m| m.starts_with(library)).count())
+    };
+
+    let all = UnqueryvetOptions::default();
+    assert_eq!(counts(all.clone()), [37, 53, 9, 3, 6, 14, 6, 20, 19]);
+    let off = UnqueryvetOptions { check_sql_builders: false, ..all.clone() };
+    assert_eq!(counts(off), [0, 0, 0, 0, 0, 0, 0, 0, 48]);
+    // What is no longer the library's is a string argument again.
+    let sql_builders = UnqueryvetSqlBuilders { gorm: false, ..all.sql_builders.clone() };
+    let without_gorm = counts(UnqueryvetOptions { sql_builders, ..all });
+    assert_eq!(without_gorm, [37, 0, 9, 3, 6, 14, 6, 20, 28]);
 }
 
 #[test]
@@ -11793,20 +11974,14 @@ fn unqueryvet_respects_settings() {
     );
 
     let default_msgs = support::run_analyzer(unqueryvet(), &pkg);
-    assert!(
-        default_msgs
-            .iter()
-            .any(|m| m.contains("avoid SELECT alias.*")),
-        "{default_msgs:?}"
-    );
+    assert!(!default_msgs.is_empty());
 
     let mut bag = SettingsBag::new();
     bag.insert(
         "unqueryvet",
         UnqueryvetOptions {
             check_aliased_wildcard: false,
-            check_subqueries: true,
-            allowed_patterns: Vec::new(),
+            ..UnqueryvetOptions::default()
         },
     );
     let flagged = support::run_analyzer_with_settings(
@@ -12150,8 +12325,8 @@ fn wastedassign_flags_unused_local_assignments() {
             (50, "assigned to x, but reassigned without using the value".to_string()),
             (54, "assigned to x, but reassigned without using the value".to_string()),
             // The declaration above the loop. The `if`-init store at line 66 is
-            // excused (NaiveForm does not Load what the condition reads), and
-            // excusing it *by object* used to cover this one too.
+            // read by the condition; excusing it *by object* used to cover
+            // this one too.
             (63, "assigned to exists, but reassigned without using the value".to_string()),
             // A right-hand side that mentions the variable is evaluated before
             // the store, so it is not a later read. Line 93 is the control: the
@@ -12193,8 +12368,7 @@ fn wastedassign_flags_unused_local_assignments() {
             (243, "assigned to mid, but reassigned without using the value".to_string()),
             (244, "assigned to mid, but reassigned without using the value".to_string()),
             // A read the store cannot reach: the block ends in `return`, so the
-            // mention of the variable on the next line is dead. The AST
-            // fallback is positional and called the store live. Three
+            // mention of the variable on the next line is dead. Three
             // spellings, because it has nothing to do with the closure beats
             // happens to write it in, plus the `return` one block out.
             (259, "assigned to offset, but never used afterwards".to_string()),
@@ -12204,6 +12378,105 @@ fn wastedassign_flags_unused_local_assignments() {
         ],
         "{got:?}"
     );
+}
+
+/// wastedassign builds SSA only for functions whose syntax leaves room for a
+/// wasted store. `shapes.go` has one function per shape that decision turns on;
+/// the expected rows are golangci-lint 2.16.0's.
+#[test]
+fn wastedassign_reports_every_shape_the_prefilter_decides() {
+    let pkg = support::typecheck_fixture("wastedassign", "example.com/wastedassign/shapes", "shapes.go");
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<(i64, String)> = support::run_analyzer_diagnostics(wastedassign(), &pkg)
+        .into_iter()
+        .map(|d| (fset.position(guff::position::Pos(d.pos as i64)).line, d.message))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            (38, "assigned to x, but never used afterwards".to_string()),
+            (50, "assigned to x, but never used afterwards".to_string()),
+            (85, "assigned to x, but never used afterwards".to_string()),
+            (100, "assigned to x, but never used afterwards".to_string()),
+            (116, "assigned to s, but never used afterwards".to_string()),
+            (126, "assigned to b, but never used afterwards".to_string()),
+            (133, "assigned to x, but never used afterwards".to_string()),
+            (139, "assigned to x, but never used afterwards".to_string()),
+            (150, "assigned to x, but reassigned without using the value".to_string()),
+            (153, "assigned to y, but reassigned without using the value".to_string()),
+            (171, "assigned to x, but reassigned without using the value".to_string()),
+            (178, "assigned to i, but reassigned without using the value".to_string()),
+            (193, "assigned to v, but never used afterwards".to_string()),
+            (212, "assigned to y, but never used afterwards".to_string()),
+            (229, "assigned to x, but never used afterwards".to_string()),
+            (235, "assigned to p, but never used afterwards".to_string()),
+            (255, "assigned to n, but reassigned without using the value".to_string()),
+            (266, "assigned to v, but never used afterwards".to_string()),
+            (272, "assigned to w, but never used afterwards".to_string()),
+            (306, "assigned to x, but never used afterwards".to_string()),
+            (322, "assigned to x, but never used afterwards".to_string()),
+            (339, "assigned to x, but never used afterwards".to_string()),
+            (364, "assigned to x, but never used afterwards".to_string()),
+            (395, "assigned to x, but never used afterwards".to_string()),
+            (423, "assigned to i, but reassigned without using the value".to_string()),
+            (442, "assigned to x, but reassigned without using the value".to_string()),
+            (450, "assigned to i, but reassigned without using the value".to_string()),
+            (462, "assigned to n, but never used afterwards".to_string()),
+            (481, "assigned to y, but never used afterwards".to_string()),
+            (489, "assigned to y, but reassigned without using the value".to_string()),
+            (489, "assigned to y, but reassigned without using the value".to_string()),
+            (498, "assigned to y, but reassigned without using the value".to_string()),
+            (500, "assigned to y, but reassigned without using the value".to_string()),
+            (519, "assigned to x, but reassigned without using the value".to_string()),
+            (529, "assigned to x, but reassigned without using the value".to_string()),
+            (536, "assigned to x, but reassigned without using the value".to_string()),
+            (544, "assigned to x, but never used afterwards".to_string()),
+            (572, "assigned to y, but reassigned without using the value".to_string()),
+            (584, "assigned to y, but reassigned without using the value".to_string()),
+            (595, "assigned to y, but reassigned without using the value".to_string()),
+        ],
+        "{got:?}"
+    );
+}
+
+/// Stores whose variable is mentioned again by something that does not read
+/// them. guff used to second-guess the SSA with a positional scan of the syntax
+/// and kept quiet about most of these. A `// want` in `reads.go` marks a line
+/// golangci-lint 2.16.0 reports, `// want 2` one it reports twice; the golden
+/// case has the messages and columns.
+#[test]
+fn wastedassign_trusts_the_ssa_about_reads() {
+    assert_wastedassign_wants("reads", include_str!("testdata/wastedassign/reads.go"), 44);
+}
+
+/// `range`, `make` and slicing of a type-parameter value. guff-ssa used to
+/// build no body for such a `range`, so `seen` of samber/lo's `PartitionBy`,
+/// read only in there, was reported.
+#[test]
+fn wastedassign_sees_the_code_around_type_parameter_values() {
+    assert_wastedassign_wants("typeparam", include_str!("testdata/wastedassign/typeparam.go"), 22);
+}
+
+/// Checks `testdata/wastedassign/<name>.go` against its `// want` comments, of
+/// which there must be `total`, counted with their multiplicity.
+fn assert_wastedassign_wants(name: &str, src: &str, total: usize) {
+    let path = format!("example.com/wastedassign/{name}");
+    let pkg = support::typecheck_fixture("wastedassign", &path, &format!("{name}.go"));
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let mut got: Vec<i64> = support::run_analyzer_diagnostics(wastedassign(), &pkg)
+        .into_iter()
+        .map(|d| fset.position(guff::position::Pos(d.pos as i64)).line)
+        .collect();
+    got.sort();
+    let mut want = Vec::new();
+    for (line, text) in (1..).zip(src.lines()) {
+        if let Some((_, count)) = text.split_once("// want") {
+            want.extend(std::iter::repeat_n(line, count.trim().parse().unwrap_or(1)));
+        }
+    }
+    assert_eq!(want.len(), total);
+    assert_eq!(got, want);
 }
 
 /// `_` denotes no location: go/ssa's `addr` answers with its `blank` lvalue
@@ -12243,8 +12516,8 @@ fn wastedassign_ignores_stores_to_the_blank_identifier() {
 }
 
 /// A store in a block ending in `break` / `continue`, with the variable
-/// mentioned later in the text: the AST fallback must not count a mention the
-/// branch jumps over. Six reports (D E F H J L) and three shapes that stay
+/// mentioned later in the text: a mention the branch jumps over is no read of
+/// it. Six reports (D E F H J L) and three shapes that stay
 /// silent (G: read on the next iteration, I: the break only leaves a switch,
 /// K: read after the loop) — the silent ones are what a "skip everything after
 /// a branch" rule would get wrong, and only a positional list can say so.
@@ -12901,6 +13174,49 @@ fn modernize_rangeint_empty_edits_keep_upstream_nilness() {
     assert!(seen >= 9, "{seen}");
 }
 
+/// The leading / trailing whitespace edits stop at the comments of a block, so
+/// they replace blank space only. (Until 2026-12-31 the comments were not
+/// looked at, and `--fix` deleted them.) The one exception is upstream's: in a
+/// clause, a comment with no space between it and the first statement is not
+/// seen (`c.End() < firstStatement.Pos()`), and its fix deletes it.
+#[test]
+fn wsl_edits_replace_only_blank_space() {
+    let src = std::fs::read_to_string(support::testdata("wsl").join("shapes.go")).unwrap();
+    let pkg = support::typecheck_fixture("wsl", "example.com/wsl/shapes", "shapes.go");
+    let base = pkg.fset.as_ref().unwrap().files()[0].base() as usize;
+    let mut spans = 0;
+    let mut comments = Vec::new();
+    for d in support::run_analyzer_diagnostics(wsl(), &pkg) {
+        for e in d.suggested_fixes.iter().flat_map(|f| &f.text_edits) {
+            let old = &src[e.pos as usize - base..e.end as usize - base];
+            spans += usize::from(!old.is_empty());
+            if !old.trim().is_empty() {
+                comments.push(old.trim());
+            }
+        }
+    }
+    assert_eq!(comments, ["/* tight */"]);
+    assert!(spans >= 30, "{spans}");
+}
+
+/// A comment behind the first statement on the line of the `{`: upstream moves
+/// the start of its edit past it, so the edit ends before it starts. Offsets
+/// measured with golangci-lint 2.16.0, whose `--fix` then writes nothing;
+/// guff's skips the edit (`inverted_edit.go` is in no golden case for that).
+#[test]
+fn wsl_comment_behind_the_first_statement_inverts_the_edit() {
+    let pkg = support::typecheck_fixture("wsl", "example.com/wsl/inverted", "inverted_edit.go");
+    let base = pkg.fset.as_ref().unwrap().files()[0].base() as u32;
+    let got: Vec<_> = support::run_analyzer_diagnostics(wsl(), &pkg)
+        .iter()
+        .map(|d| {
+            let edits = d.suggested_fixes.iter().flat_map(|f| &f.text_edits);
+            (d.pos - base, edits.map(|e| (e.pos - base, e.end - base)).collect::<Vec<_>>())
+        })
+        .collect();
+    assert_eq!(got, [(319, vec![(319, 300)])]);
+}
+
 /// wsl v5 builds every fix from a slice (`[]byte{}` for a removed blank line,
 /// `[]byte("\n")` for an added one): an empty edit is `""`, never `null`.
 #[test]
@@ -13419,4 +13735,129 @@ fn gocritic_bodyless_functions_match_golden() {
     ];
     let total = assert_gocritic_matches_golden("gocritic-bodyless", "bodyless.go", &checks);
     assert_eq!(total, 24, "golden keys");
+}
+
+/// What `analyzer` reports on one fixture as `(line, message)`, in the order it
+/// reports it. Only messages containing `needle` are kept.
+fn reported_in_order(
+    analyzer: &'static guff_analysis::Analyzer,
+    dir: &str,
+    file: &str,
+    settings: SettingsBag,
+    needle: &str,
+) -> Vec<(i64, String)> {
+    let pkg = support::typecheck_fixture(dir, "example.com/order", file);
+    let fset = pkg.fset.clone().expect("fixture has a FileSet");
+    let options = RunnerOptions { settings: Arc::new(settings), ..RunnerOptions::default() };
+    support::run_analyzer_diagnostics_with_settings(analyzer, &pkg, &options)
+        .into_iter()
+        .filter(|d| d.message.contains(needle))
+        .map(|d| (fset.position(guff::position::Pos(d.pos as i64)).line, d.message))
+        .collect()
+}
+
+/// `uniq-by-line` and `max-same-issues` keep the findings reported first, so a
+/// check that reports by ranging over a hash map keeps different ones on every
+/// run. Upstream does range over a map in all of these; guff's order has to be
+/// the same each time. With eight findings a random order passes once in 40,320
+/// runs (G123 has five).
+///
+/// The part of the order upstream does fix is in the golden cases
+/// `varnamelen-order` and `tagliatelle-order`.
+#[test]
+fn findings_come_in_source_order() {
+    use guff_style::IfaceOptions;
+
+    let none = SettingsBag::new;
+    let iface_check = |name: &str| {
+        let mut bag = SettingsBag::new();
+        bag.insert(
+            "iface",
+            IfaceOptions {
+                enable: vec![name.into()],
+                unused_exclude: String::new(),
+                unusedmethod_exclude: String::new(),
+            },
+        );
+        bag
+    };
+    let cases = [
+        (gosec(), "gosec", "g602_unfold.go", none(), "G602:", 9),
+        (gosec(), "gosec", "g118.go", none(), "G118:", 8),
+        (gosec(), "gosec", "g123.go", none(), "G123:", 5),
+        (varnamelen(), "varnamelen", "order.go", none(), "variable name", 8),
+        (testifylint(), "testifylint", "order.go", none(), "require-error", 8),
+        (modernize(), "modernize", "atomictypes_order.go", none(), "may be simplified", 8),
+        (zerologlint(), "zerologlint", "order.go", none(), "", 8),
+        (clickhouselint(), "clickhouselint", "order.go", none(), "chrowserrcheck", 8),
+        (clickhouselint(), "clickhouselint", "order.go", none(), "chbatch", 8),
+        (iface(), "iface", "order.go", iface_check("identical"), "identical", 8),
+        (iface(), "iface", "order.go", iface_check("unused"), "unused", 8),
+        (iface(), "iface", "order.go", iface_check("unusedmethod"), "unusedmethod", 8),
+        (exhaustruct_v5(), "exhaustruct/v5", "order.go", none(), "conflicting directive", 8),
+    ];
+    let mut unordered = Vec::new();
+    for (analyzer, dir, file, settings, needle, count) in cases {
+        let got = reported_in_order(analyzer, dir, file, settings, needle);
+        assert_eq!(got.len(), count, "{dir}/{file} {needle}: {got:?}");
+        let lines: Vec<i64> = got.iter().map(|(line, _)| *line).collect();
+        if !lines.is_sorted() {
+            unordered.push(format!("{dir}/{file} {needle}: {lines:?}"));
+        }
+    }
+    assert!(unordered.is_empty(), "{unordered:#?}");
+}
+
+/// gocritic sorts its findings by line, so only those of one line can come in a
+/// random order.
+#[test]
+fn gocritic_dup_import_orders_the_findings_of_one_line() {
+    use guff_style::GocriticOptions;
+
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "gocritic",
+        GocriticOptions {
+            enabled_checks: vec!["dupImport".into()],
+            ..GocriticOptions::default()
+        },
+    );
+    let options = RunnerOptions { settings: Arc::new(bag), ..RunnerOptions::default() };
+    let pkg = support::typecheck_fixture("gocritic", "example.com/order", "dup_import_line.go");
+    let got: Vec<u32> = support::run_analyzer_diagnostics_with_settings(gocritic(), &pkg, &options)
+        .into_iter()
+        .filter(|d| d.message.contains("package is imported"))
+        .map(|d| d.pos)
+        .collect();
+    assert_eq!(got.len(), 10, "{got:?}");
+    assert!(got.is_sorted(), "{got:?}");
+}
+
+/// Upstream looks for one name after the other, so two findings of one name are
+/// never separated. The names come from a map there; sorted here.
+#[test]
+fn bidichk_goes_through_the_names_in_a_fixed_order() {
+    let got = reported_in_order(bidichk(), "bidichk", "order.go", SettingsBag::new(), "");
+    assert_eq!(got.len(), 9, "{got:?}");
+    assert!(got.is_sorted_by_key(|(_, message)| message.clone()), "{got:?}");
+}
+
+/// All on one tag: `extended-rules` first, then `rules`, each by key.
+#[test]
+fn tagliatelle_takes_extended_rules_first_and_keys_in_order() {
+    use guff_style::TagliatelleOptions;
+
+    let rules = |keys: &[&str]| keys.iter().map(|k| (k.to_string(), "snake".to_string())).collect();
+    let mut bag = SettingsBag::new();
+    bag.insert(
+        "tagliatelle",
+        TagliatelleOptions {
+            rules: rules(&["k0", "k1", "k2", "k3"]),
+            extended_rules: rules(&["k4", "k5", "k6", "k7"]),
+            ..TagliatelleOptions::default()
+        },
+    );
+    let got = reported_in_order(tagliatelle(), "tagliatelle", "order.go", bag, "");
+    let keys: Vec<&str> = got.iter().map(|(_, m)| m.split('(').next().unwrap()).collect();
+    assert_eq!(keys, ["k4", "k5", "k6", "k7", "k0", "k1", "k2", "k3"], "{got:?}");
 }

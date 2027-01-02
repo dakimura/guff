@@ -5,18 +5,23 @@ use std::collections::{HashMap, HashSet};
 use guff_analysis::Pass;
 use guff_types::arena::{ObjectArena, ObjectData, PackageArena, TypeArena, TypeData, TypeId};
 use guff_types::lookup::lookup_field_or_method;
-use guff_types::{
-    as_named, concat, deref, func_has_ptr_recv, is_interface, named_lookup_method, struct_field,
-    struct_num_fields, LookupResult,
-};
+use guff_types::predicates::is_type_param;
+use guff_types::tuple::tuple_len;
+use guff_types::typeset::typeparams_type_set_of;
 use guff_types::typestring::type_string;
+use guff_types::{
+    as_named, concat, deref, func_has_ptr_recv, is_interface, named_lookup_method,
+    unalias_readonly, LookupResult, ObjectId,
+};
+
+use crate::govet_util::ExprFormatter;
 
 /// A path describing where a lock lives inside a type.
 pub type LockPath = Vec<String>;
 
 /// Per-package scratch + memo for lock-path queries.
 ///
-/// `copylocks` calls [`LockChecker::lock_path_rhs`] at every assignment,
+/// `copylocks` calls [`LockChecker::lock_path`] at every assignment,
 /// declaration, literal, return, call argument, parameter and range variable in
 /// a package — thousands of sites in a large package. Each query recurses over a
 /// type's fields, and every field previously re-cloned the *entire* type arena
@@ -33,7 +38,8 @@ pub type LockPath = Vec<String>;
 ///   many concurrent clones dominated peak memory on a full run.
 /// * `scratch` clones the type arena *once per package* (lazily) only as a
 ///   fallback for the rare shapes the read-only probe can't resolve (embedded
-///   interfaces, generic instances), reusing that single mutable copy.
+///   interfaces, generic instances, constraints with a struct term),
+///   reusing that single mutable copy.
 /// * `memo` caches each type's resolved lock path, so shared types across the
 ///   thousands of call sites are computed only once.
 #[derive(Default)]
@@ -42,6 +48,18 @@ pub struct LockChecker {
     scratch: Option<TypeArena>,
     /// Memoized lock paths keyed by type id.
     memo: HashMap<TypeId, Option<LockPath>>,
+    /// Renders the expressions the messages name.
+    pub(crate) fmt: ExprFormatter,
+}
+
+/// State of one top-level query: upstream's `seen` map, which starts empty at
+/// every report site and never forgets a type.
+#[derive(Default)]
+struct Query {
+    seen: HashSet<TypeId>,
+    /// A type was skipped because it was in `seen` with no memoized answer, so
+    /// the answers being computed around it depend on where the query started.
+    cut: bool,
 }
 
 impl LockChecker {
@@ -49,35 +67,30 @@ impl LockChecker {
         Self::default()
     }
 
-    pub fn lock_path_rhs(&mut self, pass: &Pass<'_>, typ: TypeId) -> Option<LockPath> {
-        let artifacts = pass.pkg().type_artifacts.as_ref()?;
-        if !guff_types::predicates::is_valid(&artifacts.types, typ) {
-            return None;
-        }
-        let mut seen = HashSet::new();
-        self.lock_path(pass, typ, &mut seen)
+    /// Upstream `lockPath(pkg, typ, nil)`.
+    pub fn lock_path(&mut self, pass: &Pass<'_>, typ: TypeId) -> Option<LockPath> {
+        self.lock_path_seen(pass, typ, &mut Query::default())
     }
 
-    fn lock_path(
+    fn lock_path_seen(
         &mut self,
         pass: &Pass<'_>,
         typ: TypeId,
-        seen: &mut HashSet<TypeId>,
+        q: &mut Query,
     ) -> Option<LockPath> {
         if let Some(cached) = self.memo.get(&typ) {
             return cached.clone();
         }
-        if seen.contains(&typ) {
-            // Currently being resolved on this path (recursive type) — treat as
-            // no lock, matching the previous cycle-guard behavior. Do not cache:
-            // the true result is decided by the outermost call.
+        if !q.seen.insert(typ) {
+            q.cut = true;
             return None;
         }
-        seen.insert(typ);
-
-        let result = self.lock_path_uncached(pass, typ, seen);
-        seen.remove(&typ);
-        self.memo.insert(typ, result.clone());
+        let outer_cut = std::mem::take(&mut q.cut);
+        let result = self.lock_path_uncached(pass, typ, q);
+        if !q.cut {
+            self.memo.insert(typ, result.clone());
+        }
+        q.cut |= outer_cut;
         result
     }
 
@@ -85,127 +98,181 @@ impl LockChecker {
         &mut self,
         pass: &Pass<'_>,
         typ: TypeId,
-        seen: &mut HashSet<TypeId>,
+        q: &mut Query,
     ) -> Option<LockPath> {
         let artifacts = pass.pkg().type_artifacts.as_ref()?;
         let types = &artifacts.types;
         let objects = &artifacts.objects;
         let packages = &artifacts.packages;
+        let name = |t: TypeId| type_string(types, objects, packages, t, None);
 
-        // Peel arrays first so `pragma.DoNotCopy` (`[0]sync.Mutex`) resolves to
-        // `sync.Mutex` — matching go/analysis/passes/copylock. Checking locks
-        // before peeling would miss that, and walking Mutex's fields after a
-        // late peel would report Go 1.26's embedded `noCopy` instead of Mutex.
-        let mut cur = typ;
-        {
-            let types = &artifacts.types;
-            loop {
-                let u = cur.underlying(types);
-                if let TypeData::Array(a) = types.get(u) {
-                    cur = a.elem();
-                    continue;
-                }
-                break;
-            }
-        }
-
-        if is_named_type(types, objects, packages, cur, "sync", "noCopy") {
-            return Some(vec![type_name(types, objects, packages, cur)]);
-        }
-
-        if self.is_lock_by_value(pass, cur) {
-            let artifacts = pass.pkg().type_artifacts.as_ref()?;
-            return Some(vec![type_name(
-                &artifacts.types,
-                &artifacts.objects,
-                &artifacts.packages,
-                cur,
-            )]);
-        }
-
-        let artifacts = pass.pkg().type_artifacts.as_ref()?;
-        let types = &artifacts.types;
-        let objects = &artifacts.objects;
-        let packages = &artifacts.packages;
-
-        let u = cur.underlying(types);
-        if matches!(types.get(u), TypeData::Struct(_)) {
-            let nfields = struct_num_fields(types, u);
-            for i in 0..nfields {
-                let fobj = struct_field(types, u, i);
-                let Some(ftyp) = fobj.typ(objects) else {
-                    continue;
-                };
-                if let Some(mut sub) = self.lock_path(pass, ftyp, seen) {
-                    let artifacts = pass.pkg().type_artifacts.as_ref()?;
-                    sub.push(type_name(
-                        &artifacts.types,
-                        &artifacts.objects,
-                        &artifacts.packages,
-                        typ,
-                    ));
+        if is_type_param(types, typ) {
+            for (tilde, term) in self.lockable_terms(pass, typ) {
+                if let Some(mut sub) = self.lock_path_seen(pass, term, q) {
+                    if tilde {
+                        // `subpath[len(subpath)-1]`: the outermost type.
+                        if let Some(outermost) = sub.last_mut() {
+                            outermost.insert(0, '~');
+                        }
+                    }
+                    sub.push(name(typ));
                     return Some(sub);
                 }
             }
+            return None;
         }
 
+        // Upstream replaces `typ` itself, so the path names the element type
+        // and not the array. An instance of an invalid `type G[P any] [2]G[P]`
+        // is an array of itself; upstream never sees one.
+        let mut typ = typ;
+        let mut peeled = Vec::new();
+        while let TypeData::Array(a) = types.get(typ.underlying(types)) {
+            if peeled.contains(&typ) {
+                return None;
+            }
+            peeled.push(typ);
+            typ = a.elem();
+        }
+
+        let u = typ.underlying(types);
+        let members: Vec<TypeId> = match types.get(u) {
+            // The value of a comma-ok expression: `(T, bool)`.
+            TypeData::Tuple(t) => (0..t.len()).filter_map(|i| t.at(i).typ(objects)).collect(),
+            TypeData::Struct(s) => {
+                if self.is_lock_by_value(pass, typ)
+                    || is_named_type(types, objects, packages, typ, "sync", "noCopy")
+                {
+                    return Some(vec![name(typ)]);
+                }
+                (0..s.num_fields()).filter_map(|i| s.field(i).typ(objects)).collect()
+            }
+            _ => return None,
+        };
+        for m in members {
+            if let Some(mut sub) = self.lock_path_seen(pass, m, q) {
+                sub.push(name(typ));
+                return Some(sub);
+            }
+        }
         None
     }
 
-    /// `*T` has `Lock`+`Unlock` but `T` does not — i.e. the lock methods take a
+    /// `typeparams.TypeSetOf(tpar).Terms()`, or nothing when no term could hold
+    /// a lock — the usual constraints (`any`, `comparable`, `cmp.Ordered`) are
+    /// settled without the mutable arena the term algebra needs.
+    fn lockable_terms(&mut self, pass: &Pass<'_>, tpar: TypeId) -> Vec<(bool, TypeId)> {
+        let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
+            return Vec::new();
+        };
+        let types = &artifacts.types;
+        let TypeData::TypeParam(tp) = types.get(unalias_readonly(types, tpar)) else {
+            return Vec::new();
+        };
+        let Some(bound) = tp.constraint() else {
+            return Vec::new();
+        };
+        if !mentions_aggregate(types, bound, &mut HashSet::new()) {
+            return Vec::new();
+        }
+        let scratch = self
+            .scratch
+            .get_or_insert_with(|| artifacts.types.clone());
+        typeparams_type_set_of(scratch, &artifacts.objects, &artifacts.packages, tpar)
+            .unwrap_or_default()
+    }
+
+    /// `types.Implements(*T, Locker) && !types.Implements(T, Locker)` for a
+    /// `typ` whose underlying type is a struct — the lock methods take a
     /// pointer receiver, so copying the value is a bug.
     ///
     /// Addressable method set of `T` == method set of `*T` (value + pointer
-    /// receivers); non-addressable == value receivers only. This reproduces the
-    /// old `new_pointer` + double lookup without materializing `*T`.
+    /// receivers); non-addressable == value receivers only. This reproduces
+    /// `new_pointer` + double lookup without materializing `*T`.
     fn is_lock_by_value(&mut self, pass: &Pass<'_>, typ: TypeId) -> bool {
         let Some(artifacts) = pass.pkg().type_artifacts.as_ref() else {
             return false;
         };
-        // Read-only fast path: no arena clone. `locker_ro` returns `None` only
-        // for shapes it can't resolve read-only (embedded interfaces, generic
-        // instances), where we fall back to the cloned mutable lookup below.
-        {
-            let types = &artifacts.types;
-            let objects = &artifacts.objects;
-            let packages = &artifacts.packages;
-            if let (Some(addr), Some(val)) = (
-                locker_ro(types, objects, packages, typ, true),
-                locker_ro(types, objects, packages, typ, false),
-            ) {
-                return addr && !val;
-            }
+        let types = &artifacts.types;
+        let objects = &artifacts.objects;
+        let packages = &artifacts.packages;
+        // Read-only fast path: no arena clone. `find_method_ro` returns `None`
+        // only for shapes it can't resolve read-only (embedded interfaces,
+        // generic instances), where we fall back to the cloned mutable lookup.
+        let ro = |addressable| {
+            is_locker(types, objects, |name| {
+                find_method_ro(types, objects, packages, typ, addressable, name)
+            })
+        };
+        if let (Some(addr), Some(val)) = (ro(true), ro(false)) {
+            return addr && !val;
         }
 
-        // Fallback: clone the arena once and use the mutable lookup, which
-        // computes any missing interface type sets the read-only probe couldn't.
         let scratch = self
             .scratch
             .get_or_insert_with(|| artifacts.types.clone());
-        let objects = &artifacts.objects;
-        let packages = &artifacts.packages;
-        has_locker_methods(scratch, objects, packages, typ, true)
-            && !has_locker_methods(scratch, objects, packages, typ, false)
+        let mut full = |addressable| {
+            is_locker(types, objects, |name| {
+                Some(lookup_field_or_method(
+                    scratch, objects, packages, typ, addressable, None, name,
+                ))
+            })
+        };
+        full(true) == Some(true) && full(false) == Some(false)
     }
 }
 
-/// Read-only: does the (addressable or value) method set of `typ` contain both
-/// `Lock` and `Unlock`? Returns `None` when the shape needs the mutable lookup
-/// (embedded interface, generic instance) — the caller then falls back to the
-/// cloned arena. Mirrors `has_locker_methods` without mutating the arena.
-fn locker_ro(
+/// Does the method set behind `lookup` implement `sync.Locker`, i.e. are both
+/// `Lock` and `Unlock` methods of type `func()`? `None` when `lookup` cannot
+/// tell.
+fn is_locker(
     types: &TypeArena,
     objects: &ObjectArena,
-    packages: &PackageArena,
-    typ: TypeId,
-    addressable: bool,
+    mut lookup: impl FnMut(&str) -> Option<LookupResult>,
 ) -> Option<bool> {
-    let lock = find_method_ro(types, objects, packages, typ, addressable, "Lock")?;
-    if lock.found().is_none() {
-        return Some(false);
+    for name in ["Lock", "Unlock"] {
+        if !lookup(name)?
+            .found()
+            .is_some_and(|(obj, ..)| is_nullary_method(types, objects, obj))
+        {
+            return Some(false);
+        }
     }
-    let unlock = find_method_ro(types, objects, packages, typ, addressable, "Unlock")?;
-    Some(unlock.found().is_some())
+    Some(true)
+}
+
+/// Is `obj` a method (not a field) of type `func()`?
+fn is_nullary_method(types: &TypeArena, objects: &ObjectArena, obj: ObjectId) -> bool {
+    if !matches!(objects.get(obj), ObjectData::Func(_)) {
+        return false;
+    }
+    let Some(TypeData::Signature(sig)) = obj.typ(objects).map(|t| types.get(t)) else {
+        return false;
+    };
+    tuple_len(types, sig.params()) == 0
+        && tuple_len(types, sig.results()) == 0
+        && sig.type_params().map_or(true, |tps| tps.is_empty())
+}
+
+/// Can a term of the constraint `t` be a struct or an array of structs? Every
+/// term of a type set is one of the terms spelled in it, so `false` rules out a
+/// lock.
+fn mentions_aggregate(types: &TypeArena, t: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+    let u = t.underlying(types);
+    if !seen.insert(u) {
+        return false;
+    }
+    match types.get(u) {
+        TypeData::Struct(_) => true,
+        TypeData::Array(a) => mentions_aggregate(types, a.elem(), seen),
+        TypeData::Interface(i) => {
+            (0..i.num_embeddeds()).any(|k| mentions_aggregate(types, i.embedded_type(k), seen))
+        }
+        TypeData::Union(un) => {
+            (0..un.len()).any(|k| mentions_aggregate(types, un.term(k).typ(), seen))
+        }
+        _ => false,
+    }
 }
 
 /// One BFS frontier entry, mirroring `lookup::EmbeddedType`.
@@ -224,10 +291,9 @@ struct EmbeddedRo {
 /// instance (dedup across the BFS frontier uses `identical`). Callers fall back
 /// to the cloned mutable [`lookup_field_or_method`] for those.
 ///
-/// The frontier dedup ([`consolidate_ro`]) uses only `TypeId` equality, not
-/// `identical`; the two differ only for distinct-but-structurally-identical
-/// sibling embeddings, which cannot occur for the `Lock`/`Unlock` lookup on
-/// real code.
+/// The frontier dedup ([`consolidate_ro`]) compares unaliased `TypeId`s, not
+/// `identical`; the two differ only for siblings embedded through aliases of
+/// distinct but structurally identical type literals.
 fn find_method_ro(
     type_arena: &TypeArena,
     object_arena: &ObjectArena,
@@ -358,21 +424,25 @@ fn find_method_ro(
             });
         }
 
-        current = consolidate_ro(next);
+        current = consolidate_ro(type_arena, next);
     }
 
     Some(LookupResult::NotFound)
 }
 
-/// Deduplicate a BFS frontier by `TypeId`, marking `multiples` on collisions —
+/// Deduplicate a BFS frontier by unaliased `TypeId`, marking `multiples` on collisions —
 /// the read-only analog of `lookup::consolidate_multiples` without `identical`.
-fn consolidate_ro(list: Vec<EmbeddedRo>) -> Vec<EmbeddedRo> {
+fn consolidate_ro(types: &TypeArena, list: Vec<EmbeddedRo>) -> Vec<EmbeddedRo> {
     if list.len() <= 1 {
         return list;
     }
     let mut out: Vec<EmbeddedRo> = Vec::with_capacity(list.len());
     for e in list {
-        if let Some(j) = out.iter().position(|x| x.typ == e.typ) {
+        let typ = unalias_readonly(types, e.typ);
+        if let Some(j) = out
+            .iter()
+            .position(|x| unalias_readonly(types, x.typ) == typ)
+        {
             out[j].multiples = true;
         } else {
             out.push(e);
@@ -389,15 +459,7 @@ pub fn lock_path_display(path: &LockPath) -> String {
         .join(" contains ")
 }
 
-fn type_name(
-    types: &TypeArena,
-    objects: &ObjectArena,
-    packages: &PackageArena,
-    typ: TypeId,
-) -> String {
-    type_string(types, objects, packages, typ, None)
-}
-
+/// `typesinternal.IsTypeNamed`.
 fn is_named_type(
     types: &TypeArena,
     objects: &ObjectArena,
@@ -406,8 +468,7 @@ fn is_named_type(
     pkg: &str,
     name: &str,
 ) -> bool {
-    let u = typ.underlying(types);
-    let TypeData::Named(n) = types.get(u) else {
+    let TypeData::Named(n) = types.get(unalias_readonly(types, typ)) else {
         return false;
     };
     let obj = n.obj();
@@ -415,19 +476,4 @@ fn is_named_type(
         return false;
     };
     packages.get(pid).path() == pkg && obj.name(objects) == name
-}
-
-fn has_locker_methods(
-    types: &mut TypeArena,
-    objects: &ObjectArena,
-    packages: &PackageArena,
-    typ: TypeId,
-    addressable: bool,
-) -> bool {
-    lookup_field_or_method(types, objects, packages, typ, addressable, None, "Lock")
-        .found()
-        .is_some()
-        && lookup_field_or_method(types, objects, packages, typ, addressable, None, "Unlock")
-            .found()
-            .is_some()
 }

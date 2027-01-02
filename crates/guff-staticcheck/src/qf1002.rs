@@ -13,38 +13,8 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
+use crate::astutil::{equal, unparen};
 use crate::render::render_expr;
-
-fn unparen(expr: &Expr) -> &Expr {
-    match expr {
-        Expr::ParenExpr(p) => unparen(&p.x),
-        _ => expr,
-    }
-}
-
-fn expr_equal(a: &Expr, b: &Expr) -> bool {
-    match (unparen(a), unparen(b)) {
-        (Expr::Ident(x), Expr::Ident(y)) => x.name == y.name,
-        (Expr::BasicLit(x), Expr::BasicLit(y)) => x.value == y.value && x.kind == y.kind,
-        (Expr::SelectorExpr(x), Expr::SelectorExpr(y)) => {
-            x.sel.name == y.sel.name && expr_equal(&x.x, &y.x)
-        }
-        (Expr::IndexExpr(x), Expr::IndexExpr(y)) => {
-            expr_equal(&x.x, &y.x) && expr_equal(&x.index, &y.index)
-        }
-        (Expr::ParenExpr(x), other) | (other, Expr::ParenExpr(x)) => expr_equal(&x.x, other),
-        (Expr::UnaryExpr(x), Expr::UnaryExpr(y)) if x.op == y.op => expr_equal(&x.x, &y.x),
-        (Expr::BinaryExpr(x), Expr::BinaryExpr(y)) if x.op == y.op => {
-            expr_equal(&x.x, &y.x) && expr_equal(&x.y, &y.y)
-        }
-        (Expr::CallExpr(x), Expr::CallExpr(y)) => {
-            expr_equal(&x.fun, &y.fun)
-                && x.args.len() == y.args.len()
-                && x.args.iter().zip(&y.args).all(|(a, b)| expr_equal(a, b))
-        }
-        _ => false,
-    }
-}
 
 use crate::sideeffects::may_have_side_effects;
 
@@ -60,7 +30,7 @@ fn find_switch_pairs<'a>(expr: &'a Expr, pairs: &mut Vec<&'a BinaryExpr>) -> boo
             if may_have_side_effects(&binexpr.x) || may_have_side_effects(&binexpr.y) {
                 return false;
             }
-            if !pairs.is_empty() && !expr_equal(&binexpr.x, &pairs[0].x) {
+            if !pairs.is_empty() && !equal(&binexpr.x, &pairs[0].x) {
                 return false;
             }
             pairs.push(binexpr);
@@ -73,7 +43,7 @@ fn find_switch_pairs<'a>(expr: &'a Expr, pairs: &mut Vec<&'a BinaryExpr>) -> boo
     }
 }
 
-fn check_switch(_pass: &Pass<'_>, swtch: &SwitchStmt, pending: &mut Vec<(u32, u32, String, Vec<TextEdit>)>) {
+fn check_switch(pass: &Pass<'_>, swtch: &SwitchStmt, pending: &mut Vec<(u32, u32, String, Vec<TextEdit>)>) {
     if swtch.tag.is_some() || swtch.body.list.is_empty() {
         return;
     }
@@ -99,7 +69,7 @@ fn check_switch(_pass: &Pass<'_>, swtch: &SwitchStmt, pending: &mut Vec<(u32, u3
         }
         match x {
             None => x = Some(&case_pairs[0].x),
-            Some(prev) if !expr_equal(prev, &case_pairs[0].x) => return,
+            Some(prev) if !equal(prev, &case_pairs[0].x) => return,
             _ => {}
         }
     }
@@ -108,7 +78,7 @@ fn check_switch(_pass: &Pass<'_>, swtch: &SwitchStmt, pending: &mut Vec<(u32, u3
         return;
     };
 
-    let x_render = render_expr(x);
+    let x_render = render_expr(pass, x);
     let mut edits = Vec::new();
     for (i, stmt) in swtch.body.list.iter().enumerate() {
         let Stmt::CaseClause(CaseClause { list, colon, .. }) = stmt else {
@@ -120,8 +90,12 @@ fn check_switch(_pass: &Pass<'_>, swtch: &SwitchStmt, pending: &mut Vec<(u32, u3
         let values: Vec<String> = pairs[i]
             .iter()
             .map(|b| {
-                let y = unparen(&b.y);
-                render_expr(y)
+                // One level of parentheses, as upstream strips.
+                let y = match &*b.y {
+                    Expr::ParenExpr(p) => &p.x,
+                    y => y,
+                };
+                render_expr(pass, y)
             })
             .collect();
         edits.push(TextEdit {

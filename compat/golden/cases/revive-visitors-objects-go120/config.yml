@@ -1,0 +1,30 @@
+# Which declaration a name stands for as go/parser resolves it (`ident.Obj`):
+# composite-literal keys, shadowing, other files' variables and the nil object.
+# Also positions under //line. go 1.20: loop variables are shared, and there is no slices package.
+version: "2"
+linters:
+  default: none
+  enable:
+    - revive
+  settings:
+    revive:
+      confidence: 0.01
+      rules:
+        - name: unused-parameter
+        - name: unused-receiver
+        - name: modifies-value-receiver
+        - name: deep-exit
+        - name: use-slices-sort
+        - name: unhandled-error
+        - name: range-val-in-closure
+        - name: datarace
+        - name: identical-ifelseif-branches
+        - name: package-comments
+        - name: range
+        - name: error-strings
+          arguments: ["use.Bad", " objects.New ", 3]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

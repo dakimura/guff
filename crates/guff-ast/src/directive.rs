@@ -250,7 +250,7 @@ fn quoted_prefix_len(s: &str) -> Option<usize> {
 }
 
 /// Unquote a Go double-quoted or back-quoted string literal.
-pub(crate) fn unquote(s: &str) -> Result<String, String> {
+pub fn unquote(s: &str) -> Result<String, String> {
     let b = s.as_bytes();
     if b.len() < 2 {
         return Err("string too short".to_string());

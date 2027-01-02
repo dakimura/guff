@@ -3,9 +3,12 @@
 //! Bundles golangci-lint `standard` preset linters behind a single
 //! `guff_runner::run` invocation.
 
+mod build_tags;
 pub mod cli;
 mod compare;
 mod config;
+mod config_format;
+mod config_types;
 mod custom;
 mod debug;
 mod diff;
@@ -13,22 +16,26 @@ mod duration;
 mod exclude;
 mod fix;
 mod format;
+mod go_version;
+mod listing;
 mod nolint;
 pub mod nolintlint;
 mod pathutil;
 mod registry;
+mod revive_config;
 mod settings;
 mod sort_results;
 mod typecheck;
 mod watch;
+mod weak;
 
 pub use config::{
     backup_path, config_search_paths, discover_config, discover_config_for_args, expand_config_path,
-    load_config, migrate_config_file, normalize_linter_name,
+    load_config, load_config_under_flags, FlagKeys, migrate_config_file, normalize_linter_name,
     parse_config_str, parse_gofmt_settings, validate_gocritic_options, ConfigError, ConfigFile,
     ConfigV2, ExcludeRule,
     FormatterExclusions, FormattersV2, IssuesConfig, LinterDefault, LinterExclusions,
-    LinterSelection, OutputConfig, RunConfig, SeverityConfig, SeverityRule, CONFIG_FILE_NAMES,
+    LinterFlags, LinterSelection, OutputConfig, RunConfig, SeverityConfig, SeverityRule, CONFIG_FILE_NAMES,
     DEPRECATED_LINTERS, FORMATTER_NAMES,
 };
 
@@ -44,18 +51,18 @@ pub use exclude::{
     IssueFilter, DEFAULT_EXCLUDE_DIRS,
 };
 pub use format::{
-    default_stdout_format, format_diagnostic_text, format_issue_text, formats_from_output_config,
-    print_issues, print_issues_with, resolve_out_formats, CheckstyleFormatter, Formatter,
+    format_diagnostic_text, format_issue_text, formats_from_output_config,
+    print_issues, resolve_out_formats, use_color, CheckstyleFormatter, ColorWhen, FormatFlag, Formats, Formatter,
     GithubActionsFormatter, JsonFormatter, JsonReport, JsonWarning, OutputFormatKind, OutputSpec,
     PrinterOptions, SarifFormatter, TabFormatter, TextFormatter,
 };
+pub use listing::linter_description;
 pub use nolint::{NolintIndex, NOLINTLINT_NAME};
 pub use nolintlint::NolintlintStyle;
 pub use pathutil::{format_issue_path, PathMode};
 pub use registry::{
-    analyzers_for_linter, analyzers_for_linter_with_settings, format_linters_listing,
-    is_meta_linter, known_linter_names, linter_description, linter_name_for_analyzer,
-    partition_linters, resolve_linters, resolve_linters_with_settings, standard_analyzers,
+    analyzers_for_linter, analyzers_for_linter_with_settings,
+    is_meta_linter, linter_name_for_analyzer, resolve_linters, resolve_linters_with_settings, standard_analyzers,
     KNOWN_LINTER_NAMES, STANDARD_LINTER_NAMES,
 };
 pub use fix::{apply_fixes, FixError};
@@ -64,7 +71,7 @@ pub use settings::{
     DepguardSettings, DupwordSettings, ErrcheckSettings, ErrchkjsonSettings, FuncorderSettings,
     GodoclintMaxLenOptions, GodoclintRequireDocOptions, GodoclintRuleOptions,
     GodoclintSettings, GodoclintStartWithNameOptions, GodotSettings, GodoxSettings,
-    GomoddirectivesSettings, GomodguardSettings,
+    GomoddirectivesSettings,
     GovetSettings, LinterSettings, ReviveRuleSetting, ReviveSettings, RowserrcheckSettings,
     StaticcheckSettings, VarnamelenSettings, WrapcheckSettings,
 };
@@ -143,12 +150,15 @@ pub const EXIT_TIMEOUT: i32 = 4;
 /// command — with `os.Exit(exitcodes.Failure)`, whatever the subcommand.
 pub const EXIT_FAILURE: i32 = 3;
 
+/// `exitcodes.NoConfigFileDetected`: `config path` without a config file.
+pub const EXIT_NO_CONFIG_FILE: i32 = 6;
+
 /// Exit code of Go's `log.Fatal`, which golangci-lint reaches when
 /// `internal/go/cache.initDefaultCache` cannot locate a cache directory.
 pub const EXIT_LOG_FATAL: i32 = 1;
 
-/// Default `run.timeout` when neither CLI nor config set one (golangci-lint default).
-pub const DEFAULT_TIMEOUT: &str = "1m";
+/// Default `run.timeout`: none, like golangci-lint v2 (v1's was `1m`).
+pub const DEFAULT_TIMEOUT: &str = "0";
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
@@ -173,7 +183,8 @@ pub struct LintOptions {
     pub sequential: bool,
     /// Exit code when at least one diagnostic is found (golangci `--issues-exit-code`).
     pub issues_exit_code: i32,
-    /// Passed to `go list` as `-tags=...`.
+    /// `run.build-tags` / `--build-tags` as written; split as cmd/go splits
+    /// `-tags` before use.
     pub build_tags: Vec<String>,
     /// `run.modules-download-mode` / `--modules-download-mode`, passed to
     /// `go list` as `-mod=<mode>`. `None` (or empty) leaves `go` its default.
@@ -197,14 +208,12 @@ pub struct LintOptions {
     pub timeout: Option<Duration>,
     /// Requested concurrency (`-j` / `run.concurrency`).
     ///
-    /// `Some(1)` forces sequential. Values `> 1` (or `None` with available
-    /// parallelism) size the runner's rayon thread pool.
+    /// `Some(1)` forces sequential. Values `> 1` (or `None` and `Some(0)`, with
+    /// available parallelism) size the runner's rayon thread pool.
     pub concurrency: Option<usize>,
     /// Output formats (`--out-format`, default `[Text]` on stdout).
     /// Each entry may include a file path (`format:path`).
     pub out_formats: Vec<OutputSpec>,
-    /// golangci `output.print-issued-lines` / `output.print-linter-name`.
-    pub printer: PrinterOptions,
     /// Use persistent issues cache (default true). Disable with `--no-cache`.
     pub use_cache: bool,
     /// Override cache directory (`GUFF_CACHE` / `GOLANGCI_LINT_CACHE` otherwise).
@@ -225,6 +234,14 @@ pub struct LintOptions {
     pub show_stats: bool,
 }
 
+/// A place [`FormatterRunConfig::paths`] names: a file, the files of a
+/// directory, or with `recursive` everything below it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormatRoot {
+    pub path: std::path::PathBuf,
+    pub recursive: bool,
+}
+
 /// Formatter configuration for `guff run` diagnostics (golangci `formatters`).
 ///
 /// Held as plain data (all fields `Clone`) so [`LintOptions`] stays cloneable;
@@ -239,12 +256,12 @@ pub struct FormatterRunConfig {
     pub gci: guff_fmt::GciOptions,
     pub golines: guff_fmt::GolinesOptions,
     pub generated: guff_fmt::GeneratedMode,
-    /// `formatters.exclusions.paths`.
-    pub exclude_paths: Vec<String>,
-    /// Filesystem roots derived from the run patterns.
-    pub paths: Vec<std::path::PathBuf>,
-    /// Rewrite files in place instead of reporting (`--fix`).
-    pub fix: bool,
+    /// `formatters.exclusions.paths`. The issue filter has them as exclusion
+    /// rules, as upstream; skipping the files here saves formatting them.
+    pub exclude: Option<guff_fmt::PathExclusion>,
+    /// Where to look for files before the packages are loaded, from the run
+    /// patterns. What is reported does not depend on it.
+    pub paths: Vec<FormatRoot>,
     /// Enable `${GUFF_CACHE}/fmt_check` warm cache (off with `--no-cache`).
     pub use_format_cache: bool,
     /// Explicit cache root (same as issue cache). `None` → env / default.
@@ -255,35 +272,73 @@ pub struct FormatterRunConfig {
     pub build_tags: Vec<String>,
 }
 
-/// Check (or fix) formatting for `guff run`; returns issues for unformatted files.
+/// The format checks of the files the run patterns seem to name, made while
+/// the packages load. [`Self::report`] keeps what upstream would have said.
+struct FormatChecks {
+    /// Absolute, as the package listing names them.
+    files: HashSet<std::path::PathBuf>,
+    checked: guff_fmt::FilesCheck,
+}
+
+/// Check formatting for `guff run`, over the files [`FormatterRunConfig::paths`]
+/// lead to.
 ///
 /// Each enabled formatter is checked independently (matching golangci, which
 /// runs one analyzer per formatter), so issues are attributed to the specific
-/// formatter. With `fix`, files are rewritten via the chained formatters and no
-/// issues are produced.
-fn run_format_checks(cfg: &FormatterRunConfig, filter: &IssueFilter) -> Result<Vec<Issue>, RunError> {
-    run_format_checks_inner(cfg, Some(filter))
-}
-
-/// Format findings without the exclude/nolint pipeline.
-///
-/// Callers that merge format issues with analysis diagnostics before a single
-/// [`IssueFilter::apply`] (so `//nolint:gofumpt` marks correctly) use this.
-fn run_format_checks_raw(cfg: &FormatterRunConfig) -> Result<Vec<Issue>, RunError> {
-    run_format_checks_inner(cfg, None)
-}
-
-fn run_format_checks_inner(
-    cfg: &FormatterRunConfig,
-    filter: Option<&IssueFilter>,
-) -> Result<Vec<Issue>, RunError> {
-    use guff_fmt::{
-        format_cache_dir_from_env, FormatCheckCache, MetaFormatter, Runner, RunnerOptions,
-    };
-
-    if cfg.enable.is_empty() {
-        return Ok(Vec::new());
+/// formatter.
+fn run_format_checks(cfg: &FormatterRunConfig) -> Result<FormatChecks, RunError> {
+    // One tree walk + one read per file for all formatters (B-10). Attribution
+    // stays per-formatter (golangci-style). Native gci+gofumpt also share a
+    // skip-object parse inside `check_files_multi`.
+    let detail = crate::debug::detailed();
+    let t_collect = std::time::Instant::now();
+    let cwd = guff_build::getwd().map_err(RunError::Io)?;
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    for root in &cfg.paths {
+        // `..` is resolved in the path's text, as `go list` does: under a
+        // symlinked directory the file system would lead elsewhere.
+        let path = if root.path.components().any(|c| c == std::path::Component::ParentDir) {
+            guff_build::join_clean(&cwd, &root.path)
+        } else {
+            root.path.clone()
+        };
+        // A directory that cannot be walked is `go list`'s to complain about.
+        let found = guff_fmt::Runner::collect_package_files(&path, root.recursive).unwrap_or_default();
+        files.extend(found.into_iter().filter(|f| seen.insert(guff_build::join_clean(&cwd, f))));
     }
+    if detail {
+        eprintln!(
+            "guff:     format collect_paths {:.2}s ({} files, {} roots)",
+            t_collect.elapsed().as_secs_f64(),
+            files.len(),
+            cfg.paths.len(),
+        );
+    }
+    let mut checked = check_format(cfg, &files, false)?;
+    // `PathAbsoluter`: the paths here are what the walk from `.` spells
+    // (`./a.go`), and `uniq-by-line` compares them with the analysis'.
+    let abs = |p: &std::path::Path| guff_build::join_clean(&cwd, p);
+    for f in &mut checked.findings {
+        f.file = abs(f.file.as_ref()).to_string_lossy().into_owned();
+    }
+    for (path, _) in &mut checked.errors {
+        *path = abs(path);
+    }
+    for path in &checked.constrained {
+        seen.remove(&abs(path));
+    }
+    Ok(FormatChecks { files: seen, checked })
+}
+
+/// Run the enabled formatters over `files`. `loaded` says they are known to
+/// belong to a package, whatever their build constraints look like.
+fn check_format(
+    cfg: &FormatterRunConfig,
+    files: &[std::path::PathBuf],
+    loaded: bool,
+) -> Result<guff_fmt::FilesCheck, RunError> {
+    use guff_fmt::{format_cache_dir_from_env, FormatCheckCache, MetaFormatter, RunnerOptions};
 
     let format_cache = if cfg.use_format_cache {
         let dir = format_cache_dir_from_env()
@@ -293,49 +348,6 @@ fn run_format_checks_inner(
     } else {
         None
     };
-
-    if cfg.fix {
-        let meta = guff_fmt::MetaFormatter::new(
-            &cfg.enable,
-            cfg.gofmt.clone(),
-            cfg.gofumpt.clone(),
-            cfg.goimports.clone(),
-            cfg.gci.clone(),
-            cfg.golines.clone(),
-        )
-        .map_err(|e| RunError::Message(e.to_string()))?;
-        let runner = Runner::new(
-            meta,
-            RunnerOptions {
-                exclude_paths: cfg.exclude_paths.clone(),
-                generated: cfg.generated,
-                include_tests: cfg.include_tests,
-                build_tags: cfg.build_tags.clone(),
-                filter_build_constraints: true,
-                ..Default::default()
-            },
-        );
-        let mut sink = io::sink();
-        runner
-            .run(&cfg.paths, &mut sink)
-            .map_err(|e| RunError::Message(e.to_string()))?;
-        return Ok(Vec::new());
-    }
-
-    // One tree walk + one read per file for all formatters (B-10). Attribution
-    // stays per-formatter (golangci-style). Native gci+gofumpt also share a
-    // skip-object parse inside `check_files_multi`.
-    let detail = crate::debug::detailed();
-    let t_collect = std::time::Instant::now();
-    let files = Runner::collect_paths(&cfg.paths).map_err(|e| RunError::Message(e.to_string()))?;
-    if detail {
-        eprintln!(
-            "guff:     format collect_paths {:.2}s ({} files, {} roots)",
-            t_collect.elapsed().as_secs_f64(),
-            files.len(),
-            cfg.paths.len(),
-        );
-    }
     let meta = MetaFormatter::new(
         &cfg.enable,
         cfg.gofmt.clone(),
@@ -347,25 +359,24 @@ fn run_format_checks_inner(
     .map_err(|e| RunError::Message(e.to_string()))?;
     let formatters = meta.into_formatters();
     let runner_opts = RunnerOptions {
-        exclude_paths: cfg.exclude_paths.clone(),
+        exclude: cfg.exclude.clone(),
         generated: cfg.generated,
-        format_cache: format_cache.clone(),
+        format_cache,
         include_tests: cfg.include_tests,
-        build_tags: cfg.build_tags.clone(),
-        filter_build_constraints: true,
+        build_tags: build_tags::split(&cfg.build_tags).unwrap_or_default(),
+        filter_build_constraints: !loaded,
         // The checks read every file of the linted directories, usually while
         // the package graph loads; the issue cache keys the root packages by
         // the same files' contents (PERF V9-83). A no-op outside the run's
         // stash scope and once the type check has released it.
-        on_read: Some(offer_format_read),
+        on_read: (!loaded).then_some(offer_format_read as fn(std::path::PathBuf, Vec<u8>)),
         ..Default::default()
     };
     let t_fmt = std::time::Instant::now();
-    let findings = guff_fmt::check_files_multi(&formatters, &files, &runner_opts)
-        .map_err(|e| RunError::Message(e.to_string()))?;
-    if detail {
+    let checked = guff_fmt::check_files_multi_each(&formatters, files, &runner_opts);
+    if crate::debug::detailed() {
         let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-        for f in &findings {
+        for f in &checked.findings {
             *counts.entry(f.formatter.as_str()).or_default() += 1;
         }
         let summary: Vec<String> = cfg
@@ -374,8 +385,9 @@ fn run_format_checks_inner(
             .map(|n| format!("{n}={}", counts.get(n.as_str()).copied().unwrap_or(0)))
             .collect();
         eprintln!(
-            "guff:     format multi {:.2}s ({} formatters; unformatted {})",
+            "guff:     format multi {:.2}s ({} files, {} formatters; unformatted {})",
             t_fmt.elapsed().as_secs_f64(),
+            files.len(),
             formatters.len(),
             summary.join(", "),
         );
@@ -383,27 +395,76 @@ fn run_format_checks_inner(
             eprintln!("{line}");
         }
     }
-    let mut issues = Vec::new();
-    for f in findings {
-        issues.push(issue_from_cached(
-            &f.formatter,
-            &f.file,
-            f.line,
-            1,
-            "File is not properly formatted",
-            "",
-            "",
-            // golangci-lint leaves a formatter issue's severity empty — gosec
-            // is the only linter it attaches one to by default. Hardcoding
-            // "error" here made every formatter finding differ from upstream in
-            // a field the finding-set diff does not key on, so only the
-            // check-level golden could see it.
-            "",
-        ));
-    }
-    match filter {
-        Some(f) => Ok(f.apply(issues, &[])),
-        None => Ok(issues),
+    Ok(checked)
+}
+
+impl FormatChecks {
+    /// Add the issues for unformatted files to `issues`, the analysis' own.
+    ///
+    /// golangci-lint's formatters are analyzers over `pass.Files`, so they see
+    /// the files of the loaded packages (`packages`, the run's roots) and no
+    /// others. The checks started from paths instead, which is not the same
+    /// set: what they found elsewhere (a directory go.mod's `ignore` names,
+    /// one outside the main module) is dropped, and loaded files they did not
+    /// come across (`./o...`, a symlink, `node_modules`) are checked now.
+    ///
+    /// The issues have not been through the filter: the caller has one
+    /// [`IssueFilter::apply`] for all, so that `//nolint:gofumpt` marks
+    /// correctly and `--fix` formats only what is left.
+    fn report(
+        self,
+        cfg: &FormatterRunConfig,
+        packages: &[std::sync::Arc<guff_packages::Package>],
+        issues: &mut Vec<Issue>,
+    ) -> Result<(), RunError> {
+        // `go_files`, not `compiled_go_files`: the files a cgo package compiles
+        // are cmd/go's, and upstream maps them back (`GetGoFilePosition`).
+        let loaded: HashSet<&std::path::Path> =
+            packages.iter().flat_map(|p| &p.go_files).map(|p| p.as_path()).collect();
+        let guff_fmt::FilesCheck { mut findings, mut errors, .. } = self.checked;
+        findings.retain(|f| loaded.contains(std::path::Path::new(&f.file)));
+        errors.retain(|(path, _)| loaded.contains(path.as_path()));
+
+        let mut missed: Vec<std::path::PathBuf> = loaded
+            .iter()
+            .filter(|p| !self.files.contains(**p))
+            .map(|p| p.to_path_buf())
+            .collect();
+        if !missed.is_empty() {
+            missed.sort_unstable();
+            let more = check_format(cfg, &missed, true)?;
+            findings.extend(more.findings);
+            errors.extend(more.errors);
+            let rank = |name: &str| cfg.enable.iter().position(|n| n == name);
+            findings.sort_by(|a, b| {
+                (rank(&a.formatter), &a.file, a.line).cmp(&(rank(&b.formatter), &b.file, b.line))
+            });
+        }
+        // A package that does not parse is ill-typed, and no analyzer runs on
+        // it: the `typecheck` issue is the whole report.
+        if !issues.iter().any(|i| i.from_linter == "typecheck") {
+            if let Some((_, e)) = errors.into_iter().next() {
+                return Err(RunError::Message(e.to_string()));
+            }
+        }
+        issues.extend(findings.into_iter().map(|f| {
+            issue_from_cached(
+                &f.formatter,
+                &f.file,
+                f.line,
+                1,
+                "File is not properly formatted",
+                "",
+                "",
+                // golangci-lint leaves a formatter issue's severity empty — gosec
+                // is the only linter it attaches one to by default. Hardcoding
+                // "error" here made every formatter finding differ from upstream in
+                // a field the finding-set diff does not key on, so only the
+                // check-level golden could see it.
+                "",
+            )
+        }));
+        Ok(())
     }
 }
 
@@ -460,10 +521,9 @@ impl LintOptions {
             settings_fingerprint: String::new(),
             filter: IssueFilter::default(),
             settings: std::sync::Arc::new(SettingsBag::default()),
-            timeout: Some(Duration::from_secs(60)),
+            timeout: None,
             concurrency: None,
             out_formats: vec![OutputSpec::new(OutputFormatKind::Text)],
-            printer: PrinterOptions::default(),
             use_cache: true,
             cache_dir: None,
             fix: false,
@@ -498,6 +558,12 @@ fn analyzers_need_ast_object_resolution(analyzers: &[&Analyzer]) -> bool {
         .any(|a| AST_OBJECT_RESOLUTION_ANALYZERS.contains(&a.name))
 }
 
+/// For an analyzer a module plugin built, whether the plugin asks for syntax
+/// only: `PluginModuleBuilder` then skips `WithLoadForGoAnalysis()` as well.
+fn plugin_is_syntax(analyzer: &Analyzer) -> Option<bool> {
+    guff_plugin::analyzer_load_mode(analyzer).map(|mode| mode == guff_plugin::LoadMode::Syntax)
+}
+
 /// Whether golangci-lint would load this run with `LoadModeSyntax`: every
 /// enabled analyzer belongs to a linter of the `fast` set (the linters built
 /// without `WithLoadForGoAnalysis()`, [`crate::registry::FAST_LINTER_NAMES`]).
@@ -510,7 +576,7 @@ fn analyzers_are_syntax_only(analyzers: &[&Analyzer]) -> bool {
         .flatten()
         .map(|a| a.name)
         .collect();
-    analyzers.iter().all(|a| fast.contains(a.name))
+    analyzers.iter().all(|a| plugin_is_syntax(a).unwrap_or_else(|| fast.contains(a.name)))
 }
 
 /// Linters golangci-lint 2.15.0 builds without `WithLoadForGoAnalysis()` that
@@ -532,7 +598,7 @@ fn upstream_load_uses_export_data(analyzers: &[&Analyzer]) -> bool {
         .flatten()
         .map(|a| a.name)
         .collect();
-    !analyzers.iter().all(|a| no_export.contains(a.name))
+    !analyzers.iter().all(|a| plugin_is_syntax(a).unwrap_or_else(|| no_export.contains(a.name)))
 }
 
 /// Linters golangci-lint 2.15.0 builds with `WithLoadMode(goanalysis.LoadModeSyntax)`
@@ -566,7 +632,27 @@ fn analyzers_type_check_roots(analyzers: &[&Analyzer]) -> bool {
         .flatten()
         .map(|a| a.name)
         .collect();
-    analyzers.iter().any(|a| !syntax.contains(a.name))
+    !analyzers.iter().all(|a| plugin_is_syntax(a).unwrap_or_else(|| syntax.contains(a.name)))
+}
+
+/// The settings the analyzers get. guff has types in every run, upstream only
+/// where [`analyzers_type_check_roots`]: without them unqueryvet takes no call
+/// for one of a SQL builder.
+fn settings_for_load_mode(opts: &LintOptions) -> std::sync::Arc<SettingsBag> {
+    if analyzers_type_check_roots(&opts.analyzers)
+        || !opts.analyzers.iter().any(|a| a.name == "unqueryvet")
+    {
+        return std::sync::Arc::clone(&opts.settings);
+    }
+    let mut options = opts
+        .settings
+        .get::<guff_style::UnqueryvetOptions>("unqueryvet")
+        .cloned()
+        .unwrap_or_default();
+    options.check_sql_builders = false;
+    let mut settings = SettingsBag::clone(&opts.settings);
+    settings.insert("unqueryvet", options);
+    std::sync::Arc::new(settings)
 }
 
 /// The same question for revive, which cannot be answered from the analyzer
@@ -612,14 +698,20 @@ pub(crate) struct PreparedLint {
 /// the build tags, then `-mod=<run.modules-download-mode>`.
 ///
 /// Tags are spelled `-tags=a,b` where upstream passes `-tags`, `a b`: cmd/go
-/// splits either into the same list (`tagsFlag.Set`), and the native lister
-/// reads only this spelling. `-buildvcs=false` is left out because `go list`
+/// splits either into the same list, and the native lister reads only this
+/// spelling. A value cmd/go refuses keeps upstream's spelling, which the native
+/// lister leaves to `go list`, so the run fails the way upstream's does.
+/// `-buildvcs=false` is left out because `go list`
 /// stamps VCS information only for `-export` or the `Stale` fields, and the
 /// native lister refuses any flag it does not model.
 fn go_build_flags(build_tags: &[String], modules_download_mode: Option<&str>) -> Vec<String> {
     let mut flags = Vec::new();
     if !build_tags.is_empty() {
-        flags.push(format!("-tags={}", build_tags.join(",")));
+        match build_tags::split(build_tags) {
+            // No tag left is still `-tags=`: it overrides `GOFLAGS=-tags=…`.
+            Some(tags) => flags.push(format!("-tags={}", tags.join(","))),
+            None => flags.extend(["-tags".to_string(), build_tags::joined(build_tags)]),
+        }
     }
     if let Some(mode) = modules_download_mode.filter(|m| !m.is_empty()) {
         flags.push(format!("-mod={mode}"));
@@ -647,6 +739,7 @@ fn metadata_and_full_cfg(opts: &LintOptions) -> (Config, Config, LoadMode, bool,
         disable_cache: !opts.use_cache,
         dep_source,
         upstream_export_data,
+        deps_api_only: true,
         ..Config::default()
     };
     let full_cfg = Config {
@@ -772,8 +865,14 @@ pub(crate) fn run_linters_on_graph(
                     // (`unfiltered_issues`), so a hit would drop it and print
                     // the other linters' findings instead (issue #332). Such a
                     // root is checked again; a package that does not compile
-                    // is a passing state.
-                    Some(diags) if diags.ill_typed == Some(true) && compile_errors => Part::Miss,
+                    // is a passing state. Syntax errors are `typecheck`
+                    // issues whatever the linters load.
+                    Some(diags)
+                        if diags.ill_typed == Some(true)
+                            && (compile_errors || diags.unparsed != Some(false)) =>
+                    {
+                        Part::Miss
+                    }
                     Some(diags) => Part::Hit(diags),
                     None => Part::Miss,
                 }
@@ -869,6 +968,7 @@ pub(crate) fn run_linters_on_graph(
         && !revive_needs_ast_object_resolution(opts);
     env.syntax_only_run = analyzers_are_syntax_only(&opts.analyzers);
     env.compile_errors = upstream_load_uses_export_data(&opts.analyzers);
+    env.build_flags = full_cfg.build_flags.clone();
     let prebuilt = speculate_job.and_then(|job| {
         job.finish_if_matches(all_packages, &typecheck_ids)
             .map(|s| (s.seed, s.fset))
@@ -936,7 +1036,7 @@ pub(crate) fn run_linters_on_graph(
         &RunnerOptions {
             sequential,
             concurrency: opts.concurrency,
-            settings: std::sync::Arc::clone(&opts.settings),
+            settings: settings_for_load_mode(opts),
             cache,
             typed_by_id,
             typed_imports,
@@ -983,16 +1083,50 @@ pub(crate) fn run_linters_on_graph(
     //
     // With export data, `go list -export` also compiles every dependency, and
     // one that does not compile fails its importers the same way (issue #351).
+    //
+    // A package with test files only does not build either, though it lists
+    // without an error.
+    let with_unbuildable;
+    let mut all_packages = all_packages;
+    if env.compile_errors {
+        let mut unbuildable = crate::typecheck::imported_without_go_files(all_packages);
+        if !unbuildable.is_empty() {
+            // One given as a root says so itself (`logged_package_errors`).
+            for root in packages.iter_mut() {
+                if let Some(failed) = unbuildable.get(&root.id) {
+                    *root = std::sync::Arc::clone(failed);
+                }
+            }
+            let mut all: Vec<_> =
+                all_packages.iter().map(|p| unbuildable.remove(&p.id).unwrap_or_else(|| p.clone())).collect();
+            all.extend(unbuildable.into_values());
+            with_unbuildable = all;
+            all_packages = &with_unbuildable;
+        }
+    }
     let checked_packages;
     let all_packages = if env.compile_errors && analyzers_type_check_roots(&opts.analyzers) {
         checked_packages =
-            with_dependency_compile_errors(roots, all_packages, &env, pack_cache.as_deref());
+            with_dependency_compile_errors(roots, &packages, all_packages, &env, pack_cache.as_deref());
         checked_packages.as_deref().unwrap_or(all_packages)
     } else {
         all_packages
     };
+    let mut withdrawn_errors = crate::typecheck::WithdrawnErrors {
+        builds: crate::typecheck::withdrawn_build_errors(&packages, all_packages),
+        unparsed: packages
+            .iter()
+            .filter(|p| p.errors.iter().any(|e| e.kind == ErrorKind::Parse))
+            .map(|p| p.id.clone())
+            .collect(),
+        ..Default::default()
+    };
     let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
-        crate::typecheck::issues_from_import_failures(roots, all_packages)
+        withdrawn_errors.cancelled = crate::typecheck::cancelled_roots(&packages, all_packages);
+        let importers = crate::typecheck::issues_from_import_failures(roots, all_packages, &withdrawn_errors);
+        let base = guff_build::getwd().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let own = crate::typecheck::own_errors_of_importers(&importers, all_packages, &env, &base);
+        crate::typecheck::issues_of_importers(importers, own)
     } else {
         Vec::new()
     };
@@ -1001,14 +1135,13 @@ pub(crate) fn run_linters_on_graph(
     filter.set_packages_not_known_to_parse(hits_not_known_to_parse);
     filter.set_packages_cached_ill_typed(hits_ill_typed);
     filter.set_files_without_nolint(files_without_nolint);
-    let withdrawn_build_errors = crate::typecheck::withdrawn_build_errors(&packages, all_packages);
     Ok(LintResult {
         packages,
         run: result,
         filter,
         cached_issues,
         import_failures,
-        withdrawn_build_errors,
+        withdrawn_errors,
         path_mode: opts.path_mode,
         path_prefix: opts.path_prefix.clone(),
     })
@@ -1027,14 +1160,28 @@ pub(crate) fn run_linters_on_graph(
 /// their bodies would cost every run. A `./...` run has no
 /// such package at all; the others are answered from the issue cache once
 /// checked.
+///
+/// A function without a body is in the listing already. It gives way to what
+/// the type checker says, which stops the compiler first, and to a dependency
+/// that failed, for then the package is not built. The cached report leaves it
+/// out: an assembly file next to the package decides it, which is not in the
+/// key.
+///
+/// `checked` are the roots with what the type checker said of them. One that
+/// fails is a dependency that failed as well, by its path: `P [P.test]` is
+/// linted and `P` imported.
 fn with_dependency_compile_errors(
     roots: &[std::sync::Arc<guff_packages::Package>],
+    checked: &[std::sync::Arc<guff_packages::Package>],
     all: &[std::sync::Arc<guff_packages::Package>],
     env: &TypecheckEnv,
     cache: Option<&IssueCache>,
 ) -> Option<Vec<std::sync::Arc<guff_packages::Package>>> {
     let id_path = |id: &str| id.split_once(" [").map_or(id, |(path, _)| path).to_string();
     let root_paths: HashSet<String> = roots.iter().map(|r| id_path(&r.id)).collect();
+    let lacks_body = |p: &guff_packages::Package| {
+        p.errors.iter().any(|e| e.kind == ErrorKind::List && guff_packages::is_missing_body_report(&e.msg))
+    };
     let candidates: Vec<&std::sync::Arc<guff_packages::Package>> = all
         .iter()
         .filter(|p| {
@@ -1042,10 +1189,10 @@ fn with_dependency_compile_errors(
                 && !p.id.contains(" [")
                 && !p.compiled_go_files.is_empty()
                 && !root_paths.contains(&id_path(&p.id))
-                && !p.errors.iter().any(|e| e.kind == ErrorKind::List)
+                && (!p.errors.iter().any(|e| e.kind == ErrorKind::List) || lacks_body(p))
         })
         .collect();
-    if candidates.is_empty() {
+    if candidates.is_empty() && !all.iter().any(|p| p.errors.iter().any(|e| e.kind == ErrorKind::List)) {
         return None;
     }
     let mut reports: HashMap<String, Option<String>> = HashMap::new();
@@ -1065,7 +1212,7 @@ fn with_dependency_compile_errors(
         let checked = guff_packages::typecheck_roots(all, &misses, LoadMode::NEED_TYPES, &env);
         for pkg in &checked {
             let report = guff_packages::dependency_compile_error(pkg);
-            if let Some(c) = cache {
+            if let Some(c) = cache.filter(|_| !guff_packages::compiler_was_not_asked(pkg)) {
                 if let Some(listed) = candidates.iter().find(|p| p.id == pkg.id) {
                     let _ = c.put_compile_check(listed, report.as_deref());
                 }
@@ -1085,30 +1232,40 @@ fn with_dependency_compile_errors(
                 .map(|p| p.id.clone()),
         )
         .collect();
-    for pkg in &candidates {
-        if pkg.deps.iter().any(|d| failed.contains(&**d)) {
-            reports.insert(pkg.id.clone(), None);
-        }
-    }
-    if reports.values().all(Option::is_none) {
-        return None;
-    }
-    Some(
-        all.iter()
-            .map(|p| match reports.get(&p.id) {
-                Some(Some(report)) => {
-                    let mut failed = (**p).clone();
-                    failed.errors.push(guff_packages::Error {
-                        pos: String::new(),
-                        msg: report.clone(),
-                        kind: ErrorKind::List,
-                    });
-                    std::sync::Arc::new(failed)
-                }
-                _ => std::sync::Arc::clone(p),
-            })
-            .collect(),
-    )
+    let failed_roots: HashSet<String> = checked
+        .iter()
+        .filter(|p| p.errors.iter().any(|e| matches!(e.kind, ErrorKind::List | ErrorKind::Parse)))
+        .map(|p| id_path(&p.id))
+        .collect();
+    let is_built = |p: &guff_packages::Package| {
+        !p.deps
+            .iter()
+            .any(|d| failed.contains(&**d) || (!failed_roots.is_empty() && failed_roots.contains(&id_path(d))))
+    };
+    // Cgo's error is left to `typecheck::Failures::own_error`.
+    let fails_in_build = |p: &guff_packages::Package| {
+        !p.cgo_failed
+            && p.errors.iter().any(|e| e.kind == ErrorKind::List && e.pos.is_empty() && e.msg.starts_with("# "))
+    };
+    let mut changed = false;
+    let out = all
+        .iter()
+        .map(|p| {
+            let report = reports.get(&p.id).and_then(Option::as_ref).filter(|_| is_built(p));
+            let is_root = || root_paths.contains(&id_path(&p.id));
+            if report.is_none() && (!fails_in_build(p) || is_root() || is_built(p)) {
+                return std::sync::Arc::clone(p);
+            }
+            changed = true;
+            let mut p = guff_packages::Package::clone(p);
+            p.errors.retain(|e| e.kind != ErrorKind::List);
+            match report {
+                Some(report) => crate::typecheck::with_list_error(&p, report.clone()),
+                None => std::sync::Arc::new(p),
+            }
+        })
+        .collect();
+    changed.then_some(out)
 }
 
 /// Whether any enabled analyzer needs same-module import packages typechecked
@@ -1137,22 +1294,6 @@ pub(crate) fn analyzers_need_same_module_fact_packages(
     analyzers.iter().any(|a| needs(a))
 }
 
-/// Module path used to bound fact-package typecheck expansion (kkHAIKE/contextcheck
-/// `getPkgRoot` / same-module facts). Prefer `Package.module.path`.
-fn package_module_key(pkg: &guff_packages::Package) -> String {
-    if let Some(m) = pkg.module.as_ref() {
-        if !m.path.is_empty() {
-            return m.path.clone();
-        }
-    }
-    let parts: Vec<&str> = pkg.pkg_path.split('/').collect();
-    if parts.len() < 3 || !parts[0].contains('.') {
-        parts.first().copied().unwrap_or("").to_string()
-    } else {
-        parts[..3].join("/")
-    }
-}
-
 /// Extend cache-miss root ids with same-module imported packages that have
 /// source files, so contextcheck fact producers can run on them.
 fn expand_fact_typecheck_ids(
@@ -1168,7 +1309,7 @@ fn expand_fact_typecheck_ids(
     let mut stack = miss_ids.to_vec();
     let root_modules: HashSet<String> = miss_ids
         .iter()
-        .filter_map(|id| by_id.get(id.as_str()).map(|p| package_module_key(p)))
+        .filter_map(|id| by_id.get(id.as_str()).map(|p| guff_packages::package_module_key(p)))
         .collect();
     while let Some(id) = stack.pop() {
         let Some(pkg) = by_id.get(id.as_str()) else {
@@ -1178,7 +1319,7 @@ fn expand_fact_typecheck_ids(
             if dep.compiled_go_files.is_empty() {
                 continue;
             }
-            if !root_modules.contains(&package_module_key(dep)) {
+            if !root_modules.contains(&guff_packages::package_module_key(dep)) {
                 continue;
             }
             // The import names the plain `P`, which is exactly the id
@@ -1216,14 +1357,22 @@ fn open_issue_cache(opts: &LintOptions, go_env: &str) -> Option<IssueCache> {
     // Keys alone are not enough: two runs that enable the same linters with
     // different settings must not share cache entries. `-mod` picks which copy
     // of a dependency (`vendor/` or the module cache) is type-checked against.
+    // `computeGoModSalt`: gomodguard and gomoddirectives report what is in
+    // go.mod, which no source file of a package tells.
+    let gomod = guff_build::getwd().ok().and_then(|wd| guff_import::find_gomod(&wd));
+    let gomod = gomod.and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
     let settings_fp = format!(
-        "keys={:?} raw={} mod={:?}",
-        opts.settings, opts.settings_fingerprint, opts.modules_download_mode
+        "keys={:?} raw={} mod={:?} go.mod={:02x?}",
+        opts.settings,
+        opts.settings_fingerprint,
+        opts.modules_download_mode,
+        <sha2::Sha256 as sha2::Digest>::digest(&gomod).as_slice()
     );
     let salt = build_salt(
         guff_version(),
         &names,
-        &opts.build_tags,
+        // Unsplittable values never get as far as an entry.
+        &build_tags::split(&opts.build_tags).unwrap_or_default(),
         &settings_fp,
         &detect_go_version(),
         go_env,
@@ -1250,11 +1399,11 @@ pub struct LintResult {
     /// re-analyzed. Positions are already resolved (no `FileSet` needed).
     pub cached_issues: Vec<Issue>,
     /// `typecheck` issues for roots whose dependencies failed to list
-    /// (`could not import P (…)`); positions resolved, paths absolute.
+    /// (`could not import P (…)`), with the other errors of those roots;
+    /// positions resolved, paths absolute.
     pub import_failures: Vec<Issue>,
-    /// Roots whose build-action errors upstream never sees, because a
-    /// dependency failed (`typecheck::withdrawn_build_errors`).
-    pub withdrawn_build_errors: HashSet<String>,
+    /// Errors of roots that upstream never sees, because a dependency failed.
+    pub withdrawn_errors: crate::typecheck::WithdrawnErrors,
     pub path_mode: PathMode,
     pub path_prefix: Option<String>,
 }
@@ -1292,7 +1441,7 @@ impl LintResult {
         issues.extend(crate::typecheck::issues_from_package_errors(
             &self.packages,
             &base,
-            &self.withdrawn_build_errors,
+            &self.withdrawn_errors,
         ));
         issues
     }
@@ -1379,18 +1528,7 @@ impl LintResult {
         formats: &[OutputSpec],
         out: &mut dyn Write,
     ) -> io::Result<usize> {
-        self.print_with_options(formats, &PrinterOptions::default(), out)
-    }
-
-    /// Print filtered diagnostics with golangci `output.print-*` options.
-    pub fn print_with_options(
-        &self,
-        formats: &[OutputSpec],
-        opts: &PrinterOptions,
-        out: &mut dyn Write,
-    ) -> io::Result<usize> {
-        let issues = self.issues();
-        print_issues_with(formats, opts, &issues, out)
+        print_issues(formats, &self.issues(), out)
     }
 
     /// Print filtered diagnostics in text format to `out`. Returns the number printed.
@@ -1521,20 +1659,48 @@ fn fmt_thread_count(concurrency: Option<usize>, sequential: bool) -> usize {
 /// carry on past: depguard's `create analyzer: …` when its settings do not
 /// compile. The metalinter's pre-run calls the setters before any analyzer
 /// runs, so the line comes first; depguard's `Run` then fails on the same
-/// error, which fails the run.
-fn log_context_setter_errors(opts: &LintOptions) {
-    if !opts.analyzers.iter().any(|a| a.name == "depguard") {
-        return;
+/// error, which fails the run. revive's `setup revive: …` leaves its analyzer
+/// doing nothing, and the run goes on without revive.
+///
+/// The setters are called in name order. One that comes after a linter whose
+/// pre-run failed is not reached, and both of those ([`pre_run_failure`]) sort
+/// between depguard and revive.
+///
+/// Returns whether an error was logged.
+fn log_context_setter_errors(opts: &LintOptions, pre_run_failed: bool) -> bool {
+    let enabled = |name: &str| opts.analyzers.iter().any(|a| a.name == name);
+    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
+    if enabled("depguard") {
+        let dg = opts.settings.get::<guff_import::DepguardOptions>("depguard");
+        if let Some(err) = dg.and_then(guff_import::depguard_compile_error) {
+            errors.push(format!("create analyzer: {err}"));
+        }
     }
-    let Some(dg) = opts.settings.get::<guff_import::DepguardOptions>("depguard") else {
-        return;
+    // Both of these only warn.
+    if !pre_run_failed {
+        let v1 = opts.settings.get::<guff_import::GomodguardOptions>("gomodguard");
+        let v2 = opts.settings.get::<guff_import::GomodguardV2Options>("gomodguard_v2");
+        let v1 = v1.filter(|_| enabled("gomodguard")).and_then(guff_import::gomodguard_setup_error);
+        let v2 = v2.filter(|_| enabled("gomodguard_v2")).and_then(guff_import::gomodguard_v2_setup_error);
+        for err in v1.into_iter().chain(v2) {
+            warnings.push(format!(
+                "running gomodguard failed: {err}: if you are not using go modules it is suggested to disable this linter"
+            ));
+        }
+    }
+    if enabled("revive") && !pre_run_failed {
+        let revive = opts.settings.get::<guff_revive::Settings>("revive");
+        if let Some(err) = revive.and_then(|r| r.config_error.as_ref()) {
+            errors.push(format!("setup revive: {err}"));
+        }
+    }
+    let log = |level: &str, msg: &String| {
+        eprintln!("level={level} msg={}", guff_gostd::strconv::quote(&format!("[linters_context] {msg}")));
     };
-    if let Some(err) = guff_import::depguard_compile_error(dg) {
-        eprintln!(
-            "level=error msg={}",
-            guff_gostd::strconv::quote(&format!("[linters_context] create analyzer: {err}"))
-        );
-    }
+    warnings.iter().for_each(|w| log("warning", w));
+    errors.iter().for_each(|e| log("error", e));
+    !errors.is_empty()
 }
 
 /// The error golangci-lint's `goanalysis.Linter.preRun` returns for the
@@ -1575,12 +1741,13 @@ fn run_and_write_inner(
 ) -> Result<i32, RunError> {
     let timing = crate::debug::enabled();
 
-    // Formatting reads files straight from disk and needs neither the package
-    // graph nor types, while `run_linters` opens with a `go list` subprocess
-    // that leaves the cores idle for over a second. Start the checks now and
+    // Formatting reads files straight from disk and needs the package graph
+    // only to say which of them count (`FormatChecks::report`), while
+    // `run_linters` opens with a `go list` subprocess that leaves the cores
+    // idle for over a second. Start the checks now and
     // collect them below, so they cost wall time only if they outlast the
-    // analysis. `--fix` stays sequential: it rewrites the very files the
-    // analysis is reading, and it runs after the analysis' own fixes.
+    // analysis. That goes for `--fix` too: nothing is written before both are
+    // done and their issues filtered.
     // Entered before the format checks start, so the bytes they read are
     // kept for the issue cache and the type checker (see `run_linters`).
     let _stash = guff_packages::source_stash::Scope::enter();
@@ -1591,7 +1758,6 @@ fn run_and_write_inner(
     let fmt_job = opts
         .formatters
         .as_ref()
-        .filter(|cfg| !cfg.fix && !opts.fix)
         .map(|cfg| {
             let cfg = cfg.clone();
             std::thread::spawn(move || {
@@ -1608,20 +1774,20 @@ fn run_and_write_inner(
                     .expect("format rayon pool");
                 // Raw findings: merged with analysis before one filter.apply so
                 // //nolint:gofumpt (etc.) marks as used (golangci parity).
-                let result = pool.install(|| run_format_checks_raw(&cfg));
+                let result = pool.install(|| run_format_checks(&cfg));
                 (result, started.elapsed())
             })
         });
 
     let result = run_linters(opts)?;
-    log_context_setter_errors(opts);
+    // A pre-run failure returns from `MetaLinter.Run` before `runAnalyzers`,
+    // which is where typechecking errors are logged: none is printed then.
+    let pre_run = pre_run_failure(opts);
+    let setter_failed = log_context_setter_errors(opts, pre_run.is_some());
     // `BuildIssuesFromIllTypedError` logs these while it collects the
     // runner's errors — before an analyzer failure is returned, and before
     // any issue is printed. logrus quotes the whole message (`%q`).
-    // A pre-run failure returns from `MetaLinter.Run` before `runAnalyzers`,
-    // which is where those are logged: none of them is printed then.
-    let pre_run = pre_run_failure(opts);
-    let logged = pre_run.is_none() && result.log_errors();
+    let logged = (pre_run.is_none() && result.log_errors()) || setter_failed;
     // An analyzer error fails golangci's `goanalysis_metalinter`, and with it
     // the run: `Runner.Run` logs the warning, `run` returns the joined error,
     // no issue is printed and the exit code is `exitcodes.Failure`.
@@ -1655,7 +1821,9 @@ fn run_and_write_inner(
         let (fmt_result, ran) = job.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
         fmt_waited = Some(twait.elapsed());
         fmt_ran = Some(ran);
-        issues.extend(fmt_result?);
+        if let Some(cfg) = &opts.formatters {
+            fmt_result?.report(cfg, &result.packages, &mut issues)?;
+        }
     }
     let (issues, fixes_applied) = {
         // Same formatters the `formatters:` config selects, so a repo
@@ -1695,18 +1863,9 @@ fn run_and_write_inner(
     if fixes_applied > 0 {
         eprintln!("guff: fixed {fixes_applied} issue(s)");
     }
-    // `--fix` (or formatter fix mode): rewrite files after analysis; no issues.
-    if opts.fix || opts.formatters.as_ref().is_some_and(|c| c.fix) {
-        if let Some(fmt_cfg) = &opts.formatters {
-            let tfmt = std::time::Instant::now();
-            let _ = run_format_checks(fmt_cfg, &opts.filter)?;
-            if timing {
-                eprintln!("guff: phase format_checks {:.2}s", tfmt.elapsed().as_secs_f64());
-            }
-        }
-    }
     let tp = std::time::Instant::now();
-    print_issues_with(&opts.out_formats, &opts.printer, &issues, out).map_err(RunError::Io)?;
+    print_issues(&opts.out_formats, &issues, out)
+        .map_err(|e| RunError::Failure(e.to_string(), EXIT_RUN_FAILURE))?;
     if opts.show_stats {
         write_stats(&issues, out).map_err(RunError::Io)?;
     }
@@ -1926,7 +2085,7 @@ impl std::fmt::Display for RunError {
             Self::Config(e) => write!(f, "{e}"),
             Self::Timeout => write!(
                 f,
-                "timeout exceeded: try increasing it by passing --timeout option"
+                "Timeout exceeded: try increasing it by passing --timeout option"
             ),
             Self::Message(m) => write!(f, "{m}"),
             Self::Failure(m, _) => write!(f, "Running error: {m}"),
@@ -1995,7 +2154,20 @@ impl From<FixError> for RunError {
 mod format_check_tests {
     use super::*;
 
-    fn cfg(paths: Vec<std::path::PathBuf>, fix: bool) -> FormatterRunConfig {
+    /// The issues for `path`, the only file of the only package loaded.
+    fn issues_of(path: &std::path::Path) -> Vec<Issue> {
+        let cfg = cfg(vec![FormatRoot { path: path.to_path_buf(), recursive: false }]);
+        let pkg = guff_packages::Package {
+            go_files: vec![path.to_path_buf()],
+            ..Default::default()
+        };
+        let mut issues = Vec::new();
+        let checks = run_format_checks(&cfg).unwrap();
+        checks.report(&cfg, &[std::sync::Arc::new(pkg)], &mut issues).unwrap();
+        issues
+    }
+
+    fn cfg(paths: Vec<FormatRoot>) -> FormatterRunConfig {
         FormatterRunConfig {
             enable: vec!["gofmt".to_string()],
             gofmt: guff_fmt::GofmtOptions::default(),
@@ -2004,9 +2176,8 @@ mod format_check_tests {
             gci: guff_fmt::GciOptions::default(),
             golines: guff_fmt::GolinesOptions::default(),
             generated: guff_fmt::GeneratedMode::Lax,
-            exclude_paths: Vec::new(),
+            exclude: None,
             paths,
-            fix,
             use_format_cache: false,
             cache_dir: None,
             include_tests: true,
@@ -2090,14 +2261,31 @@ mod format_check_tests {
         assert!(analyzers_type_check_roots(&[guff_ineffassign::analyzer(), printf]));
     }
 
+    /// The settings of the linters say nothing of which others are on.
+    #[test]
+    fn sql_builders_need_a_linter_that_loads_types() {
+        let of = |linters: &[&str]| {
+            let analyzers = linters
+                .iter()
+                .flat_map(|n| crate::registry::all_analyzers_for_linter(n).unwrap())
+                .collect();
+            let opts = LintOptions { analyzers, ..LintOptions::standard(Vec::new()) };
+            settings_for_load_mode(&opts)
+                .get::<guff_style::UnqueryvetOptions>("unqueryvet")
+                .is_none_or(|o| o.check_sql_builders)
+        };
+        assert!(!of(&["unqueryvet"]));
+        assert!(!of(&["unqueryvet", "revive", "misspell"]));
+        assert!(of(&["unqueryvet", "errcheck"]));
+    }
+
     #[test]
     fn reports_unformatted_file_as_issue() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("main.go");
         std::fs::write(&path, "package main\nfunc main(  ) {\n}\n").unwrap();
 
-        let issues =
-            run_format_checks(&cfg(vec![path.clone()], false), &IssueFilter::default()).unwrap();
+        let issues = issues_of(&path);
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].from_linter, "gofmt");
         assert_eq!(issues[0].text, "File is not properly formatted");
@@ -2109,25 +2297,11 @@ mod format_check_tests {
     }
 
     #[test]
-    fn fix_rewrites_and_reports_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("main.go");
-        std::fs::write(&path, "package main\nfunc main(  ) {\n}\n").unwrap();
-
-        let issues =
-            run_format_checks(&cfg(vec![path.clone()], true), &IssueFilter::default()).unwrap();
-        assert!(issues.is_empty());
-        let got = std::fs::read_to_string(&path).unwrap();
-        assert!(got.contains("func main() {"), "not fixed:\n{got}");
-    }
-
-    #[test]
     fn formatted_file_yields_no_issue() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("main.go");
         std::fs::write(&path, "package main\n\nfunc main() {}\n").unwrap();
-        let issues =
-            run_format_checks(&cfg(vec![path], false), &IssueFilter::default()).unwrap();
+        let issues = issues_of(&path);
         assert!(issues.is_empty(), "unexpected: {issues:?}");
     }
 }

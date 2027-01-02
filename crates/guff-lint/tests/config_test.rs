@@ -5,7 +5,7 @@ use std::path::Path;
 
 use guff_lint::{
     config_search_paths, discover_config, load_config, migrate_config_file, parse_config_str, LinterDefault,
-    LinterSelection,
+    LinterFlags,
 };
 
 fn testdata(path: &str) -> std::path::PathBuf {
@@ -84,13 +84,12 @@ fn migrate_v1_writes_v2_and_backup() {
 
 #[test]
 fn cli_override_beats_file_default() {
-    let file_sel = LinterSelection {
-        default: LinterDefault::All,
-        enable: vec![],
-        disable: vec![],
-    };
-    let merged = file_sel.with_cli_overrides(Some(LinterDefault::None), &[], &[]);
-    assert!(merged.resolve_names().is_empty());
+    for text in ["version: \"2\"\nlinters: {default: all}\n", "linters: {enable-all: true}\n"] {
+        let mut config = parse_config_str(text).unwrap();
+        let flags = LinterFlags { default: Some("none".into()), ..Default::default() };
+        config.apply_linter_flags(&flags).unwrap();
+        assert!(config.linter_selection().resolve_names().is_empty(), "{text}");
+    }
 }
 
 #[test]
@@ -255,27 +254,80 @@ fn parse_golangci_config_corpus() {
 }
 
 #[test]
-fn output_print_flags_parse_into_printer_options() {
-    use guff_lint::PrinterOptions;
+fn v1_print_flags_apply_to_text_and_tab() {
+    use guff_lint::{OutputFormatKind, PrinterOptions};
 
     // No `version:` line: `print-issued-lines` / `print-linter-name` are v1's
     // spelling of these two, and v2 moved them under `output.formats.text`.
-    let contents = r#"
-output:
-  print-issued-lines: false
-  print-linter-name: false
-"#;
-    let cfg = parse_config_str(contents).unwrap();
-    let out = cfg.output();
-    assert_eq!(out.print_issued_lines, Some(false));
-    assert_eq!(out.print_linter_name, Some(false));
-    let opts = PrinterOptions::from_config(out.print_issued_lines, out.print_linter_name);
-    assert!(!opts.print_issued_lines);
-    assert!(!opts.print_linter_name);
+    let cfg = parse_config_str("output:\n  print-issued-lines: false\n  print-linter-name: false\n").unwrap();
+    let formats = cfg.output_formats(&[]).unwrap();
+    let off = PrinterOptions { print_issued_lines: false, print_linter_name: false };
+    assert_eq!(formats.printer_options(OutputFormatKind::Text), off);
+    assert!(!formats.printer_options(OutputFormatKind::Tab).print_linter_name);
 
-    let defaults = PrinterOptions::from_config(None, None);
-    assert!(defaults.print_issued_lines);
-    assert!(defaults.print_linter_name);
+    let formats = parse_config_str("linters: {}\n").unwrap().output_formats(&[]).unwrap();
+    assert_eq!(formats.printer_options(OutputFormatKind::Text), PrinterOptions::default());
+}
+
+/// `migrate.toOutput`: v2 has no `output.print-*` and no list of formats, so
+/// carrying v1's over left a file whose output settings did nothing.
+#[test]
+fn migrate_rewrites_the_output_section() {
+    let migrate = |output: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".golangci.yml");
+        fs::write(&path, format!("linters:\n  enable: [errcheck]\n{output}")).unwrap();
+        migrate_config_file(&path, false).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let cfg = parse_config_str(&text).unwrap();
+        assert!(cfg.is_v2());
+        cfg.output_formats(&[]).unwrap();
+        let yaml: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+        yaml.get("output").cloned().unwrap_or_default()
+    };
+    let want = |yaml: &str| serde_yaml::from_str::<serde_yaml::Value>(yaml).unwrap();
+    assert_eq!(
+        migrate(
+            "output:
+  print-linter-name: false
+  print-issued-lines: true
+  show-stats: false
+  sort-results: true
+  sort-order: [file]
+  path-prefix: p
+  formats:
+    - format: line-number
+    - format: colored-line-number
+      path: stderr
+    - format: tab
+      path: t.txt
+    - format: github-actions
+    - format: json
+"
+        ),
+        want(
+            "{formats: {text: {path: stderr, print-linter-name: false, print-issued-lines: true},
+               tab: {path: t.txt, print-linter-name: false, colors: false}, json: {path: stdout}},
+              sort-order: [file], path-prefix: p}"
+        )
+    );
+    assert_eq!(
+        migrate("output:\n  formats: line-number:r.txt,checkstyle\n"),
+        want("{formats: {text: {path: r.txt, colors: false}, checkstyle: {path: stdout}}}")
+    );
+    for list in ["junit-xml-extended:a.xml,junit-xml:b.xml", "junit-xml:b.xml,junit-xml-extended:a.xml"] {
+        assert_eq!(
+            migrate(&format!("output:\n  formats: {list}\n")),
+            want("{formats: {junit-xml: {path: a.xml, extended: true}}}")
+        );
+    }
+    // Only the first plain entry gives way to the colored one.
+    assert_eq!(
+        migrate("output:\n  formats: colored-line-number,line-number,line-number:q\n"),
+        want("{formats: {text: {path: q, colors: false}}}")
+    );
+    // Nothing selected, nothing written.
+    assert_eq!(migrate("output:\n  print-linter-name: false\n"), want("~"));
 }
 
 #[test]
@@ -296,6 +348,7 @@ fn exclude_rules_filter_errcheck_on_bad_go() {
         column: 2,
         source_lines: None,
         line_range: None,
+        hunk_pos: 0,
         fixes: Vec::new(),
         diagnostic: guff_analysis::Diagnostic {
             message: "unchecked error".into(),
@@ -630,4 +683,83 @@ fn discover_config_prefers_yaml_over_yml_like_viper() {
     fs::write(tmp.path().join(".golangci.yaml"), "version: \"2\"\n").unwrap();
     let found = discover_config(tmp.path()).unwrap();
     assert!(found.ends_with(".golangci.yaml"), "{}", found.display());
+}
+
+/// The values golangci-lint 2.16.0 loads although their YAML type is not the
+/// field's, or although the key is spelled another way.
+#[test]
+fn v2_values_are_decoded_weakly() {
+    let load = |yaml: &str| {
+        parse_config_str(&format!("version: \"2\"\n{yaml}")).unwrap_or_else(|e| panic!("{yaml}: {e}"))
+    };
+    assert_eq!(load("run: {go: 1.26}").run().go.as_deref(), Some("1.26"));
+    assert_eq!(load("run: {go: 1.20}").run().go.as_deref(), Some("1.2"));
+    assert_eq!(load("run: {tests: 0}").run().tests, Some(false));
+    assert_eq!(load("run: {timeout: 5}").run().timeout.as_deref(), Some("5ns"));
+    assert_eq!(load("run: {build-tags: 'a,b'}").run().build_tags, ["a", "b"]);
+    assert_eq!(load("Run: {Tests: false}").run().tests, Some(false));
+    assert_eq!(load("run.tests: false").run().tests, Some(false));
+    let selection = load("linters: {default: none, enable: 'godot,lll'}").linter_selection();
+    assert_eq!(selection.enable, ["godot", "lll"]);
+    let issues = load("linters: {exclusions: {rules: {path: a, linters: lll}}}").effective_issues();
+    assert_eq!(issues.exclude_rules[0].linters, ["lll"]);
+    // `<<` merges, and the map's own keys win.
+    let merged = load("x: &x {tests: false, go: '1.25'}\nrun: {<<: *x, go: '1.26'}");
+    assert_eq!((merged.run().tests, merged.run().go.as_deref()), (Some(false), Some("1.26")));
+    // viper leaves the keys inside a list alone; the decoder folds them.
+    let issues = load("linters: {exclusions: {rules: [{Path: a, Text: b}]}}").effective_issues();
+    assert_eq!(issues.exclude_rules[0].text.as_deref(), Some("b"));
+    // There is no `preset` key.
+    let exclusions = load("linters: {exclusions: {preset: comments, presets: legacy}}");
+    assert_eq!(exclusions.exclusions().unwrap().presets, ["legacy"]);
+    // One pattern where a list of them belongs. (A bare string is refused.)
+    let cfg = load("linters: {settings: {forbidigo: {forbid: {pattern: '^a{1,2}$'}}}}");
+    let settings = guff_lint::LinterSettings::from_yaml(cfg.linter_settings_raw());
+    assert_eq!(settings.forbidigo.forbid.len(), 1);
+    // A key that is not a string is spelled as one.
+    let cfg = load("linters: {settings: {depguard: {rules: {2024: {deny: [{Pkg: a}]}}}}}");
+    let settings = guff_lint::LinterSettings::from_yaml(cfg.linter_settings_raw());
+    assert_eq!(settings.depguard.rules["2024"].deny[0].pkg, "a");
+
+    for yaml in [
+        "run: {tests: maybe}",
+        "run: {tests: [true]}",
+        "run: {concurrency: x}",
+        "run: {go: [1]}",
+        "run: [tests]",
+        "linters: {enable: [[a]]}",
+        "linters: [a]",
+    ] {
+        assert!(parse_config_str(&format!("version: \"2\"\n{yaml}\n")).is_err(), "{yaml}");
+    }
+}
+
+#[test]
+fn formatter_settings_are_decoded_weakly() {
+    let cfg = parse_config_str(
+        r#"
+version: "2"
+formatters:
+  enable: gci,gofmt
+  settings:
+    gofmt: {simplify: "false", rewrite-rules: {pattern: a, replacement: b}}
+    gofumpt: {extra-rules: 1, extra: {group-params: "T"}, module-path: 5}
+    goimports: {local-prefixes: "a.com/x,b.com"}
+    gci: {sections: "standard,default", custom-order: "1"}
+    golines: {max-len: "80", shorten-comments: 1, reformat-tags: ""}
+"#,
+    )
+    .unwrap();
+    let fmt = cfg.formatters();
+    assert_eq!(fmt.enable, ["gci", "gofmt"]);
+    assert!(!fmt.gofmt_options().simplify);
+    assert_eq!(fmt.gofmt_options().rewrite_rules.len(), 1);
+    let gofumpt = fmt.gofumpt_options();
+    assert!(gofumpt.extra_rules && gofumpt.group_params && !gofumpt.clothe_returns);
+    assert_eq!(gofumpt.module_path.as_deref(), Some("5"));
+    assert_eq!(fmt.goimports_options().local_prefixes, ["a.com/x", "b.com"]);
+    assert_eq!(fmt.gci_options().sections, ["standard", "default"]);
+    assert!(fmt.gci_options().custom_order);
+    let golines = fmt.golines_options();
+    assert_eq!((golines.max_len, golines.shorten_comments, golines.reformat_tags), (80, true, false));
 }

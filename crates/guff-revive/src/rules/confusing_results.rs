@@ -3,8 +3,8 @@
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
-use crate::astfmt::expr_fmt;
-use crate::failure::Failure;
+use crate::astfmt::expr_gofmt;
+use crate::failure::{node_end, Failure};
 
 pub struct Checker {
     failures: Vec<Failure>,
@@ -35,12 +35,13 @@ impl Checker {
             let Some(ty_expr) = field.ty.as_ref() else {
                 continue;
             };
-            let ty = expr_fmt(ty_expr);
+            let ty = expr_gofmt(ty_expr);
             if ty == last_type {
                 self.failures.push(Failure {
                     rule: "confusing-results",
                     pos: field.pos().0 as u32,
                     message: "unnamed results of the same type may be confusing, consider using named results".into(),
+                    end: node_end(NodeRef::Field(field)),
                     ..Failure::default()
                 });
                 break;

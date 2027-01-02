@@ -1,0 +1,31 @@
+# Golden case: gomodguard-both.
+#
+# Two linters, each with its own settings. v1 reports a local `replace` whatever
+# is in the directory.
+version: "2"
+
+linters:
+  default: none
+  enable: [gomodguard, gomodguard_v2]
+  settings:
+    gomodguard:
+      blocked:
+        modules:
+          - example.com/a:
+              reason: v1
+        local-replace-directives: true
+    gomodguard_v2:
+      # Not a key of either linter.
+      local_replace_directives: true
+      blocked:
+        - module: example.com/ab
+          reason: v2, 100% sure
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

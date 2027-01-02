@@ -1,0 +1,28 @@
+# Golden case: goimports with a go.work.
+#
+# The packages that a file imports are in the other modules of the workspace,
+# and in one that go.work puts a directory in place of. An import whose path
+# does not show the name of the package is reported, to have the name written
+# before it: "used" (a module that go.work uses), "nested" (one within another),
+# and "replaced" (by go.work, over what go.mod says).
+#
+# Quiet shapes: "plain", whose path does show the name; "named", where it is
+# written down; and "variable", where the name that is missing is no package but
+# a variable of the one that is imported with a dot.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

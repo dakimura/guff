@@ -1,0 +1,9 @@
+# The settings go through TOML, which has no null; a disabled rule is no exception.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  settings:
+    revive:
+      rules:
+        - {name: exported, disabled: true, arguments: [~]}

@@ -44,7 +44,7 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
         // (PERF_TASKS_V9 §V9-51).
         if !import_specs(file)
             .iter()
-            .any(|s| s.name.as_ref().is_some_and(is_blank))
+            .any(|(s, _)| s.name.as_ref().is_some_and(is_blank))
         {
             continue;
         }
@@ -60,16 +60,17 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
 }
 
 
-fn import_specs(file: &File) -> Vec<&ImportSpec> {
+/// The imports of a file, and whether each stands in a parenthesized group.
+fn import_specs(file: &File) -> Vec<(&ImportSpec, bool)> {
     file.decls
         .iter()
         .filter_map(|d| match d {
-            Decl::GenDecl(g) if g.tok == Some(Token::IMPORT) => Some(&g.specs),
+            Decl::GenDecl(g) if g.tok == Some(Token::IMPORT) => Some(g),
             _ => None,
         })
-        .flatten()
-        .filter_map(|s| match s {
-            Spec::ImportSpec(imp) => Some(imp),
+        .flat_map(|g| g.specs.iter().map(|s| (s, g.lparen.0 != 0)))
+        .filter_map(|(s, grouped)| match s {
+            Spec::ImportSpec(imp) => Some((imp, grouped)),
             _ => None,
         })
         .collect()
@@ -88,7 +89,7 @@ fn check_file(
         || report_imports
             .iter()
             .zip(comment_imports.iter())
-            .any(|(a, b)| a.path.value != b.path.value)
+            .any(|((a, _), (b, _))| a.path.value != b.path.value)
     {
         // Shape mismatch between the type-checked AST and the comment reparse;
         // fall back to the shared FileSet tree only (may miss comments).
@@ -96,14 +97,15 @@ fn check_file(
         return;
     }
 
-    for (i, (report_imp, comment_imp)) in report_imports.iter().zip(comment_imports.iter()).enumerate()
+    for (i, ((report_imp, _), (comment_imp, grouped))) in
+        report_imports.iter().zip(comment_imports.iter()).enumerate()
     {
         if !report_imp.name.as_ref().is_some_and(is_blank) {
             continue;
         }
 
         if i > 0 {
-            let prev = comment_imports[i - 1];
+            let prev = comment_imports[i - 1].0;
             // Upstream compares file line numbers, not raw Pos byte offsets.
             let prev_line = comments_fset.position(prev.path.pos()).line;
             let line = comments_fset.position(comment_imp.path.pos()).line;
@@ -118,7 +120,11 @@ fn check_file(
             continue;
         }
 
-        if comment_imp.doc.is_none() && comment_imp.comment.is_none() {
+        // go/parser gives the comment above `import _ "x"` to the declaration;
+        // only a spec inside parentheses has a `Doc`. So upstream reports the
+        // ungrouped form with its justification right above.
+        let doc = *grouped && comment_imp.doc.is_some();
+        if !doc && comment_imp.comment.is_none() {
             failures.push(Failure::new(
                 "blank-imports",
                 import_spec_pos(report_imp),

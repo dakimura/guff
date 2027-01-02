@@ -1,0 +1,5 @@
+lib/lib.go        crates/guff-fmt/testdata/gofumpt/import-comment/lib.go
+kept/kept.go      crates/guff-fmt/testdata/gofumpt/import-comment/kept.go
+joined/joined.go  crates/guff-fmt/testdata/gofumpt/import-comment/joined.go
+named/named.go    crates/guff-fmt/testdata/gofumpt/import-comment/named.go
+quiet/quiet.go    crates/guff-fmt/testdata/gofumpt/import-comment/quiet.go

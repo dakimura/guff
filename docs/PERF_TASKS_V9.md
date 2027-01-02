@@ -4398,7 +4398,995 @@ V9 の測定は `--no-cache` が中心でしたが、利用者の初回と CI �
 | weaviate（modernize だけ） | 62.0G → 60.1G（−3.0%） | −5.3% | −5.6% | 1.83s → 1.79s |
 | beats（modernize だけ） | 75.2G → 74.6G（−0.9%） | −1.7% | −1.7% | 誤差内 |
 
-**残り**: `wastedassign` が `buildir` とは別に NAIVE_FORM の SSA を組み直していて、gitea で CPU の約 4.6%（0.48s、うち `build_syntactic_body` 0.35s）です。
+**残り**: ~~`wastedassign` が `buildir` とは別に NAIVE_FORM の SSA を組み直していて、gitea で CPU の約 4.6%（0.48s、うち `build_syntactic_body` 0.35s）です。~~ V9-121 で解消。
+
+### V9-121 — `wastedassign` は、無駄な代入がありうる関数だけ SSA を組む（**完了 / 2026-12-23。gitea の repo config で instructions −3.0%・cycles −5.4%・CPU −5%、`wastedassign` だけの config で instructions −6〜−9%・cycles −10〜−15%**）
+
+`wastedassign` は NAIVE_FORM の SSA を要るので `buildir` を共有できず、package 全体を組み直していました（上流も同じ）。費用のほとんどは SSA の構築で、報告は 127 repo で 1,879 件しかありません。ほとんどの代入は、次に読まれることが構文だけで分かります。
+
+**直し方**（`wastedassign_candidates.rs`）: 関数ごとに代入を並べ、次のどちらかが言えるものを除きます。1 つでも残った関数だけ SSA を組みます。
+1. `check_func` が必ず捨てる。次の言及が、囲むブロックの `return`・`break`・`continue` に遮られない読みである（`ast_value_is_read_before_redef` が成り立つ）か、変数がリテラルに捕捉されている。
+2. 代入から、別の代入を通らずに読みへ着く経路がある（SSA の答えが「無駄ではない」になる）。文の並びを外側へたどって調べ、迷ったら「無い」と答えます。
+
+合成 `init`、instance と wrapper、import 先の空 package も組みません（この linter は見ないため）。
+
+**2 で踏んだ誤り**（どれも乱数の Go プログラムかレビューで見つかり、corpus では 1 件も出なかった）:
+- 到達不能コードの中の読み（`for {}` の後ろの `z++`）。
+- `for x = range …` のヘッダの代入の後は必ず本体を通る。本体が `return` すればループの後ろへは行かない。
+- **`for` の post 文は、ソースでは本体より前、実行は後。**「ソース順で最初の言及＝時間順で最初」が崩れるのはこの文だけです。
+- `x, x = 1, 2` の 1 つ目。
+- リテラルの*型*の中の言及（`func(a [len(x)]int) {}`）は捕捉ではない。
+- ループの中の type switch の変数（`switch y := v.(type)`）は、節に入るたびに新しい値になる。宣言の言及が無いので「次の周回で読まれる」と誤判定していた。宣言の無い変数は 2 の対象から外す。乱数生成器がこの変数に代入していなかったため 36 万関数でも出ず、レビューで見つかった。
+
+**同一性**: 乱数で作った関数 36 万個（報告 137,949 件）で新旧一致。corpus 127 repo は 1,879 件で同一。type switch の変数への代入を生成器に足した後の約 14 万関数（報告 68,817 件）でも新旧一致（直す前の版は、このうち 528 件を落とす）。golden `wastedassign` に `shapes.go`（40 件）を足し、上流 2.16.0 と全件一致。main はこのうち 3 件が余分でした（`func _` の中の代入と、型引数越しの `range`・`make` の読み。guff-ssa がその部分を組まないため）。
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`）:
+
+| 条件 | instructions | cycles | CPU | peak RSS |
+|---|---|---|---|---|
+| gitea（repo） | 90.8G → 88.1G（−3.0%） | −5.4% | 16.4s → 15.5s | 誤差内 |
+| gitea（`wastedassign` だけ） | 32.9G → 30.1G（−8.5%） | −11.8% | −2.7% | 975 → 913 MiB |
+| weaviate（同） | 61.2G → 55.6G（−9.2%） | −14.6% | −14% | 3,126 → 3,063 MiB |
+| loki（同） | 53.3G → 50.0G（−6.2%） | −9.8% | −2.6% | 1,509 → 1,427 MiB |
+
+wall は誤差内です（1.3〜3.6 秒の run で ±6%、向きもそろわない）。SSA を使わない `unconvert` だけの gitea が 29.9G なので、この linter 自身の費用は約 3.1G → 0.2G です。
+
+**残り（2026-12-25 に解消。補助走査と、それを根拠にした上の条件 1 の前半は消しました。COMPAT-HARDENING の同日の項）**: AST の補助走査（`ast_value_is_read_before_redef`）が本物の報告を隠しています。`panic` の直前の代入、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range` の 4 形で、上流は報告しますが guff は報告しません（以前から。`shapes.go` では同名の変数で補助走査を外して測っています）。補助走査の理由は「NAIVE_FORM が Load を出さないことがある」で、今も要るかは未確認です。
+
+### V9-122 — gosec の call graph は、要るパッケージでだけ作る（**完了 / 2026-12-25。cert-manager の repo config で instructions −39%・CPU −44%・wall −29%・peak RSS −44%、gosec だけの config で gitea −19%・loki −16%**）
+
+gosec の taint ルール（G120・G702〜G706・G710）は CHA の call graph を共有します。guff はこれを毎パッケージで作っていました。高いのは `ssautil.AllFunctions` で、全 runtime type のメソッド集合と wrapper を組みます。gitea の gosec の CPU の約 36% でした。
+
+**直し方**（`gosec_taint.rs`）:
+1. sink の呼び出しが 1 つも無いルールは走らせない。上流 v2.30.0 の `hasSinkCalls` の移植です。sink 探しは、全ルールぶんを 1 回の走査にまとめました。
+2. graph を読む箇所は `is_parameter_tainted` だけです。各ルールをまず graph 無しで走らせ、そこに着かなければ答えは graph に依存しないので確定します。着いたら、そのルールの結果を捨てて graph 付きでやり直します。上流には無い絞り込みです。
+3. G101 は、名前が一致しない文字列で zxcvbn のエントロピーを先に計算していました。どちらも純粋関数なので、正規表現を先にしました。
+
+一時カウンタで数えたパッケージ数（gosec だけの config）:
+
+| repo | 全体 | sink あり | graph が要る |
+|---|---|---|---|
+| gitea | 407 | 105 | 58 |
+| cert-manager | 221 | 32 | 17 |
+| loki | 409 | 139 | 79 |
+| minio | 86 | 32 | 23 |
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| cert-manager（repo） | 111.5G → 68.1G（−39.0%） | −43.6% | 14.1s → 7.9s | 2.28s → 1.61s | 1,620 → 915 MiB |
+| cert-manager（gosec だけ） | 90.1G → 44.0G（−51.2%） | −58.7% | 10.7s → 4.3s | 1.95s → 1.28s | 1,560 → 779 MiB |
+| gitea（同） | 101.5G → 82.1G（−19.1%） | −23.9% | 9.6s → 7.1s | 2.72s → 2.45s | 1,311 → 1,245 MiB |
+| loki（同） | 151.7G → 127.1G（−16.2%） | −18.4% | 19.1s → 15.4s | 4.18s → 3.81s | 1,819 → 1,730 MiB |
+| k9s（repo） | 76.7G → 73.2G（−4.6%） | −6.0% | −5.7% | −3.5% | −4.0% |
+
+**同一性**: corpus 127 repo、gosec だけ・`uniq-by-line: false` で 73,112 件が一致（位置と文言を並べ替えて比較）。既定の uniq では loki と k9s が run ごとに変わりますが、main 同士でも変わる G602 の 2 件のどちらが残るかだけです。golden `gosec-taint-precheck`（12 件、上流 2.16.0）を足しました。
+
+**残り**: ~~graph が要るパッケージの費用（`all_functions` と `CallGraph::build`）はそのままです。~~ V9-123 で縮めました。
+
+### V9-123 — gosec の call graph に、よそのパッケージの型のメソッドを入れない（**完了 / 2026-12-25。gosec だけの config で instructions −5%・CPU −6〜−7%・peak RSS −7〜−20%、k9s の repo config で CPU −16%・RSS −37%**）
+
+V9-122 のあとも、graph が要るパッケージでは `all_functions`（gosec だけの config の CPU の 6.8〜8.1%）と `CallGraph::build`（1.8〜2.6%）が残っていました。`all_functions` の 85% は、runtime type 1 つずつのメソッド集合と wrapper です。その大半は `*http.Request` や `time.Time` のような、よそのパッケージの型でした。
+
+**直し方**: `ssautil::all_functions_reaching_source` を足し、gosec だけがこれを使います。次を全部満たす型 `T` と `*T` は、メソッド集合を作る前に飛ばします。
+- 型引数の無い Named で、ソースから組んでいないパッケージの型。
+- 埋め込みフィールドが、どの深さでも同じ条件を満たす。interface の埋め込みがあれば残す（昇格した wrapper が interface を invoke し、CHA がローカルのメソッドへ辺を張る）。
+
+飛ばすメソッドには本体が無く、その wrapper が呼ぶのも本体の無いメソッドだけです。engine が呼び出し元を聞くのは本体のある関数だけなので、答えは変わりません。`all_functions` は上流の `AllFunctions` の移植なので、意味を変えていません。
+
+関数の並べ替えは、同名のときに `FuncId` の `Debug` 文字列で比べていました（"10" が "9" より前になる）。関数が減ると残りの順序まで動くので、番号で比べるようにしました。
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| cert-manager（gosec だけ） | 44.0G → 41.7G（−5.2%） | −6.4% | 4.06s → 3.81s | 1.21s → 1.14s | 776 → 625 MiB |
+| gitea（同） | 82.2G → 78.3G（−4.8%） | −7.1% | 7.17s → 6.64s | 2.45s → 2.40s | 1,231 → 1,098 MiB |
+| loki（同） | 127.1G → 120.5G（−5.2%） | −7.1% | 14.8s → 13.7s | 3.59s → 3.50s | 1,736 → 1,611 MiB |
+| cert-manager（repo） | 68.2G → 65.9G（−3.3%） | −4.5% | −4.5% | −2.8% | 928 → 796 MiB |
+| k9s（repo） | 73.2G → 63.3G（−13.6%） | −18.7% | 9.05s → 7.59s | 2.01s → 1.82s | 1,240 → 777 MiB |
+
+**同一性**: corpus 127 repo、gosec だけ・`uniq-by-line: false` で 73,112 件が main と一致。一時ビルドで graph も突き合わせました（graph 5,276 個、ノードは 2,750 万 → 684 万）。125 repo は、本体のある関数の呼び出し元が順序まで一致。残る dagger と external-dns は、1 プロセスで walk を 2 回呼ぶと外部 generic のメソッドが作り直されて比べられないので、別プロセスで名前と命令番号を比べ、残した関数は全部一致しました。golden `gosec-taint-precheck` に 6 件を足し（上流 2.16.0）、単体テスト `test_all_functions_reaching_source_skips_external_methods` を足しました。既定の uniq では gitea・loki・k9s が DIFF になりますが、V9-122 と同じ G602 の揺れです。
+
+**見つけた既存の差（未着手、main も同じ）**: 上流 2.16.0 が出す G702 を、guff が次の 2 つの形で落とします。(1) ローカル型の値を `append(s, x)`（`s` は `[]any`）だけで箱詰めする。`any(x)` なら出るので、append の引数が interface への変換にならないためと見ていますが、コードは未確認です。(2) よその `struct{ *Mid }` で、`Mid` が interface を埋め込む。値の埋め込み `struct{ Mid }` なら出ます。原因は未調査です。
+
+### V9-124 — unparam の到達集合は、答えが要るパッケージでだけ計算する（**完了 / 2026-12-26。cert-manager で instructions −6%（unparam だけ）・−4%（repo config）、CPU −9%・−6%。gitea・cluster-api・k9s・loki は unparam だけで instructions −1.2〜−1.5%**）
+
+unparam は上流の `ssautil.AllFunctions` に当たる集合を `all_functions_reach` で計算します。使い道は 2 つだけです。
+
+- `$thunk`・`$bound`・instantiation wrapper のうち、どれを数えるか。
+- このパッケージの generic 型のメソッドのうち、instance のメソッド集合から届くのはどれか（`Reach::instance_methods`）。
+
+これを全パッケージで計算していました。費用の大半は、箱詰めされた型から型の閉包を歩く部分です。依存の型が大きいほど重くなります。
+
+**直し方**:
+
+1. 先に IR から、本体がこのパッケージの関数を指す wrapper を集めます（`names_package_func`。`find_function` と同じく `$thunk`／`$bound` は中を見る）。それ以外の wrapper（`wg.Done`、`slices.Sort[[]int]`、interface の method value）は、unparam が調べる関数について何も言いません。1 つも無く、メソッドを持つ generic 型の宣言も無ければ、歩かずに終わります。
+2. 歩くときも、型引数の無いよそのパッケージの Named には降りません。import は循環しないので、その先にこのパッケージの型はありません。型引数があるとき（`atomic.Pointer[u]`）は降ります。
+
+**実測**（release 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| cert-manager（unparam だけ） | 41.09G → 38.71G（−5.8%） | −8.5% | 3.89s → 3.54s | 1.13s → 1.10s |
+| cert-manager（repo） | 65.97G → 63.59G（−3.6%） | −5.9% | 7.13s → 6.68s | 1.49s → 1.43s |
+| gitea（unparam だけ） | 72.94G → 71.97G（−1.3%） | −1.9% | −2.3% | +0.4% |
+| gitea（repo） | 121.79G → 120.47G（−1.1%） | −1.3% | −1.0% | −0.7% |
+| cluster-api（unparam だけ） | 47.83G → 47.24G（−1.2%） | −3.1% | −3.4% | −2.3% |
+| cluster-api（repo） | 94.72G → 94.10G（−0.7%） | −1.1% | −1.4% | −1.0% |
+| k9s（unparam だけ） | 52.47G → 51.70G（−1.5%） | −4.0% | −2.2% | +0.3% |
+| loki（unparam だけ） | 110.74G → 109.18G（−1.4%） | −2.2% | −2.2% | +0.7% |
+
+peak RSS は ±3% で、差とは言えません。wall も cert-manager 以外は揺れの範囲です。
+
+**同一性**: corpus 127 repo、unparam だけ・`uniq-by-line: false` で 6,366 行が main と一致。乱数の Go パッケージ 1,600 個（wrapper・generic・よその型・箱詰め・到達しない場所の組み合わせ）でも 16,100 件が main と一致しました。golden `unparam-reachgate`（10 件、上流 2.16.0）と単体テスト `unparam_skips_the_reach_walk_only_when_nothing_depends_on_it` を足しました。飛ばす側と歩く側を、パッケージ単位で 1 つずつ置いています。
+
+**見つけた既存の差（main も同じ）**: 乱数では上流の 16,172 件のうち 72 件を落とします（余分は 0）。見た 1 件は、`atomic.Pointer[dep.Phantom[u]]` のように使われない型引数の中にある `u` を到達とみなすためでした。`all_functions_reach` のコメントにある、黙る側への近似です。残りの形は分類していません。
+
+### V9-125 — パッケージや式ごとに繰り返していた準備をやめる（設定の正規表現・再パース・型探し）（**完了 / 2026-12-26。repo config・`--no-cache` で cri-o instructions −31%・CPU −30%、cert-manager −4.3%・−5%、cluster-api −3.3%・−4%**）
+
+答えが変わらない準備を、`run` のたびに（＝パッケージごとに）やり直している箇所が 4 種類ありました。
+
+| 箇所 | 無駄 | 直し方 |
+|---|---|---|
+| 設定の正規表現（`unqueryvet`・`importas`・`gosec` ほか 20 ファイル） | 上流は `New` で 1 回だけコンパイルする。guff は `run` のたび。`unqueryvet` は**文字列リテラルごと**に 4 本以上で、cri-o では CPU の 31% | `guff_analysis::regex_cache::cached_regex`。パターン → 結果をプロセス内で覚える |
+| `protogetter` の生成ファイル判定 | 先頭のコメントを見るためだけに、全ファイルをディスクから読み直してフルパース | `Code generated by` を含むファイルだけ `scanned_file_comments`。パースはしない |
+| `testableexamples` | 全 `_test.go` を読み直してフルパース | load 済みの構文木で example を探し、あるファイルだけコメントをスキャン |
+| `contextcheck` の `find_named_type` | `context.Context` などを探すのに object arena 全体を最大 3 回走査 | パッケージを引いて scope で名前を引く |
+
+**注意点**:
+
+- `cached_regex` が返すのは clone です。コンパイル済みの本体は共有し、作業領域の pool は呼び出し側ごとに別なので、並列のパッケージ同士で取り合いません。設定由来のパターン専用です。解析対象のソースから作ったパターンを渡すと、表が際限なく増えます。
+- `protogetter` の前置チェックは、`\r` を含むファイルではスキャンに進みます。scanner がコメントから `\r` を除くので、`Code\r generated by` も一致するためです。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| cri-o（repo） | 58.64G → 40.22G（−31.4%） | −32.1% | 5.54s → 3.87s | 1.35s → 1.02s |
+| cert-manager（repo） | 82.53G → 78.97G（−4.3%） | −7.6% | 8.70s → 8.27s | 1.96s → 1.95s |
+| cluster-api（repo） | 90.01G → 87.06G（−3.3%） | −3.6% | 10.51s → 10.09s | 2.02s → 1.98s |
+| gitea（repo） | 112.71G → 112.50G（−0.2%） | −0.2% | −0.4% | +0.1% |
+| gitea（unqueryvet だけ） | 261.04G → 62.67G（−76.0%） | −76.3% | 22.61s → 5.20s | 6.08s → 1.95s |
+| cert-manager（protogetter だけ） | 33.62G → 32.18G（−4.3%） | −4.5% | −7.0% | −4.1% |
+| cert-manager（testableexamples だけ） | 32.58G → 31.97G（−1.9%） | −2.7% | −2.9% | −2.3% |
+| cert-manager（contextcheck だけ） | 58.92G → 58.18G（−1.3%） | −2.4% | −2.7% | −1.0% |
+
+gitea の repo config は、対象の linter をほとんど有効にしていません。peak RSS は −2.3〜+4.2% で、差とは言えません。
+
+**同一性**: 触った 20 linter だけの config（`uniq-by-line: false`）で、corpus 127 repo・435 万行が main と一致しました。`contextcheck` は一時的な照合コードで新旧の型探しを 8 万回以上比べ、不一致は 0 でした。seed が hit する run（cert-manager・cri-o・traefik）でも同じです。golden `protogetter-header-shapes`（4 件）と `testableexamples-comment-shapes`（5 件）を足しました。どちらも main でも一致します。
+
+**見つけ方**: `scripts/perf-profile.py --callers 'Regex::new$|parse_file$|fs::read::inner$'` で呼び出し元を並べると、analyzer の `run` が直接出てきます。linter 別の包含だけでは、1 つずつが小さくて目に留まりません。repo を変えて見ることも必要で、cri-o の 31% は cert-manager などの profile には出ませんでした。
+
+### V9-126 — misspell の訂正辞書を、設定があるときもプロセスで 1 回だけ作る（**完了 / 2026-12-26。`ignore-rules` のある loki の repo config で instructions −3.7%・CPU −5%、k9s −1.2%・−3%**）
+
+`misspell` は、既定の辞書（`DEFAULT_US` など）を共有していました。しかし `ignore-rules` か `extra-words` があると、`Replacer::from_options` が `run` のたびに（＝パッケージごとに）約 3 万件の map を作り直していました。上流は `New` で `createMisspellReplacer` を 1 回だけ呼びます。
+
+**直し方**: 正規化した `(locale, extra-words, ignore-rules)` をキーにして、作った `Replacer` をプロセス内で覚えます（`CONFIGURED`）。中身は `Arc` なので clone は安価です。`--watch` で設定が変わりうるので、キーなしの `OnceLock` にはしていません。`mode` は辞書に関係しないので、キーに入れていません。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に各 3 連続（loki の repo config だけ各 2 連続）、1 回目を捨てる。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| loki（misspell だけ） | 104.76G → 98.59G（−5.9%） | −5.5% | 11.36s → 10.70s | −1.8% | −4.0% |
+| loki（repo） | 168.75G → 162.54G（−3.7%） | −4.7% | 19.34s → 18.43s | −1.4% | −2.8% |
+| k9s（repo） | 63.64G → 62.87G（−1.2%） | −1.9% | 8.53s → 8.26s | −2.8% | −4.3% |
+
+wall と RSS の差は揺れの範囲です。`ignore-rules` も `extra-words` も無い設定では、通る経路は変わりません。直した後の misspell は、loki（misspell だけ）の CPU の 3.2% です。
+
+**同一性**: corpus で `ignore-rules` を持つ 9 repo を、misspell だけ・`uniq-by-line: false` で main と比べて一致。repo の設定のままだと grafana の 316 件以外は 0 件なので、`locale: UK` と `extra-words` を足した設定でも比べ、8 repo・82,807 件が一致しました（photoprism はこの設定を作れず対象外）。 golden `misspell-rules`（21 件）と `misspell-rules-uk-restricted`（16 件）を足しました（上流 2.16.0。main でも一致）。`misspell` の設定を測る golden はこれが最初です。
+
+**見つけた既存の差（同日に修正済み。COMPAT-HARDENING 2026-12-26 の misspell の項）**: `mode: restricted` で、コメントに訂正がある行は、上流の `ReplaceGo` が**行全体**を調べ直します。そのため `fobar := 1 // LANGAUGE` では、コードの `fobar` も報告されます。guff はコメントの中だけを見るので落とします。
+
+### V9-127 — native で決められないファイルを、goimports 1 プロセスにまとめて渡す（**完了 / 2026-12-26。argo-cd の repo config で wall 61.8s → 約 11s、sys 289s → 約 26s**）
+
+native の goimports は、module cache を探さないと決められないファイル（`NeedsResolver`）と cgo のファイルを、system の `goimports` に渡します。これまでは 1 ファイルにつき 1 プロセスで、**プロセスごとに module cache 全体を走査していました**。argo-cd では `test/e2e/*_test.go` の 11 本だけが該当し、その走査が 8 並列で走って、`run` の時間の大半を占めていました（goimports を外した run は 3.4s）。
+
+**直し方**: check では、該当ファイルを後回しにします（`Formatter::format_or_defer` が `None` を返す）。全ファイルを見終えてから、まとめて 1 プロセスに渡します（`format_deferred`）。
+
+- `-l` は使いません。`-l` だと、整形だけが違うファイルももう 1 本ずつ聞き直すことになり、走査が繰り返されます。複数のパスを渡した goimports は整形結果を続けて stdout に書くので、間に 1 行だけの区切りファイル（`package guffsep_…`）を挟んで切り分けます。
+- **共有プロセスの答えは、import の追加・削除・改名が無いときだけ使います**（出力が元のまま、または native の format-only と同じ）。それ以外は従来どおり 1 本ずつ聞き直します。同じプロセスのファイルは resolver を共有し、1 回走査した後は、build tag で全ファイルが外れる package の名前も分かるようになります。すると 2 本目以降の答えが、単独で聞いたときと変わります（`run.build-tags: [e2e]` と、名前が推測と違う package の import 3 本の再現で、指摘が 5 行目から 6 行目にずれました）。golangci はファイルごとに新しい resolver を使うので（x/tools `imports.Process` が毎回 `ProcessEnv` を作る）、合わせる先は単独の答えです。2.16.0 の `fmt --diff` でも 3 本とも import が消えました。
+- 残る差: import を変えない共有の答えが、単独なら import を足していた場合。sibling が import する名前が推測と違う package で、その推測名を未解決の参照と sibling の両方が使っている形に限られます。実例は見つかっていません。
+- プロセスが失敗したとき（1 本でも構文エラーがあると非 0）と、区切りの数が合わないときは、従来どおり 1 本ずつに戻します。goimports が無い環境の挙動（format のみ）も同じです。
+- goimports は自分でファイルを読み直すので、読んだ後に内容が変わっていたら、その 1 本は結果を捨てて個別に整形します。古い内容の hash に新しい内容の結果を cache しないためです。
+- 結果がそろうまで cache（pack・複合レコード・単独レコード）には書きません。
+- コマンド行は 24,000 byte で分割します（Windows の上限が 32,767 文字）。
+- `guff fmt` と `--fix` は 1 本ずつのままです。
+
+**実測**（argo-cd の repo config、`--no-cache --timeout 10m`、go1.27.5、system goimports は x/tools v0.48.0）:
+
+| | wall | user | sys | instructions | peak RSS |
+|---|---|---|---|---|---|
+| main（1 回） | 61.79s | 104.7s | 289.0s | 115.2G | 1547 MB |
+| 変更後（2 回） | 10.70s・10.64s | 30.9s・28.9s | 26.6s・25.9s | 138.9G・114.1G | 1593・1566 MB |
+
+**効果は module cache の大きさで決まります。** この開発機の cache は数十 GB あり、CI のように小さい環境では差も小さくなります。該当ファイルが 0〜1 本の repo では、実行内容は変わりません。残りの約 7s は 1 回分の走査で、上流も同じ走査をします。instructions は guff 本体だけの値で、子プロセスの分は入っていません（同じバイナリでも 114〜139G と揺れたので、差は読み取れません）。
+
+**効かない repo**: 該当ファイルの import がどれも直される repo では、聞き直しになるので起動回数は減らず、最大で 1 バッチ分増えます（goimports だけの config で kubernetes 61 → 62、buildah 3 → 4、dagger 162 → 154）。goimports を CI で守っている repo は指摘がほぼ 0 件なので、この形にはなりません。
+
+**同一性**: argo-cd の repo config で出力（160 行）が main と一致しました。cache を使う 1 回目と 2 回目も同じです。goimports だけの config では、corpus 127 repo すべてが main と一致しました（`GOMODCACHE` を空にして測定。38 repo が system goimports を使い、うち 25 repo は 2 本以上）。goimports の起動回数は milvus で 86 → 1、ollama で 21 → 1、velero で 15 → 1、argo-cd で 11 → 1 です。module cache が空でも、milvus の wall は 6.4s → 3.5〜3.8s に縮みました。起動回数・cache・失敗時の戻り・import が変わるときの聞き直しは、記録用スクリプトを使う単体テスト（`goimports.rs` の `deferred`）で固定しました。
+
+**見つけた既存の差（未対応）**: 上の再現で import 宣言が丸ごと消えるとき、`golangci-lint run` 2.16.0 は 6 行目を、guff は main も含めて 5 行目を報告します。直し方の内容は同じで、報告行だけの差です。
+
+**同一性を速く測るには**: `GOMODCACHE` を空のディレクトリに、`GOPROXY=off` にして goimports だけを有効にすると、走査がなくなり 127 repo × 2 バイナリが 2 分半で終わります。import を追加する形はこの方法では測れないので、実際の cache で scratch module を別に測りました（追加・追加＋削除・CRLF・末尾改行なし・cgo・generated、main と一致）。
+
+### V9-128 — 未解決の instance を探すのに、依存の型を全部走査しない（**完了 / 2026-12-27。nomad の repo config で cold の wall −19%・hit −11%、prometheus の cold −14%**）
+
+`Checker::resolve_deferred_instances` は、underlying がまだ無い generic の instance を探すために、`1..=types.len()` を毎回全部見ていました。この範囲には、全パッケージで共有する seed の base も入ります（datadog-agent で最大 188 万型、argo-cd で 62 万型）。seed を作る側も含めてパッケージの型検査のたびに通るので、「型の総数 × パッケージ数」の費用でした（argo-cd で 3,664 回）。V9 が何度か「`check_files` の self 6〜7% は inline の塊」としていた箇所の、少なくとも nomad での中身がこれです。
+
+該当する要素は、overlay も含めた arena 全体で**最大 13 個**です（corpus 125 repo。全 127 のうち docker-cli と pulumi は load に失敗して型検査まで進まない）。
+
+**直し方**: `TypeArena` が、該当する base の id を昇順の列（`base_open_instances`）で持ちます。base が増えるのは `freeze` と `extend_base` だけなので、その時に追加分だけを調べて足します。`extend_base` は intern のために追加分をもともと 1 回走査しています。`shared_clone` では `Arc` を共有します。
+
+- 列は「base に入った時点で該当したもの」で、読むときに現在の値（private patch 込み）で判定し直します。underlying が `Some` から `None` に戻る経路は無いので、余分に持つことはあっても漏れません。
+- 「overlay だけを見る」にはしていません。展開を打ち切られて base に残った instance は、今は別パッケージの checker が展開し直しています。飛ばすと挙動が変わりえます。
+- overlay（そのパッケージ自身の型）は、これまでどおり全部見ます。`Layered::get` には触れていません。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。repo config・`--no-cache`。cold は `GUFF_SEED_PERSIST=0`、hit は保存済みの seed を使う run）:
+
+| 条件 | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| nomad（cold） | 64.94G → 54.46G（−16.1%） | −21.7% | 5.96s → 4.82s | 1.45s → 1.17s（−19%） | −0.1% |
+| nomad（hit） | 39.97G → 36.95G（−7.5%） | −10.7% | 4.34s → 3.96s | 0.79s → 0.70s（−11%） | −0.3% |
+| prometheus（cold） | 82.05G → 72.84G（−11.2%） | −11.4% | 9.95s → 8.73s | 2.13s → 1.84s（−14%） | 0.0% |
+| prometheus（hit） | 53.61G → 51.79G（−3.4%） | −3.0% | 7.59s → 7.28s | 1.37s → 1.30s（−5%） | −0.5% |
+| weaviate（cold） | 181.52G → 160.94G（−11.3%） | −12.1% | 22.55s → 19.51s | 4.99s → 4.30s（−14%） | +0.1% |
+| gitea（cold） | 118.44G → 108.92G（−8.0%） | −8.3% | 12.66s → 11.72s | 3.08s → 2.86s（−7%） | +0.1% |
+| podman（cold） | 30.60G → 27.72G（−9.4%） | −7.2% | 4.53s → 4.36s | 1.03s → 0.98s（−4%） | +1.9% |
+| podman（hit） | 18.29G → 17.67G（−3.4%） | −3.0% | 3.88s → 3.83s | 0.75s → 0.73s（−2%） | +0.8% |
+
+**同一性**: 旧走査と新しい列挙を両方呼んで id の列を比べる一時ビルドを corpus 125 repo に流し、228,717 回の呼び出しで不一致は 0 でした。同じ実行で、standard の 5 linter（`uniq-by-line: false`）の出力 33.5 万行も main と一致しています。debug ビルドでは同じ比較を `debug_assert!` で毎回行います。単体テストは、`freeze`・`merge_wave`（2 wave）・patch の 3 経路です。
+
+**次の候補**（V9-129 で完了）: nomad の `is_generated_bytes`（seed hit で CPU の約 5.6%、下調べの profile）。`code::is_generated` 系が呼ばれるたびに、ファイル全体を行ごとに調べ直している可能性があります。
+
+### V9-129 — 生成ファイルの判定で、メソッドごとにファイル全体を走査しない（**完了 / 2026-12-27。nomad の repo config・seed hit で instructions −6.3%、CPU −4.6%**）
+
+ST1016 は、レシーバのあるメソッドごとに「このファイルは生成されたものか」を聞きます。`generated` fact を `requires` していなかったので、そのたびにファイル全体を行ごとに走査していました。nomad の `structs.go`（301 KB、メソッド 366 個）だけで約 110 MB を読む計算です。profile では、nomad の CPU の 6.2% が `is_generated_bytes` で、うち 6.0% が ST1016 経由でした。
+
+**直し方**
+
+- ST1016 が、上流の `code.IsGenerated` と同じく `generated` の fact を引きます。走査は package ごとに 1 回です。
+- 走査そのものは、行に分けず、`// Code generated ` と `// Created by cgo - DO NOT EDIT` を `memmem` で探します。行頭にある一致だけを判定します。指摘のたびに走査する他の check にも効きます。
+- 行の判定を、メモリ上の版とディスクから読む版で共有しました（`classify_line`）。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に各 3 連続、1 回目を捨てる。repo config・`--no-cache`・保存済みの seed を使う run）:
+
+| repo | instructions | cycles | CPU | wall | peak RSS |
+|---|---|---|---|---|---|
+| nomad | 37.40G → 35.05G（−6.3%） | −4.8% | 3.84s → 3.67s | 0.70s → 0.69s（−2%） | −0.2% |
+| podman | 18.00G → 17.82G（−1.0%） | −0.8% | −0.6% | 0.0% | −0.5% |
+| gitea | 82.28G → 81.79G（−0.6%） | −0.6% | −0.6% | −0.8% | +0.2% |
+| prometheus | 51.84G → 51.73G（−0.2%） | −0.6% | −3.1% | −5.8% | +0.1% |
+
+prometheus の CPU と wall は、instructions の差から見て揺れの範囲です。効くのは ST1016 が有効で、メソッドの多い大きなファイルがある repo です。
+
+**同一性**: 旧実装と新実装を corpus と GOROOT の `.go` 308,364 本（うち生成 57,574 本）に直接かけて、差は 0 でした。staticcheck の全 check・unused・ineffassign を `generated: disable`・`uniq-by-line: false` で有効にした出力も、25 repo で main と一致しています。単体テストは、手で選んだ 25 形と、断片を乱数でつないだ 20 万件を、1 行ずつ見る参照実装と比べます。
+
+**ついでに上流に揃えた形**: ヘッダが改行の無い最終行にあって `\r` で終わるファイルを、保持バイトの版だけが「生成」と判定していました。golangci-lint 2.16.0 は「生成ではない」とします（ST1016 で確認）。prefix と suffix の間が UTF-8 でないヘッダは、上流のソースと同じく「生成」にしました。こちらは上流でも guff でも型エラーになるので、出力では確かめられません。
+
+### V9-130 — native lister が、import path の解決と go.mod の読み取りを繰り返さない（**完了 / 2026-12-27。datadog-agent の repo config・cold で wall −16%・instructions −16%、loki は instructions −7%**）
+
+パッケージ一覧（native list）は、一覧キャッシュに当たらない run の最初に必ず走ります。datadog-agent（`go.work` に 190 モジュール）では 3.2s かかり、うち約 2.0s は 1 スレッドで進む fan-out でした。profile で見つかった無駄は 2 つです。
+
+- **`resolve_import`（CPU 1.97s）**: import 1 本ごとに、全モジュールの `require` と `replace` を先頭から走査していました。同じ path を importer の数だけ解決し直します。答えは path と「import 元が GOROOT か」だけで決まるので、一覧 1 回の間だけ覚える `Resolver` を挟みました。失敗は覚えません。
+- **`fill_roots`（CPU 1.05s、うち go.mod のパース 0.79s）**: package ごとに、GOROOT・GOPATH・自分のディレクトリの symlink を解決し、モジュールの go.mod を読み直していました。lister は、そこで決まる `root`・`goroot`・`import_path` を 1 つも読みません。省いた入口 `Context::scan_dir` を足して、lister だけがそちらを使います。
+
+`starts_directive` が呼ばれるたびに文字列を 2 本作っていたのも、`strip_prefix` にしました。
+
+**実測**（release 2 本を交互に、キャッシュは毎回空。misspell だけの行は datadog-agent 3 回・他 2 回、repo config の行は各 3 回のうち後の 2 回。括弧の無い値は範囲の中ほど）:
+
+| repo・設定 | native list | instructions | wall |
+|---|---|---|---|
+| datadog-agent・misspell だけ | 3.15s → 1.18s | 164.0G → 119.9G（−27%） | 7.05s → 5.1s |
+| datadog-agent・repo config | 3.28s → 1.35s | 273.2G → 229.4G（−16%） | 10.2s → 8.6s |
+| loki・repo config | 0.97〜1.27s → 0.77s | 162.8G → 151.0G（−7%） | 4.1〜4.5s → 3.9s |
+| prometheus・misspell だけ | 0.25s → 0.20s（2 回目） | 43.5G → 41.6G（−4%） | 1.19s → 1.15s |
+
+peak RSS の差は ±3% 以内で、向きも揃いません（揺れの範囲）。一覧キャッシュに当たる run には効きません。
+
+**同一性**: `list_packages` の応答を `Debug` で全部書き出し、corpus 127 repo × テスト有無（延べ 32.5 万 package、bail の文言も含む）で main と一致しました。datadog-agent と loki の repo config の指摘も一致しています。テストは、同じ path を GOROOT とモジュールの両方が import する形（`from_standard` を鍵から外すと落ちる）、`go.work` で版の違う `require`・入れ子の module path・module の `replace`、`scan_dir` と `import_dir_with` の一致を足しました。
+
+**次の候補**（V9-131 で完了）: datadog-agent の CPU の約 5%（0.6s）が `guff_constant::ops::binary_op` の `memmove` です（`const_decl` 経由）。長い文字列定数を `+` でつなぐ宣言で、足すたびに左辺を丸ごと写しているように見えます（未確認）。
+
+### V9-131 — 文字列定数の `+` を、読まれるまで連結しない（**完了 / 2026-12-27。datadog-agent の repo config で peak RSS 13.0 GB → 2.9 GB・instructions −6%、beats の metricbeat で 10.8 GB → 1.7 GB・−8%**）
+
+型検査は、途中の式の値もすべて保持します。`"a" + "b" + …` が n 項なら値も n 個あり、guff は 1 個ずつ平らなバイト列で作っていたので、メモリがソースの長さの二乗で増えていました。実在する例は `cloud.google.com/go/compute/apiv1/computepb`（約 2 万 4 千項のファイル記述子）で、依存に入っているだけで約 10 GB を使います。メモリ 7 GB の CI runner には載らない量です。
+
+go/constant の `stringVal` と同じく、和は両辺への参照だけを持ち、中身を聞かれたときに 1 回だけ連結します（`guff_constant::StringVal`）。上流と変えた点は 2 つです。
+
+- 64 バイト以下の和はその場で連結します。遅延させるための node の方が大きいからです。普通のコードの短い連結は、今までと同じ形のままです。
+- 連結と解放は、再帰ではなく明示的なスタックで行います。Go の実装は右に深い鎖で再帰しますが、guff の worker のスタックは 8 MiB 固定です。
+
+長さは node が持つので、`len`・添字の範囲検査・2e9 バイトの上限検査は連結しません。連結の前に長さだけ調べていた `Checker::string_too_long` は不要になり、上流どおり `overflow` の中の検査だけにしました。
+
+**実測**（release 2 本を交互に各 2 回、キャッシュは毎回空。値は範囲の中ほど）:
+
+| 対象・設定 | peak RSS | instructions | wall |
+|---|---|---|---|
+| datadog-agent・repo config | 13.0 GB → 2.9 GB | 231G → 217G（−6%） | 7.6〜9.7s → 6.6s |
+| beats `./x-pack/metricbeat/...`・repo config | 10.8 GB → 1.7 GB | 103G → 95G（−8%） | 3.6〜4.4s → 2.9s |
+| beats の `gcp/metrics/compute` だけ・errcheck だけ | 10.5 GB → 0.5 GB | 22.7G → 12.4G | 1.7s → 0.5s |
+| 400 バイト × 4,000 項の合成例・errcheck だけ（1 回） | 3.6 GB → 38 MB | 3.8G → 0.4G | 0.36s → 0.02s |
+
+長い連結の無い repo では変わりません（cert-manager と gitea の repo config を各 3 回で、instructions の差は ±0.2% 以内、RSS は揺れの範囲）。
+
+**同一性**: 定数を読む linter（goconst の `match-constant`・gosec・staticcheck の全 check・govet の全 analyzer・modernize・revive など 16 個）を `uniq-by-line: false` で有効にした出力は、corpus 127 repo のうち 126 で main とバイト単位で一致しました。残る opa は G304 などの並び順が main 同士でも毎回変わる repo で、行を並べ替えると一致します。
+
+**次の候補**: この設定の opa は、変更の前後とも peak RSS が約 12 GB です。どの linter が使っているかは調べていません。→ gosec G602 でした（V9-132 で完了）。
+
+### V9-132 — gosec G602 が、同じ slice の指摘を訪問のたびに複製しない（**完了 / 2026-12-27。G602 だけを有効にした opa で peak RSS 12.7 GB → 0.68 GB・instructions 59G → 14G**）
+
+`track_slice_bounds` は上流の `trackCache` と同じく、(slice, 容量) ごとに見つけた指摘の列を持ち、同じ組に当たるたびに列を足し直していました。1 つの再スライスは 2 回たどられる（`check_all_slices_bounds` と呼び出し元）ので、`path[1:]` を 8 か所で自分に渡す関数では、列が段ごとに何倍にもなります。opa の `internal/edittree` がこの形です。
+
+**直し方**: 列を持つのをやめ、訪問済みの組の集合だけにしました。見つけた指摘は、走査の入口が渡した列へ直接書きます。キャッシュは入口ごとに空から始まるので、当たったときに足される指摘は、必ず同じ列に入ります。列の行き先は命令を鍵にした map なので、重複は結果に効きません。集合を入口の間で共有すると結果が変わりえます。深さ 20 の近くで初めて入った組は途中で打ち切られ、後から浅い深さで来た走査がその先へ進めなくなるためです。
+
+| 対象（`--no-cache`・G602 だけ、各 1 回） | peak RSS | instructions |
+|---|---|---|
+| opa `./internal/edittree/...` | 11.8 GB → 0.16 GB | 64.8G → 1.6G |
+| opa `./...` | 12.7 GB → 0.68 GB | 59.4G → 14.1G |
+| 単体テストの fixture（8 か所の再帰・長さ 4） | 2.2 GB → 17 MB | 未測定 |
+
+opa 自身の config は gosec が無効なので、その設定での実行は変わりません。上流 2.16.0 は `internal/edittree` でも単体テストの fixture でも終わりませんでした（それぞれ 8 分・約 3 分で停止）。
+
+**同一性**: G602 だけを `uniq-by-line: false` で有効にした出力は、corpus 127 repo（うち docker-cli と pulumi は両側とも読み込みに失敗し、比較になっていません）と、再スライス・再帰・`append`・`len` の guard を乱数で組んだ 60 パッケージ（約 790 件）で、main とバイト単位で一致しました。上流とは、終わる大きさの形を集めた golden `gosec-g602-recursive`（16 件）で一致しています。
+
+### V9-133 — cgo のファイルと、依存モジュールの package 名を、外部の `goimports` に聞かない（**完了 / 2026-12-28。repo config で tailscale の wall 6.4s → 1.7s、teleport 12.0s → 5.9s**）
+
+V9-127 でまとめて渡すようにした後も、外部の `goimports` は起動 1 回ごとに module cache 全体を走査します。該当ファイルが 1 本でもあれば、その 1 回が run の大半を占めていました。渡す理由の多くは、走査しなくても答えの出るものでした。
+
+- **`C.CString`**: goimports は `C` を「import していないパッケージ」とみなして探します。`C` という名のパッケージは無いので必ず見つからず、上流は手元の修正だけで終えます（`lastTry`）。
+- **依存モジュールの package 名**: go.mod の `require`・`replace` か `vendor/` から、ディレクトリが決まります。上流はここで `go list -m` を使います。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/names.rs`）: go.mod から依存のディレクトリを引き、package 句を読みます。cgo のファイルは、足りないものが `C` だけなら自前で答えます。**go.mod だけでは `go list -m` の答えが決まらない構成は、これまでどおり外部に任せます**: go.work、`GOWORK`・`-mod`・`-modfile` の指定、作業ディレクトリが別のモジュール、go.sum に無い版、ツリー内の `replace` 先がより新しい版を要求している、`modules.txt` と go.mod の不一致、`vendor/` がある `go 1.27rc1`、引用符やタブを使った go.mod の行。
+
+**実測**（release 2 本を交互に 2 回ずつ、`--no-cache`。開発機の module cache は 53 GB、`goimports` は x/tools v0.48.0）:
+
+| repo・設定 | wall | user | sys |
+|---|---|---|---|
+| tailscale（repo config） | 6.4s → 1.7s | 13.4s → 5.8s | 25.8s → 1.4s |
+| teleport（repo config） | 12.0s → 5.9s | 45.1s → 26.4s | 29.4s → 2.5s |
+| tailscale（goimports だけ） | 5.7s → 1.3s | 9.1s → 2.3s | 24.0s → 1.0s |
+| teleport（goimports だけ） | 10.2s → 3.1s | 20.8s → 7.7s | 29.6s → 1.7s |
+| ollama（goimports だけ） | 8.1s → 0.63s | 10.3s → 1.1s | 23.0s → 0.54s |
+| node_exporter（goimports だけ、1 回） | 5.8s → 0.42s | 7.4s → 0.33s | 22.1s → 0.59s |
+| prometheus（goimports だけ、該当ファイル無し） | 0.58s → 0.58s | 同じ | 同じ |
+
+効果は module cache の大きさで決まるので、小さい環境ではこれより小さくなります（未測定）。peak RSS は変わりません。整形キャッシュに当たる run と、`goimports` を入れていない環境の時間も変わりません。
+
+**corpus 127 repo**（goimports だけの config）: 外部に渡すファイルは 571 → 443 本。13 repo（buildah・cosmos-sdk・dubbo-go・harness・lima・node_exporter・ollama・rclone・skopeo・tailscale・telegraf・teleport・trivy）で 0 本になりました。
+
+**上流との一致**: 自前で答えるようになった 128 本を 1 本ずつ 2.16.0 の `fmt --diff` と比べ、全部一致しました。依存の置き方 8 通り × import の形 225 通りでは、`goimports` のある環境で main から悪くなったものは 0、無い環境で上流と一致する数は 814 → 1,098 です。**`goimports` が無い環境では指摘が増えます**: buildah 3・telegraf 6・skopeo 1・trivy 1 件（どれも上流が出す、名前の書き足し）。
+
+**残り**: argo-cd（11 本）は、dot import した変数（`X.Group`）が未解決の参照に見えるため、まだ外部に渡ります。kubernetes・dagger・datadog-agent も大半が残っています。「見つからない」と言うには module cache のディレクトリ名を走査する必要があり、その費用を測ってから決めます。
+
+### V9-134 — 見つからない package を、ツリーの中で答えが決まるときは外部の `goimports` に探させない（**完了 / 2026-12-28。dagger の goimports だけの run で wall 約 18 分 → 22s**）
+
+V9-133 の残りのうち dagger（162 本）を片付けた。docs のスニペット（`dagger/my-module/internal/dagger` を import し、`dag.Container()` を呼ぶ `main.go`）は、生成コードが無いので `dag` が未解決の参照になる。上流はそれを module cache 全体から探し、`replace dagger.io/dagger => ./sdk/go` が指すツリー内の `dagger.io/dagger/dag` を足す。外部の `goimports` はファイル 1 本ごとに module cache 全体を走査するので、dagger では 1 本 5 秒前後かかり、run 全体が 10 分を超えていた。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/search.rs`・`names.rs`・`fix.rs`）:
+
+- **どのモジュールにも無い import パス**（`names.rs` の `no_module_provides`）: 上流の `findPackage` は build list のモジュールを**文字列の前方一致**で探す。最初の要素にドットの無いパスに前方一致しうるのは、ドットの無いモジュール（主モジュールか go.mod の `replace` でしか build list に入らない）だけなので、go.mod と go.sum から「無い」と言える。上流はそのとき、パスから推した名前を使う。vendor と go.work のときは使わない。
+- **ツリーの中での探索**（`search.rs`）: 上流の `ResolveReferences` は候補を `distance`（ファイルのディレクトリからの相対パスの要素数）、import パスの長さ、パスの順に並べ、記号のそろう最初の候補を採る。module cache と GOROOT の下の候補は、そのルートまでの距離＋1 より近くならない。ツリー内（主モジュールとローカルの `replace` 先）の候補がそれより**厳密に近い**ときだけ自前で答える。
+- **外部に任せる形**: ツリーに symlink がある、ファイルのディレクトリやルートが実体パスでない、入れ子のモジュール（build list に無い）か最上位の `vendor/` に候補がある、package 名の違う近い候補が記号を持つ（module cache の版が `canonicalize` で名前を変えうる）、module cache に、ローカルのモジュールパスに文字が続くだけのモジュール（`example.com/m` に対する `example.com/mx`）か、親モジュールの中のそういうディレクトリ（`example.com/repo/sdk` に対する `example.com/repo@v1/sdkgo`）がある、ツリー内のモジュール同士で同じことが起きる、2 つの `replace` が同じディレクトリを指す、参照名が予約語か `C`。
+
+**実測**（開発機、module cache 53 GB、外部の `goimports` は x/tools v0.48.0）:
+
+| repo・設定 | 外部に渡す本数 | wall |
+|---|---|---|
+| dagger（goimports だけ、`--no-cache`） | 162 → 10 | 1,072s（1 回。途中でビルドと競合）→ 22s（2 回） |
+
+本物の `goimports` を使った dagger の run は、main と issue の集合が同じ（161 件）。
+
+**corpus 127 repo**（goimports だけの config）: 外部に渡す本数は 443 → 291。変わったのは dagger だけ。外部を必ず失敗させた比較で、dagger 以外の 126 repo は issue の集合が main と同じ（計 1,282 件）。
+
+**上流との一致**: 自前で答えるようになった dagger の 152 本を、x/tools v0.53.0 の `imports.Process(filename, src, nil)`（golangci-lint 2.16.0 の goimports と同じ呼び方）と 1 本ずつ比べ、全部バイト一致。単体テストの 11 形は同じ道具で測った（入れ子のモジュール・名前の違う近い候補の 2 形は、上流は答えを出すが guff は外部に任せる）。
+
+**残り**: kubernetes（104 本）・datadog-agent（79 本）は go.work があるので、依存の名前を引かない（V9-133）。argo-cd（11 本）は dot import した変数が未解決の参照に見え、ツリー内に同名の package が無いので module cache 次第。build 制約の release タグは PATH の `go` から取る（上流は golangci-lint を建てた Go。`names.rs` と同じ近似）。
+
+### V9-135 — depguard の設定を、パッケージごとにコンパイルし直さない（**完了 / 2026-12-28。teleport の repo config で instructions −2.5%・CPU −2.7%、depguard だけの設定で −5.9%・−6.3%**）
+
+`depguard` は `run` のたびに（＝パッケージごとに）設定を複製し、全ルールをコンパイルしていました。上流は、golangci の context setter が `UncompiledAnalyzer.Compile` を 1 回呼ぶだけです。teleport（13 ルール）では depguard が CPU の 3.1%（0.96s / 30.6s）で、内訳は次の 2 つでした。
+
+- **コンパイルそのもの**が 0.29s。glob の構文解析と、`cached_regex` の mutex の待ち（0.08s）を含みます。
+- **glob の照合**の多くは、正規表現の DFA を空から作り直す時間でした（`Lazy::init_cache` だけで 0.13s）。`cached_regex` が覚えるのはコンパイル済みのプログラムだけです。**clone ごとに DFA の作業領域は空から始まる**ので、パッケージごとに clone すると毎回作り直しになります。
+
+**直し方**（`crates/guff-import/src/depguard.rs` の `configured`）: 設定の値（`DepguardOptions`）で引き、コンパイル結果をプロセス内で 1 つ共有します。照合に使う `Regex` も共有なので、DFA の状態も引き継がれます。鍵の文字列は組み立てず、`==` で比べます。コンパイルに失敗した設定は、これまでどおり全パッケージに同じエラーを返します。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に走らせ、各組の 1 回目を捨てた平均。teleport は各 2 連続、woodpecker は各 3 連続。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| teleport（repo、13 ルール） | 287.25G → 280.14G（−2.5%） | −3.0% | 31.84s → 30.97s | +0.9% |
+| teleport（depguard だけ） | 122.04G → 114.86G（−5.9%） | −5.7% | 9.79s → 9.18s | −1.4% |
+| woodpecker（repo、8 ルール） | 38.58G → 38.26G（−0.8%） | −1.4% | 3.76s → 3.68s | −2.6% |
+
+wall の差は揺れの範囲です。peak RSS は、最初の teleport の組で +6.9% と出たので、交互に 5 回ずつ測り直しました。中央値は 3,627 → 3,685 MiB で、分布は重なっています（main 3,535〜3,799、new 3,603〜3,782）。
+
+**同一性**: corpus で depguard の設定を持つ 47 repo を、depguard だけ・`uniq-by-line: false` で main と比べて全部一致。repo の設定のままだと指摘がほとんど出ないので、全ルールを `list-mode: strict` にした設定でも比べました（約 265 万行、47 repo とも一致）。docker-cli と pulumi は両側とも読み込みに失敗する（exit 7）ので、実際に比べたのは 45 repo です。
+
+**次の候補**（同じ profile）: SA1019 が CPU の 5.7%（1.75s）、forbidigo が 2.2%（0.66s）、govet の inline が 1.9%（0.58s）。
+
+### V9-136 — SA1019 が、依存ファイルの関数本体を組み立てず、package の doc のためだけに開かない（**完了 / 2026-12-28。teleport で SA1019 だけの設定なら instructions −5.3%・cycles −8%・peak RSS −17%、repo config で instructions −2.6%・RSS −9%**）
+
+V9-135 の「次の候補」です。teleport の repo config の profile では、SA1019 が CPU の 6.9%（2.13s / 30.6s）でした。大半は依存パッケージのソースから `Deprecated:` を探す `dep_facts`（1.81s）で、内訳は次の 2 つです。
+
+- **オブジェクトの doc を読むための再パース**（パース自体で 0.96s、ほかに木の確保と解放）。読むのはトップレベルの宣言・spec・interface のメソッド・struct のフィールドの doc だけなのに、関数本体も全部組み立てていました。
+- **package の doc を探す読み込み**（`read` で 0.26s、`open` で 0.04s）。seed のヒントは「`Deprecated:` がファイルのどこかにある」しか言えず、宣言側にだけ書いてあるファイルも、import されたパッケージごとに 1 回は先頭 8 KiB を読んでいました。
+
+**直し方**:
+
+- `crates/guff-staticcheck/src/sa1019.rs`: 再パースに `SKIP_FUNC_BODIES` を付けます（V9-108・V9-114 と同じ）。上流の `deprecated` も `FuncDecl` の中には入りません。解析対象のパッケージ側の再パース（`guff-analysis` の `facts/deprecated.rs`）も同じにしました。
+- `crates/guff-packages/src/source_hints.rs`: 「`Deprecated:` が package 句より前にある」の bit を足し、package の doc だけが要るときはそれで判断します。`BITS_VERSION` を 2 に上げたので、古い seed overlay は 1 回だけ作り直しになります。
+- struct リテラルのキーごとに型の式を複製していたのを、リテラルごとに 1 回にしました。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に走らせた。SA1019 だけの設定は各 3 連続で 1 回目を捨てた平均、repo config は各 2 連続の全平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | peak RSS |
+|---|---|---|---|---|
+| teleport（SA1019 だけ） | 152.63G → 144.52G（−5.3%） | −7.8% | 12.11s → 11.19s | 3,756 → 3,126 MiB |
+| teleport（repo） | 279.95G → 272.66G（−2.6%） | −3.7% | 31.98s → 31.03s | 4,473 → 4,075 MiB |
+| cluster-api（SA1019 だけ） | 35.21G → 34.91G（−0.8%） | −2.0% | 2.86s → 2.78s | 変わらず |
+
+wall は teleport の SA1019 だけの設定で 4.46s → 4.28s（−4%）です。repo config の wall と CPU の差は、揺れと同じくらいの大きさです。
+
+**同一性**:
+
+- 抽出結果の直接比較: module cache・GOROOT・corpus の `.go` 約 145 万本のうち、`Deprecated:` の doc の形を含む 79,132 本を本体スキップとフルの両方でパースし、結果の違いは 0、フルでは構文エラーなのに本体スキップで通るものも 0 でした（関数本体の中だけが壊れた依存があれば、これまで読み飛ばしていたその doc を読むようになります。seed の型検査は以前から本体を飛ばしています）。新しい bit が、package の doc がありうるファイル（8,618 本）を落とした例も 0 です。
+- corpus 127 repo を SA1019 だけの設定（`max-same-issues: 0`）で main と比べ、全部一致（9,086 件）。docker-cli と pulumi は両側とも読み込みに失敗する（exit 7）ので、実際に比べたのは 125 repo です。teleport では、保存済みの seed overlay からヒントを読む 2 回目の run も同じ出力でした。
+
+**次の候補**（同じ profile）: forbidigo が 2.2%、govet の `inline` が 2.3%（0.69s。うち 0.23s は、依存を探す import グラフの走査をパッケージごとにやり直す `DepDecls::get`）。
+
+### V9-137 — API に C が出てこない cgo の依存のために、`go list -compiled` を起動しない（**完了 / 2026-12-29。prometheus `./tsdb/...` の cold で wall 約 −9%・CPU −13%**）
+
+native lister は、cgo を使う package があると、cmd/cgo の生成物（`_cgo_gotypes.go`・`x.cgo1.go`）の場所を `go list -compiled=true` に聞きます。prometheus の tsdb では依存の `runtime/cgo` と `client_golang/prometheus` の 2 つだけが対象で、この 1 プロセスが `load_graph` 0.20s のうち 0.09s を**直列に**占めていました。ファイルキャッシュが冷えていた回は 0.21s でした。
+
+**依存は、関数本体を捨てた木で API だけを型検査します**（`parse_dep_sources`）。本体の外に `C` も、cgo が生成する名前（`_Ctype_int` など）も出てこなければ、cgo を通しても通さなくても、その木は同じ API になります。違いは本体の中と、残った木のどこからも参照されない宣言だけです。
+
+**直し方**（`crates/guff-packages/src/cgo_api.rs`）: seed と同じモードで cgo のファイル（と、`_C` を含むほかのファイル）をパースし、識別子 `C` も `_C…` も 1 つも無い依存は、元のソースのまま使います。次のものは従来どおり聞きます。
+
+- root と、利用者が編集できる module（main・ローカルの `replace`）の package。どちらも本体まで型検査します（後者は `with_dependency_compile_errors`）。
+- root と同じ module とみなされる package。contextcheck が fact のために本体まで検査します（`expand_fact_typecheck_ids`）。`in_local_module` に当たらないのは、GOPATH モードと、vendor 内の package を直接 lint する場合です。
+- API に `C` が出てくる依存（`type T struct{ p *C.x }`、`const N = C.N`、`type cint = C.int` など）。
+- 読めない・パースできないファイルを含む依存と、SWIG の依存。
+- `guff_packages::load` の呼び出し（`Config::deps_api_only` が false）。`NEED_DEPS` では全 package の本体を検査するためです。
+
+`go list` に落ちた場合の経路と、投機 seed の下見にも、同じ判定を使います。
+
+**実測**（release、main と新版を交互に 4 回ずつ、Go 1.27.5、`--no-cache`・`GUFF_SEED_PERSIST=0`、prometheus の repo config、`./tsdb/...`）:
+
+| | main | 新版 |
+|---|---|---|
+| wall | 0.98〜0.99s | 0.88〜0.91s |
+| CPU | 3.30〜3.31s | 2.84〜2.87s |
+| instructions | 31.87〜31.90G | 31.60〜31.61G |
+| peak RSS | 616〜633 MiB | 608〜634 MiB |
+
+どちらも 4 回のうち 1 回は外れ値（main 1.07s、新版 1.26s）だったので、表は残りの 3 回です。
+
+ファイルキャッシュが冷えると差は開きます。20 秒休ませた直後にキャッシュが消えていた回は、main 1.18s、新版 0.78s でした（1 回ずつ）。後で測り直したときは main も遅くならず、0.84〜0.87s と 0.77s でした。
+
+**同一性**: corpus 127 repo を全 linter 有効（`max-*: 0`、`uniq-by-line: false`）で main と比べ、差は 0 でした（計 約 670 万件）。46 repo は `go list` の起動が無くなりました。ただし 18 repo は、読み込みの失敗・型エラーなどで両側とも指摘が 0〜11 件しか無く、比較になっていません。この比較は、判定を 2 点厳しくする前の版で行いました（`_C…` の名前と、root と同じ module）。厳しくした分は main と同じ経路に戻るだけですが、最終版でも 8 repo を取り直して一致しています。
+
+golden case `cgo-dependency-api`（14 keys、2.16.0）は、vendor に置いた 4 つの依存（本体だけ・API・別ファイルの alias 経由・生成された型の名指し）の型に依存する指摘を見ます。main も新版も一致します。
+
+**残り**: ~~Linux では `net` と `os/user` が `type _C_int = C.int` のような非公開の宣言を持つので、これらを import するプログラムは今も `go list` を 1 回起動します。「C に触れる宣言が、公開された API から届くか」まで見れば省けます。~~ → V9-138。
+
+### V9-138 — 公開 API から C に届かない cgo の依存でも、`go list -compiled` を起動しない（**完了 / 2026-12-29。Linux の CI 相当で prometheus `./tsdb/...` の cold が 2.87s → 1.38s、`net` だけのプログラムが 1.34s → 0.10s**）
+
+V9-137 の判定は「関数本体の外に `C` があるか」をファイルごとに見ていました。Linux の `net` と `os/user` は `type _C_int = C.int` のような**非公開の**宣言を持つので、必ず外れます。標準ライブラリの `net` を import するプログラムは多く、そのたびに cmd/cgo が gcc を動かします。mac の `net` は cgo を使わないので、手元の測定には出ていませんでした。
+
+**直し方**（`crates/guff-packages/src/cgo_api.rs`）: package の全ファイルから宣言を集め、公開の宣言から名前をたどって、`C` か cgo の生成名に触れる宣言に届くかを見ます。識別子は解決せず、名前が同じなら参照とみなします（余計に聞く側に倒れる）。名前だけでは届かないものは、次のように足しています。
+
+- メソッドは、非公開のものも含めてレシーバの型から届く。レシーバは**別名**でも書ける（`type handle = *Handle` に付けた `Fd() C.int` は `Handle` のメソッド）ので、別名の宣言も元の型から届くことにする。
+- 値を省いた定数は、直前の定数の式を引き継ぐ。
+- 定数は、中に出てくる名前からも届く。`exhaustive` は package の scope から列挙型のメンバーを集める。
+- `//sumtype:decl` のある package は、C に触れる宣言が 1 つでもあれば聞く。`gochecksumtype` は依存の**非公開の型まで**列挙し、中身の分からない型（`type handle C.int`）を実装の 1 つと数えてしまう。
+
+別名と sumtype の 2 つは、レビュー用の subagent が見つけました。corpus は、直す前の版でも差 0 でした。
+
+**warm**: `net` は約 90 ファイルあり、毎回パースすると warm の run が 2〜3ms 遅くなりました（prometheus tsdb で 34ms → 37ms）。GOROOT と module cache の package は中身が変わらないので（V9-98 と同じ鍵）、答えを `$GUFF_CACHE/cgo_api/` に保存します。判定を変えたら `Answers::VERSION` を上げてください。
+
+**実測**（GitHub の ubuntu-latest、4 vCPU、Go 1.27.5。main と新版を交互に、中央値。cold は GOCACHE も guff の cache も空。既定の linter）:
+
+| | main | 新版 | n |
+|---|---|---|---|
+| prometheus `./tsdb/...` cold | 2873ms | 1378ms | 5 |
+| 同、GOCACHE だけ温かい | 1880ms | 1345ms | 3 |
+| 同、warm | 38.5ms | 36.4ms | 60 |
+| `net` を import するだけの main cold | 1343ms | 105ms | 5 |
+| 同、GOCACHE だけ温かい | 537ms | 104ms | 3 |
+| 同、warm | 18.0ms | 17.9ms | 60 |
+
+起動直後の runner では、gcc も読み込みから始まるので差が開きます（`net` だけの最初の 1 回は main で 5.7s）。mac でも、聞く package が 1 つも無くなった repo では縮みます（`errcheck` と `ineffassign` だけの設定で、coredns 0.51s → 0.47s、colima 0.20s → 0.14s）。
+
+**同一性**: corpus 127 repo のうち、聞く package が減ったのは 21（うち 10 は `go list` の起動が無くなった）で、8 割強の repo は main と同じ経路のままです。その 21 を全 linter 有効（`max-*: 0`、`uniq-by-line: false`）で main と比べ、差は 0 でした（計 約 695 万行。nomad と syncthing は両側とも読み込みに失敗していて、比較になっていません）。Linux では prometheus・k9s・`net` だけのプログラムを、全 linter 有効の `./...` で、cold と warm の両方を比べて一致しています。
+
+golden case `cgo-dependency-api` に、非公開の宣言だけの依存、別名のメソッド、sumtype、`net`・`os/user` を足しました（26 keys、2.16.0）。
+
+**測り方**: Docker Desktop が起動しなかったので、workflow だけを含むコミットを捨てブランチに push し、`on: push` で runner に main と新版を建てさせて比べました。CI の利用者と同じ環境で測れます。
+
+### V9-139 — forbidigo が、全パターンを 1 回の照合で退け、識別子ごとの文字列を確保しない（**完了 / 2026-12-29。teleport の repo config で instructions −2.0%・cycles −2.8%、forbidigo だけの設定で −3.7%・−3.4%**）
+
+V9-135・V9-136 の「次の候補」です。teleport（10 パターン、`analyze-types: true`）の repo config で、forbidigo は CPU の 2.4%（0.72s / 29.7s）でした。下調べでは「パッケージごとに clone した正規表現の DFA の作り直し」を疑っていましたが、`Lazy::init_cache` は forbidigo の中の 1.3% だけでした。実際の内訳は次の 2 つです。
+
+- **照合の回数**。識別子 1 つを、パターンの数だけ別々に照合していました（`search_half` だけで 20%）。ほとんどの識別子はどれにも当たりません。
+- **文字列の確保**。元のソースの文字列、解決後の文字列、パッケージのパスを、当たるかどうかに関係なく識別子ごとに作っていました（`memmove`・`format!`・`free` など）。
+
+**直し方**（`crates/guff-style/src/forbidigo.rs`）:
+
+- パターンが 2 本以上なら `RegexSet` にまとめ、どれにも当たらない文字列を 1 回の照合で退けます。当たったときだけ、これまでどおり 1 本ずつ設定の順に照合します。
+- コンパイル結果は設定の値で引いて、プロセスで 1 つ共有します（depguard の `configured` と同じ）。ただし照合は識別子ごとで桁が違うので、**照合に使う `Regex` はパッケージごとに clone** し、作業領域を取り合わないようにしました。1 本ずつの分は、当たりが出るまで clone しません。
+- 解決後の文字列は使い回しのバッファに書きます。selector の元の文字列は、照合か報告で要るときだけ組み立てます。
+
+**実測**（profiling ビルド 2 本を main・new・new・main の順に走らせ、各組の 1 回目を捨てた平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | cycles | CPU | wall |
+|---|---|---|---|---|
+| teleport（repo） | 273.07G → 267.73G（−2.0%） | −2.8% | 29.79s → 29.18s | −1.4% |
+| teleport（forbidigo だけ） | 141.31G → 136.03G（−3.7%） | −3.4% | 10.86s → 10.42s | −0.7% |
+| avalanchego（forbidigo だけ、10 パターン、型なし） | 45.46G → 44.71G（−1.6%） | −1.8% | 3.50s → 3.40s | −1.6% |
+
+wall の差は揺れの範囲です。peak RSS は、forbidigo だけの teleport で変わりません（3,029 → 3,028 MiB）。repo config は main 同士でも 3,676〜4,101 MiB と揺れ、差は読み取れません。
+
+**同一性**: corpus で forbidigo に触れる設定を持つ 37 repo を、forbidigo だけ・`uniq-by-line: false`・`max-*: 0` で main と比べ、全部一致。設定は、repo のパターンのまま、広いパターン 6 本を足して型あり、同じく型なし、の 3 通り（111 組、約 166 万件）です。このうち 10 repo は両側とも型検査か読み込みに失敗して forbidigo の指摘が 0 件なので、実際に比べたのは 27 repo です。
+
+**次の候補**（同じ profile）: govet の `inline` が 2.4%（0.71s）。4 分の 1 は、依存を探す import グラフの走査をパッケージごとにやり直す `DepDecls::get`（0.19s）です。
+
+### V9-140 — native lister の後処理で、テスト対象ごとに依存グラフ全体を歩かない（**完了 / 2026-12-29。grafana の一覧作成が 2.4s → 0.75s。repo config・cold で traefik・consul・grafana の instructions −7〜−9%・wall −6〜−10%**）
+
+一覧キャッシュに当たらない run は、型検査の前に package の一覧ができるのを待ちます。`GUFF_DEBUG_CACHE=2` で見ると、待ち時間の半分以上は、ファイルを読み終えた後の 2 つの後処理でした。
+
+- **`emit_fortest_dep_variants`（1 スレッド）**: テスト対象 `P` ごとに、テストから届く package を全部歩いてから「`P` を import するもの」を探し、最後に全 package の ID を写して接尾辞で絞っていました。大半の `P` は、自分のテストが link する package のどれからも import されていません。
+- **`transitive_deps`（並列）**: package ごとの走査で、訪れるたびに ID の `String` を複製していました。
+
+**直し方**（`crates/guff-golist/src/list.rs`）:
+
+- 逆向きの import グラフを 1 回だけ作り、`P` に届く package を先に集めます。テストからの走査はその中だけで行います。`P` に届く package への道の途中にある package も、必ず `P` に届くので、取りこぼしません。`P` どうしは独立なので並列にしました。
+- 推移的な依存は、名前順に振った番号の上で歩きます。訪問済みの集合がビット列なので、読み出すとそのまま整列済みです。
+
+**実測（一覧だけ、`./...`・テストあり、2 回とも同じ傾向）**:
+
+| repo | fortest | transitive deps | 一覧全体の wall | instructions |
+|---|---|---|---|---|
+| grafana | 1.1〜1.3s → 0.01s | 0.48〜0.62s → 0.10s | 2.4〜2.7s → 0.75s | 73G → 15G |
+| teleport | 0.50s → 0.01s | 0.21s → 0.02s | 1.1s → 0.40s | 38G → 9.6G |
+| consul | 0.27s → 0.00s | 0.09s → 0.01s | 0.55〜0.79s → 0.20s | 17〜18G → 4.4G |
+| traefik | 0.10s → 0.00s | 0.06s → 0.01s | 0.29s → 0.13s | 10G → 2.9G |
+
+**実測（`guff run`、repo config、`--no-cache`・`GUFF_SEED_PERSIST=0`）**。release 2 本を main・new・new・main・main・new の順に走らせ、最初の main を捨てた平均:
+
+| 条件 | instructions | CPU（user） | wall |
+|---|---|---|---|
+| traefik `./...` | 61.8G → 57.7G（−6.8%） | 4.68s → 4.39s | 1.54s → 1.40s（new の 1 回目 1.90s を除く） |
+| consul `./...` | 98.7G → 91.3G（−7.5%） | 7.01s → 6.50s | 2.69s → 2.42s |
+| grafana `./pkg/services/...` | 191.7G → 174.4G（−9.0%） | 12.19s → 10.87s | 7.77s → 7.25s |
+
+peak RSS の差は揺れの範囲です。一覧キャッシュに当たる run と、`go list` に回る repo（vendor のある workspace など）には効きません。
+
+**同一性**: `list_packages` の応答を `Debug` で全部書き出し、corpus 127 repo × テスト有無（延べ 32.8 万 package、bail の文言も含む）で main と一致。上の 3 repo は指摘も一致しています。
+
+**答えが変わる 2 つの形**: 乱数で作った 1,000 モジュール（テスト・vendor・cgo・紛らわしいディレクトリ名）でも比べると、名前が紛らわしい次の形だけ `go list` の答えに寄りました。
+
+- **ディレクトリ名が `x.test` の実在する package**。main は「合成された testmain」とみなし、`[P.test]` の作り直しから外していました。`go list` は普通に作り直します。
+- **`p` に外部テストがあり、`p_test` というディレクトリもある形**。main は外部テストの ID `p_test [p.test]` から実在の `p_test` までたどり、テストが link しない package まで作り直していました。
+
+`go list -test -deps` と食い違う package は 2,309 → 2,230 個で、増えたモジュールはありません。残りの大半は import の重複や `C` の数え方と、`main` package を import する壊れた形で、main も同じ答えです。`p` の外部テストが実在の `p_test` を link すると 2 つの ID が本当に衝突し、循環と判定して `go list` に任せます（main は走査の順によって、任せるかどうかが変わる形）。古い一覧を使わないよう `NATIVE_LIST_CACHE_VERSION` を上げました。
+
+**次の候補**: teleport の govet `inline` にある `DepDecls::get`（V9-139 の「次の候補」）。
+
+### V9-141 — perfsprint の `concat-loop` が、ループごとにファイル全体を歩き直さない（**完了 / 2026-12-30。vitess の repo config で instructions −18%・CPU（user）−16%、perfsprint だけの設定で −42%・−40%。大きなファイルにループが多い repo だけに効く**）
+
+vitess の repo config を `sample` すると、上位が `walk::inspect` と `check_concat_loops` でした。`concat-loop`（既定で有効）は、1 回目の走査でループの位置だけを集め、そのあとループごとに `NodeRef::File` から同じノードを位置で探し直していました。費用は「ループ数 × ファイルの大きさ」です。
+
+**直し方**（`crates/guff-style/src/perfsprint.rs`）: 走査がループに着いた時点で、その場で判定して報告します。上流の `inspect.Preorder` と同じ形で、報告順（外側のループが先）も変わりません。
+
+**実測**（release 2 本を main・new・new・main の順に走らせた平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | CPU（user） | wall |
+|---|---|---|---|
+| vitess（repo） | 238.0G → 194.9G（−18%） | 38.0s → 31.8s | 9.1s → 8.0s |
+| vitess（perfsprint だけ） | 105.2G → 61.2G（−42%） | 5.9s → 3.6s | 3.2s → 1.8s |
+
+peak RSS の差は揺れの範囲です。prometheus・telegraf・gitea・traefik の repo config（main・new・main の 1 回ずつ）では、instructions の差が ±0.5% 以内で、効果は読み取れません。
+
+**同一性**: perfsprint だけ・`loop-other-ops: true`・`max-*: 0`・`uniq-by-line: false` の設定で corpus 127 repo を main と比べ、26,499 件（うち `concat-loop` 533 件）が修正の編集内容と順序まで全部一致（`Offset` は実行ごとに変わるので除外）。上の 5 repo は repo config の出力も一致。golden には、3 重の入れ子・内側だけ・兄弟・関数リテラルの中・`switch` とラベルの下のループを足しました（上流 2.16.0 と `--fix` の結果まで一致）。
+
+**次の候補**: modernize の `stringsbuilder`（`crates/guff-style/src/modernize.rs`）も、候補の変数ごとにファイル全体を歩きます。候補は「`+=` されるローカルの文字列変数」だけなので小さいはずですが、未測定です。ほかに govet `inline` の `DepDecls::get`（V9-139）。
+
+### V9-142 — パッケージや文字列ごとに繰り返していた準備をやめる（`inline`・`gochecknoglobals`・`gomodguard`・`unqueryvet`）（**完了 / 2026-12-30。repo config で k6・trivy・dapr の instructions −3%、avalanchego の CPU −9%。4 つの linter だけの設定では CPU −32〜−45%**）
+
+これまで profile を取っていなかった 16 repo を repo config で記録し、小さな linter のわりに目立つものを拾いました。4 つとも、答えがほぼ必ず「無い」と分かる準備を毎回やっていました。
+
+| linter | 無駄 | 直し方 |
+|---|---|---|
+| govet `inline` | x/exp の `maps`／`slices` を import する package ごとに `go list` を起動して、依存の場所を聞いていた（子プロセスなので guff の profile に出ない） | load が解決した `imports` の `dir` を読む。分からないときだけ `go list` |
+| govet `inline` | `//go:fix` を探す依存を、import グラフの深さ優先走査で見つけていた | `pkg.X` の宣言元は直接 import なので、先に `imports` を引く。走査は残す |
+| govet `inline` | 依存の generic 関数を探すとき、ディレクトリの全 `.go` を読んでいた | seed の `source_hints` が「`go:fix` は無い」と言うファイルは開かない |
+| `gochecknoglobals` | `//go:embed` の有無だけのために、全ファイルをコメント付きで再パースしていた | 保持しているバイト列に `//go:embed ` があるファイル（と CR のあるファイル）だけ再パースする |
+| `gomodguard`・`gomodguard_v2` | 同じ go.mod を package ごとにパースしていた（#508 で読み方を移植してから） | 前回の本文と同じなら、前回の結果を返す |
+| `unqueryvet` | 文字列リテラルごとに許可パターンの `Regex` を複製していた（複製は DFA を空から作り直す） | 先に `SELECT` を含みうるかを見て、該当したものだけ許可パターンに当てる |
+
+**実測**（release 2 本を main・new・new・main の順に走らせた平均。`--no-cache`・`GUFF_SEED_PERSIST=0`）:
+
+| 条件 | instructions | CPU | wall |
+|---|---|---|---|
+| k6（repo） | 56.6G → 54.9G（−3.0%） | 5.96s → 5.72s | 1.23s → 1.18s（7 回ずつの中央値） |
+| trivy（repo） | 74.5G → 72.4G（−2.7%） | 7.04s → 6.90s | 差は揺れの範囲 |
+| dapr（repo） | 137.2G → 133.5G（−2.7%） | 11.86s → 11.72s | 差は揺れの範囲 |
+| pipeline（repo） | 59.4G → 58.9G（−0.9%） | 6.50s → 6.41s | 差は揺れの範囲 |
+| avalanchego（repo） | 87.6G → 87.4G（−0.2%） | 10.54s → 9.57s（−9%） | 2.69s → 2.58s |
+| vitess（4 linter だけ） | 93.6G → 65.8G（−30%） | 8.86s → 4.88s（−45%） | 2.21s → 1.70s |
+| avalanchego（4 linter だけ） | 51.8G → 45.1G（−13%） | 5.16s → 3.51s（−32%） | 1.74s → 1.52s |
+| k6（4 linter だけ） | 23.1G → 18.8G（−19%） | 1.79s → 1.19s（−34%） | 0.67s → 0.59s |
+
+avalanchego の instructions がほとんど動かないのは、減ったのが `go list` の子プロセスだからです（`time -l` の instructions は子を数えず、CPU は数えます）。peak RSS の差は揺れの範囲です。
+
+**同一性**: 4 つの linter（gomodguard は v1・v2 とも `blocked` を設定）・`max-*: 0`・`uniq-by-line: false` の設定で corpus 127 repo を main と比べ、約 12 万件が全部一致（docker-cli と pulumi は両側とも 0 件）。repo config でも上の 5 repo と woodpecker が一致。 `inline` は一時的なビルドで新旧の引き方を両方呼び、8 repo の 3,921 件の直接引きが全部、走査と同じファイルを持つ package でした。走査に落ちたのは 2 件（`runtime/cgo`）です。`go list` の答えも 18 件すべて一致しました。golden には `gochecknoglobals-embed`（CRLF・`var` ブロック・離れたコメント）と `unqueryvet-literals`（大文字小文字・`ſelect`・許可パターン）を足しました。
+
+**見つけたが直していないもの**: `unqueryvet` は main でも上流 2.16.0 と違う形があります。`SELECT t.*` の文言、`"select\t*\tfrom t"`（上流はエスケープを解いてから見る）、`"select * from " + table`（上流は連結も見る）。
+
+**次の候補**: gosec の SSA 解析（`check_ssa_analyzers`、milvus で 12%・photoprism で 15%）。大半は `buildir` とは別に組み立てる SSA そのものです。
+
+### V9-143 — gosec: ルールごとのファイル走査を共有し、SSA を上流と同じ軽い形で組む（**完了 / 2026-12-30。gosec だけの設定で instructions −7〜−12%・CPU −12%・wall −5〜−9%**）
+
+gosec だけの設定で milvus を記録すると、gosec が CPU の 45% を使っていました（共有しない SSA の組み立てと解析が 32%、AST の歩き直しが 12%）。
+
+| 場所 | 無駄 | 直し方 |
+|---|---|---|
+| AST のルール | `inspect` の結果を受け取りながら使わず、ルールごとにファイル全体を歩いていた（1 ファイル 14 回） | `preorder_typed` で必要な種類のノードだけを読む |
+| G102・G204・G304 | 宣言の表（`FileDecls`）を 3 回ずつ作っていた。ほとんどのファイルは一度も引かない | ファイルごとに 1 つを共有し、最初に引いたときに作る |
+| G112・G124・G201・G202・G402 | 型の名前を文字列にしてから比べていた | 名前だけ先に見て、該当しうるものだけ文字列にする |
+| SSA | `GLOBAL_DEBUG` で組み、`DebugRef` を作っていた。上流は `BuilderMode(0)` | 上流に合わせる |
+| SSA（`buildir` も） | 推移的な import すべてに空の package（`init` と guard 付き）を作っていた | 本体が参照したときに作る（V9-121 の関数限定の組み立てと同じ） |
+| `lift`（`buildir` も） | 命令 → ブロックの対応を HashMap に入れていた。referrers の表は育てながら作っていた | 命令番号で引く配列にする。大きさを先に取る |
+| G119・G122・G123 | 同じ関数の一覧を 3 回計算していた | 1 回にする |
+| G115・G407・G602 | 使わない関数でもブロックの表を作る。呼び出しごとに完全修飾名を組み立てる。報告が 0 件でも抑制の走査をする | 必要になってから作る |
+
+**実測**（release 2 本を交互に、`--no-cache`・`GUFF_SEED_PERSIST=0`、gosec だけの設定、中央値）:
+
+| repo | instructions | CPU | wall | peak RSS |
+|---|---|---|---|---|
+| photoprism | 33.1G → 29.3G（−11.5%） | 3.25s → 2.83s | 0.93s → 0.85s | 849 → 819 MiB |
+| dapr | 58.4G → 51.3G（−12.2%） | 6.47s → 5.64s | 2.36s → 2.24s | 1208 → 1180 MiB |
+| cert-manager | 23.5G → 21.7G（−7.4%） | 1.79s → 1.58s | 0.61s → 0.58s | 606 → 596 MiB |
+
+同じバイナリ同士では instructions の差が ±0.2% でした。
+
+repo 自身の設定（どれも gosec が有効）:
+
+| repo | instructions | CPU | wall |
+|---|---|---|---|
+| photoprism | 50.9G → 46.6G（−8.5%） | 7.31s → 6.59s（−10%） | 1.64s → 1.56s |
+| pipeline | 58.7G → 54.6G（−7.0%） | 8.13s → 7.35s（−10%） | 1.72s → 1.61s |
+| cert-manager | 42.2G → 40.1G（−5.0%） | 5.12s → 4.63s（−10%） | 1.13s → 1.06s |
+| velero | 60.7G → 57.8G（−4.7%） | 差は揺れの範囲 | 差は揺れの範囲（guff の外のプロセスが 12 秒の大半） |
+| telegraf | 112.1G → 108.4G（−3.3%） | 13.93s → 13.20s（−5%） | 3.10s → 3.06s |
+| traefik | 55.6G → 55.0G（−1.0%） | 5.81s → 5.54s（−5%） | 1.80s → 1.64s |
+
+**同一性**: `max-*: 0`・`uniq-by-line: false` で corpus 127 repo を main と比べ、報告順まで含めて全部一致しました。gosec だけの設定で 72,496 件、SSA を読む linter を中心に 22 個を有効にした設定（`buildir` の変更の確認）で 282,179 件です。
+
+**結果が変わる形**: `DebugRef` をやめると、`_ = x` を含むコードで G115 と G118 の結果が変わります。5 つの形で main が上流 2.16.0 とずれていて、変更後は一致します（COMPAT-HARDENING の 12-30、golden `gosec-blank-assign`）。corpus には 1 件もありませんでした。
+
+**次の候補**: gosec の残りは、大半が SSA の組み立てそのものです。`no_return` を渡していない件（上流の `buildssa` は `SetNoReturn` を呼ぶはず）は結果が変わるので、互換の作業として先に上流で測ってください。
+
+### V9-144 — どの package にも無い名前のために、外部の `goimports` に module cache を走査させない（**完了 / 2026-12-30。argo-cd・opa・velero の repo 設定で wall 8〜14s → 1.2〜2.8s**）
+
+`KubeClientset.CoreV1()`（dot import した package の変数）や `UUIDgen.String()`（`var A, UUIDgen = …` の 2 つ目の変数）は、goimports には import していない package への参照に見えます。上流は GOROOT・ツリー・module cache 全体を走査し、何も見つけずに終わります。guff はこの形を外部の `goimports` に任せていたので、その走査が run の大半を占めていました。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/absent.rs`）: 「その名前の package は無い」と証明できたら、足りないまま確定させます。
+
+- 上流が候補にするのは、import パスの末尾が足りない名前のどれかを示し（`matchesPath`）、かつ package 節がその名前と完全に一致するディレクトリだけです。前者に当たるディレクトリの package 節だけを読み、一致が 1 つも無ければ「無い」と言えます。距離・公開シンボル・`internal` の可視性は見ません（見なければ「あるかもしれない」に倒れ、外部に任せるだけです）。
+- **module cache の索引**: `module@version` の中身は変わらないので、`.go` のあるディレクトリの一覧を `$GUFF_CACHE/goimports/` に残します。毎回読むのはモジュールの一覧だけで、増えた分だけ走査します。go コマンドが展開し終えた印（`.ziphash`）の無いモジュールは残さず、ディレクトリの変更時刻が違えば一覧を取り直します。`guff watch` は同じプロセスで繰り返すので、覚えた一覧は整形のたびに捨てます。
+- **import パスがディレクトリの名前どおりでない形**: 別のモジュールへの `replace`、`findModuleByDir` の文字列の前方一致（`m@v1.0.0` を使っていると `m@v1.0.0-rc.1` は `m/rc.1` になる）、ツリーの中に置いた module cache（`.go/pkg/mod`）。どれも、ありうるパス全部で照合します。
+- **`vendor/` のあるモジュール**: 上流は module cache を走査しないので、ツリーと GOROOT だけで決まります。
+- **名前の分からない import が兄弟ファイルにあるとき**（Windows 専用の package など）: その import パスに来うるディレクトリの package 節と、パスから推した名前が、どれも足りない名前と違えば無視できます。
+- **x/tools の索引**: gopls は module cache の索引を `<ユーザーのキャッシュ>/goimports` に作り、上流はそれがあると**パスを見ずに名前だけで**候補にします。索引にその名前があれば「無い」とは言いません。
+- **外部に任せる形**: go.work がある、go コマンドが go.mod を拒む（上流はそのとき何も直さない。native lister の `modcheck` で判定）、go.mod が必要とする版と違う版のディレクトリへの `replace` がある、ファイル自身の import の名前が分からない、同じ名前の package がどこかにある、module cache の中にディレクトリへの symlink がある。
+
+**実測**（開発機。module cache は 7,252 モジュール・`.go` のあるディレクトリ 179,079。`run --no-cache`、repo 自身の設定、main と交互に 2 回。速いほうの組）:
+
+| repo | wall | user | sys | peak RSS |
+|---|---|---|---|---|
+| argo-cd | 13.6s → 2.8s | 27.0s → 12.0s | 38.8s → 1.5s | 1,543 → 1,484 MB |
+| opa | 8.5s → 1.2s | 16.4s → 5.6s | 33.5s → 0.8s | 1,018 → 1,042 MB |
+| velero | 13.8s → 1.5s | 21.6s → 4.3s | 40.0s → 1.1s | 863 → 871 MB |
+| prometheus（足りない名前が無い） | 1.41s → 1.41s | 7.6s → 7.6s | 0.5s → 0.6s | 差は揺れの範囲 |
+
+索引が無い初回は argo-cd で 6.8s（索引は 4.7 MB）。効果は module cache の大きさで決まるので、小さい環境ではこれより小さくなります（未測定）。`goimports` が PATH に無い環境では、足りない名前があると索引作りの分だけ初回が遅くなります。
+
+**外部に渡す本数**（goimports だけの設定、corpus 127 repo）: argo-cd 11・cilium 3・fx 1・go-ethereum 2・go-redis 2・hydra 7・ingress-nginx 1・karpenter 10・lnd 3・logrus 1・opa 4・opentofu 1・podman 26・syncthing 7・velero 15・vitess 1 が 0 に、milvus が 16 → 1、beats が 3 → 2。main で 0 本だった repo は 0 本のままです。
+
+**上流との一致**: 自前で答えるようになった 111 本を x/tools v0.53.0 の `imports.Process` と 1 本ずつ比べ、全部バイト一致。乱数の木（偽の module cache・`replace`・vendor・symlink・兄弟の import）で自前で答えた 2,387 本も全部一致。乱数の木は `replace` や前方一致の形をほとんど踏まなかったので、それらは 1 つずつ作って上流で測り、証明の部品を外すと誤答になることを確かめてから単体テストにしました。gopls の索引・go.mod の拒否・版違いの `replace`・`vendor_k` は、セルフレビューが両側を動かして見つけた形です。
+
+**残り**: ~~kubernetes・datadog-agent（go.work）~~ → V9-148。~~dagger（作業ディレクトリと別のモジュール）~~ → V9-149。
+
+### V9-145 — `go work vendor` した repo でも、`go list` を起動しない（**完了 / 2026-12-30。kubernetes `./...` の warm が 0.47s → 0.16s、`--no-cache` が約 4.4s → 1.36s。kubevirt の warm が 1.57s → 0.67s**）
+
+go.work の隣に `vendor/` がある木は、native lister がまるごと `go list` に任せていました。kubernetes と kubevirt がこの形で、一覧作りが warm の run の大半を占めていました。
+
+**直し方**（`crates/guff-golist/src/vendor.rs`）: `modules.txt` の読み取り（`readVendorList`）と、go.mod・go.work との突き合わせ（`checkVendorConsistency`）を移植し、cmd/go が `vendor/` を既定で使う条件（`setDefaultBuildMod`: go 1.14 以上、かつ `## workspace` の印がモードと合う）のときだけ使います。
+
+- workspace の `vendor/` では、依存の版は `modules.txt` だけで決まるので、module graph を読みません。
+- `modules.txt` が go.mod と食い違う木は `go list` に任せます。main はこれを見ずに指摘を出していましたが、上流は exit 3 です。
+- `modules.txt` が無い・空、`vendor/` の下を直接指した引数、`go work vendor` した木を go.work 抜きで開いた形も任せます。
+
+**実測**（開発機、main と交互に 3 回の中央値。出力はどの組も一致）:
+
+| 対象 | 実行 | wall | user | peak RSS |
+|---|---|---|---|---|
+| kubernetes `./...`（misspell） | warm | 0.47s → 0.16s | 0.38s → 0.21s | 584 → 126 MB |
+| 同上 | `--no-cache` | 4.39s → 1.36s | 7.99s → 3.54s | 2,609 → 2,161 MB |
+| kubernetes `./pkg/kubelet/...`（misspell・errcheck・govet、GOOS=linux） | warm | 0.24s → 0.17s | 0.14s → 0.09s | 180 → 57 MB |
+| 同上 | `--no-cache` | 1.95s → 1.25s | 4.12s → 2.63s | 1,281 → 1,153 MB |
+| kubevirt `./...`（repo の設定、GOOS=linux・cgo） | warm | 1.59s → 0.67s | 2.35s → 0.94s | 522 → 460 MB |
+| 同上 | `--no-cache` | 3.63s → 2.54s | 13.97s → 12.83s | 1,650 → 1,592 MB |
+
+kubevirt の warm が 0.4s を一覧に使うのは、エラーのある一覧（次の段落）をキャッシュしないからです。
+
+**一緒に直した誤り**: cgo を使わない package に `.c`・`.cc`・`.m`・`.f`・`.swig` などがあると、`go list` は `C source files not allowed when not using cgo or SWIG` をその package のエラーにします。native lister は黙って通していました（main から。vendor とは無関係に全 repo で）。詳しくは COMPAT-HARDENING の同日の項。
+
+**`go list` との一致**: corpus 127 repo × tests の有無 × export の有無で一覧を main と比べ、125 repo が同一。違うのは kubernetes（一覧できるようになった）と kubevirt（任せる理由が変わった）だけです。kubernetes は linux・darwin とも `GUFF_NATIVE_LIST=verify` が OK（最大 3,866 package）。乱数の vendor の木（go の版・`## workspace`・`replace`・`explicit`・`-mod`・食い違い）を `go list` と比べ、残った差は次の「残り」の 2 つだけです（最初の 3,000 件あまりで、main の差は 99 件、いまは 20 件。20 件はどれも `Module.Version`）。
+
+**残り**:
+- ~~kubevirt を macOS で `./...` すると、Linux 専用の package を import しているので `go list` に回ります（`build constraints exclude all Go files` を native が答えない）。判定の分だけ warm が約 0.06s 遅くなります。~~ → V9-147。
+- ~~native lister は go.sum の不足を見ません（main から）。~~ → V9-151。
+- vendor を使わない workspace で、`replace` されたモジュールの `Module.Version` に置き換え先の版を入れます（`go list` は元の版。main から）。読むコードは無いので指摘は変わりません。
+- `[P.test]` の `EmbedFiles` に、native はテスト用の embed も入れます（main から）。値を読む linter は無いので指摘は変わりません。
+
+### V9-146 — goimports: 同じディレクトリのほかのファイルを、run で 1 回だけ読む（**完了 / 2026-12-31。minio の repo 設定で wall 5.46s → 1.62s、instructions −73%、peak RSS −360 MiB**）
+
+import されていない名前（同じ package の変数など）があるファイルでは、goimports は同じディレクトリの `.go` を全部パースして、変数と import を調べます。guff は上流と同じく、これを対象のファイルごとにやり直していました。費用はディレクトリのファイル数の 2 乗で、minio の `cmd`（451 ファイル）では run の大半を占めていました。
+
+**直し方**（`crates/guff-fmt/src/native/goimports/siblings.rs`）: ほかのファイルから使うのは、package 名・変数の名前・import・`X.Sel` の形の参照の 4 つだけです。AST の代わりにこの要約を、run の間だけ `SiblingMemo` に残します。
+
+- 同じディレクトリのファイルを整形しているスレッドは、まだ誰も読んでいないファイルから分担して読みます。
+- 使うのは runner が 1 ファイルを整形している間だけ（スレッドごとの印）です。`--fix` のように runner を通らない整形は、今までどおり毎回読みます。
+- `guff fmt` は 1 ファイルずつ書き換えるので、書くたびに全部捨てます。リンクで別のディレクトリから見えていることがあるので、書いたディレクトリだけには絞りません。
+
+**実測**（開発機。`run --no-cache`・`GUFF_SEED_PERSIST=0`、repo 自身の設定、main・new・new・main・main・new の順、中央値。出力はどれも一致）:
+
+| repo | wall | CPU | instructions | peak RSS |
+|---|---|---|---|---|
+| minio | 5.46s → 1.62s | 17.6s → 5.7s | 203.6G → 54.2G（−73%） | 1,570 → 1,207 MiB |
+| milvus | 8.09s → 7.28s | 36.2s → 30.8s | 264.7G → 215.5G（−19%） | 差は揺れの範囲 |
+| cilium | 4.72s → 4.37s | 16.4s → 14.9s | 119.1G → 108.9G（−9%） | 差は揺れの範囲 |
+| opa | 1.28s → 1.17s | 6.1s → 5.8s | 52.2G → 47.7G（−9%） | 差は揺れの範囲 |
+| vitess | 5.26s → 4.95s | 28.5s → 27.1s | 203.4G → 193.7G（−5%） | 差は揺れの範囲 |
+| pipeline | 1.35s → 1.31s | 6.1s → 5.9s | 54.9G → 53.1G（−3%） | 差は揺れの範囲 |
+| prometheus | 差は揺れの範囲 | 差は揺れの範囲 | 72.4G → 70.9G（−2%） | 差は揺れの範囲 |
+
+milvus の wall は揺れが大きく、4 回ずつの撮り直しでは中央値が 6.82s → 6.68s でした（CPU は 32.5s → 28.6s）。
+
+`guff fmt --diff --no-config -E goimports ./cmd`（minio、1 回ずつ）は 9.78s → 0.33s、154.9G → 5.4G instructions です。同じ対象の gofumpt は 3.6G です。
+
+**結果が変わる形**: ほかのファイルを、`read_dir` が返した順ではなく名前順（上流の `os.ReadDir`）で調べるようにしました。同じ名前の package を別々のパスから import しているファイルが 2 つあると、先のほうが選ばれます。main は、この形で上流 2.16.0 と違う import を足していました（golden と fix の `goimports-siblings`）。整形キャッシュの schema を v12 に上げました。
+
+**同一性**: corpus 127 repo の `fmt --diff -E goimports`（空の module cache）は、33,558 行が main と全部一致。乱数の木（テスト・別の package・壊れたファイル・別名・同名の import）を x/tools v0.53.0 の `imports.Process` と比べ、外部に任せなかった 1,808 ファイルのうち 1,807 が一致（main は 1,801）。その場で書き換える `fmt` も、上流を 1 ファイルずつ順に呼んだ結果と、外部に任せなかった 211 本の木で全部一致しました（main は 210）。
+
+**残り**:
+- 合わなかった 1 ファイルは main も同じ答えです。足りない名前がほかにあって上流がツリーを探すとき、標準ライブラリで足りている `log` も一緒に探し、前にある兄弟の import `…/y/log` のほうを選びます。guff は見つかっていない名前だけを探します。
+- `html/template` と `text/template` のどちらでもよいとき、上流は map の反復順で選びます。guff も同じで、実行ごとに変わりえます。
+- `guff fmt` で大きなディレクトリの多くのファイルを書き換えるときは、書くたびに読み直すので 2 乗のままです。
+
+### V9-147 — この OS では使わない package を import する repo でも、`go list` を起動しない（**完了 / 2026-12-31。macOS で kubevirt の warm が 1.60s → 0.49s、cold が 3.23s → 2.24s。同じ形の 8 repo で warm −25〜−69%**）
+
+全ファイルが build 制約で外れる package（macOS から見た Linux 専用の package など）を import している木は、native lister がまるごと `go list` に任せていました。corpus では buildah・cri-o・dapr・datadog-agent・inspektor-gadget・k3s・kubevirt・tetragon の 8 repo がこの形です。kubevirt は、これに加えて root に `C source files not allowed` のエラーがあるため、`go list` の答えもキャッシュされず、毎回聞き直していました。
+
+**直し方**
+- `crates/guff-golist/src/list.rs`: その package を、`go list -e` と同じく `build constraints exclude all Go files in <dir>` のエラー付きの依存として一覧に入れます。cmd/go はこのエラーに位置を付けない（`setLoadPackageDataError`）ので、読み込みの順番に依りません。テストファイルだけの package を import する形は、エラー無し・ファイル無しで入れます。
+- `crates/guff-packages/src/native_cache.rs`: このエラーと `… source files not allowed when not using cgo or SWIG` は、照合に入っているファイル（名前・ヘッダ・C などのソース）だけで決まるので、エラーごと保存します。`go list` の答えのキャッシュも同じ条件にしました。ほかのエラーのある一覧は、今までどおり保存しません。
+- `go list` に任せたままの形: `no Go files in`（`_x.go` しか無い）、`package main` の import、cgo が無効なために外れるファイルがある package（`#cgo` の行の誤りが先に出るため）、除外されたファイルの package 句や import に誤りがある package（cmd/go の索引は制約より先にそこを読み、`expected 'package', found 'EOF'` などを package のエラーにする）、cmd/go が拒む import（`use of internal package p not allowed` など。COMPAT-HARDENING の「続き 9」）。
+
+**実測**（開発機、`--no-config -E govet ./...`、main と交互に 3 回ずつの中央値。cold は毎回空の `GUFF_CACHE`）:
+
+| repo | warm wall | warm CPU | warm peak RSS | cold wall | cold CPU |
+|---|---|---|---|---|---|
+| kubevirt | 1.60s → 0.49s | 3.95s → 1.00s | 542 → 389 MiB | 3.23s → 2.24s | 8.48s → 6.00s |
+| datadog-agent | 2.02s → 1.15s | 5.33s → 4.24s | 1,036 → 770 MiB | — | — |
+| k3s | 0.57s → 0.32s | 1.18s → 0.60s | 708 → 509 MiB | — | — |
+| dapr | 0.54s → 0.26s | 1.09s → 0.52s | 586 → 384 MiB | — | — |
+| inspektor-gadget | 0.32s → 0.17s | 0.67s → 0.32s | 498 → 354 MiB | 1.28s → 0.78s | 3.00s → 1.98s |
+| tetragon | 0.34s → 0.23s | 0.75s → 0.51s | 418 → 341 MiB | 1.27s → 0.76s | 3.60s → 1.96s |
+| cri-o | 0.20s → 0.15s | 0.46s → 0.36s | 303 → 246 MiB | 1.40s → 0.92s | 4.12s → 2.51s |
+| buildah | 0.12s → 0.09s | 0.25s → 0.19s | 158 → 127 MiB | 0.71s → 0.53s | 2.05s → 1.24s |
+
+CPU は子プロセス（`go list`）を含みます。cold の「—」は測っていません。
+
+**`go list` との一致**: `GUFF_NATIVE_LIST=verify`（govet、テストあり）は、corpus のうち native で一覧できる repo で OK。例外は gorm だけで、main も同じ差です（`extra in native: gorm.io/driver/sqlite`）。指摘は上限なし（`--max-same-issues 0`）で main と同じです。既定の上限では、同じ文言のうちどの 3 件が残るかが inspektor-gadget・tetragon・datadog-agent で変わります。残るものは root の並び順で決まり、native の並びはほかの repo と同じです。
+
+import される側の壊れ方 26 種 × 置き場所 5 の 130 通りを、1 package ずつ 2.16.0 とも比べました（書いて 2 秒以上たった木で。それより新しいと cmd/go は索引を使わず、除外されたファイルの誤りを言いません）。114 通りが一致し、残る 16 は下の「残り」の最初の 3 つです。
+
+**一緒に直した誤り**: `/* … */` のコメントの下にある `//go:build` を読んでいませんでした（main から）。COMPAT-HARDENING の同日の項。
+
+**残り**:
+- ~~上流は、テストファイルだけの package を import する root に `could not import p (-: no non-test Go files in <dir>)` を出します（2.16.0 で確認）。guff は main も今も出しません。`go list -export` のビルドで初めて付くエラーで、guff は `-export` なしで一覧するためです。~~ → COMPAT-HARDENING の 2026-12-31「続き 10」。
+- cgo が失敗する package が 1 つでもあると、`go list -compiled` の答えは丸ごと保存されません（datadog-agent・kubevirt・milvus・photoprism）。エラーを持つ根本の package だけを聞き直す案を測りましたが、縮むのは milvus の約 0.2s だけでした（ほかの 3 つは 0.06s 以下）。文言も clang の出力順で実行ごとに変わるので、見送りました。
+
+### V9-150 — modernize の stringsbuilder が、候補の変数ごとにファイルを歩き直すのをやめる（**完了 / 2027-01-01。argo-cd で modernize だけの instructions −17%、repo の設定で約 −5%**）
+
+候補（ループの中かどうかを問わず `s += x` される local の string）1 つごとに、宣言を探してファイル全体を 1〜2 回、使い方を調べてもう 1 回歩いていました。候補の多い大きなファイルで効きます。
+
+**直し方**（`crates/guff-style/src/modernize.rs`）: 上流の `index.Def(v)` と `index.Uses(v)` に当たるものを、候補を含むトップレベルの宣言ごとに 1 回の `preorder_stack` で全候補ぶん集めます（`collect_stringsbuilder_vars`）。local は宣言の外から見えないので、候補の無い宣言は歩きません。識別子は名前で先にふるい、残りだけ `uses`／`defs` を引きます。手書きの文・式の walker 2 本は消えました。typeindex には戻していません（V9-39）。
+
+**実測**（開発機、`run --no-cache`、main と A B B A で交互、中央値。argo-cd の modernize だけは 8 回ずつ、cert-manager は 10 回ずつ、ほかは 3 連続の 2・3 回目の小さいほう）:
+
+| repo・設定 | instructions | wall |
+|---|---|---|
+| argo-cd（modernize だけ） | 25.0G → 20.8G（−17%） | 1.06s → 0.82s |
+| argo-cd（repo の設定） | 74.4G → 70.2G（−5.5%） | 2.06s → 1.76s |
+| gitea・cert-manager（modernize だけ） | 差は揺れの範囲 | 同左 |
+
+peak RSS は変わりません。
+
+**同一性**: corpus 127 repo（modernize だけ、上限なし、edit の位置と中身まで）で main と違ったのは kubernetes の 3 件の増加だけで、上流にもあります。書き換えで直った食い違いは COMPAT-HARDENING の 2027-01-01 の項。
+
+**残り**: `index_aliased_or_used_after_loop`（`for i = 0; …` のループごとにファイル全体を歩く）は同じ形ですが、対象のループが稀なので測っていません。
+
+### V9-148 — go.work のある repo でも、goimports の名前と「無い名前」を自前で答える（**完了 / 2026-12-31。goimports だけの設定で datadog-agent の wall 33.5s → 3.2s、avalanchego 6.7s → 1.0s、kubernetes 3.9s → 1.9s**）
+
+go.work があると、native の goimports は依存の package 名を引かず（V9-133）、「どこにも無い名前」の証明（V9-144）もせずに、外部の `goimports` に任せていました。外部はファイル 1 本ごとに module cache 全体を走査します。
+
+**直し方**
+- `crates/guff-golist/src/build_list.rs`（`workspace_modules`）: 上流が聞く `go list -m -e ...` の答えを、native lister の workspace の build list（`graph::select`）から作ります。`go work vendor` した木では、main module と `vendor/` だけです。
+- `crates/guff-fmt/src/native/goimports/workspace.rs`: その一覧で `findPackage` をそのまま行います（文字列の前方一致、入れ子の go.mod、展開し終えていないモジュールの除外まで）。一覧が全部わかっているので「どのモジュールにも無い」も言えて、上流と同じくパスから推した名前になります。どちらが先か上流でも決まらない形（`e.com/m` と `e.com/mx`）は外部に任せます。
+- 決めるのは**作業ディレクトリの** go.work です。ファイルがその中の別モジュールにあっても答えます。
+- `absent.rs` は、workspace の全モジュールと全 go.mod・go.work の `replace` を見ます。
+- 整形キャッシュの鍵には、import ごとの答えそのものを入れました。版の選択はほかのモジュールの go.mod でも変わるためです。schema は v13。
+
+**実測**（開発機、`run --no-cache`、本物の `goimports`、main と交互。datadog-agent は 2 回の速いほう、ほかは 3 回の中央値）:
+
+| repo・設定 | 外部に渡す本数 | wall | user | sys |
+|---|---|---|---|---|
+| datadog-agent（goimports だけ） | 78 → 0 | 33.4s → 3.2s | 121.5s → 5.6s | 84.5s → 3.1s |
+| avalanchego（同上） | 3 → 0 | 6.7s → 1.0s | 9.6s → 1.5s | 26.8s → 1.3s |
+| kubernetes（同上） | 103 → 0 | 3.9s → 1.9s | 7.5s → 5.6s | 4.1s → 1.9s |
+| kubevirt（同上） | 6 → 0 | 1.6s → 1.0s | 2.5s → 2.3s | 1.8s → 1.3s |
+| kubevirt（repo の設定） | 6 → 0 | 2.6s → 2.4s | 12.3s → 12.2s | 2.3s → 1.7s |
+| grafana・prometheus（もともと 0 本） | 0 | 差は揺れの範囲 | | |
+
+goimports を自分の設定で有効にしているのは、この中では kubevirt・grafana・prometheus です。peak RSS の差は揺れの範囲でした。datadog-agent と avalanchego の main の時間は、開発機の大きい module cache で決まります。
+
+**上流との一致**: 自前で答えるようになった 190 本を x/tools v0.53.0 の `imports.Process` と 1 本ずつ比べ、全部バイト一致。run の出力は kubernetes の 1 件を除き main と同じです。その 1 件（`pkg/controller/bootstrap/util.go`）は、PATH の `goimports`（v0.48）が v0.53 と違う直し方をするためで、新しいほうが v0.53 と一致します。乱数の go.work の木は 3,750 本を走らせ（後半の 1,800 本が直した後の版）、自前で答えた約 2,200 本のうち差は 6 件。6 件とも main でも同じ差が出ます（下の「残り」の 1 つ目）。
+
+**踏んだ罠**
+- **整形のスレッドの中で lister を呼ぶと止まります。** lister は go.mod を rayon で読むので、待っている worker が別のファイルの整形を拾い、同じ一覧を待って自分を待ち続けます（avalanchego で 3 回に 1 回）。専用のスレッドと pool で呼びます（`off_the_pool`）。乱数も突き合わせも 1 ファイルずつなので、これは見つけられませんでした。
+- 乱数の木は、前方一致・同順位・展開途中のモジュールをほとんど踏みません（外した変異版が緑のまま）。1 つずつ作って上流で測り、単体テストにしました。
+- セルフレビューが両側を動かして見つけた形: 同じ path のモジュールが 2 つある go.work、go.work が workspace のモジュールを全版 `replace` する形（どちらも go が拒む。lister も見ていなかったので一緒に直しました）、途中に `vendor` を含むモジュールパス（`...` に合わない）、`/x/mod` に対する `/x/mod-y`、module の root より下にある go.work のキャッシュの鍵。
+- 独立レビューが見つけた形: `go` が別の toolchain に切り替わるとき、上流が探す GOROOT は module cache の中の切り替え先です。`vendor/` があると module cache を見ないので外部に任せる必要がありますが、workspace 側の条件が逆でした（vendor 無しのほうを任せていた）。`GOTOOLCHAIN=go1.27.5` のように環境変数だけで切り替わる形も、go.mod だけの木を含めて（main から）見ていませんでした。go.work／go.mod × vendor の有無 × `go`・`toolchain` 行 4 通り × `GOTOOLCHAIN` 7 通り × 名前 3 つの 336 本を `imports.Process` と比べ、差は 13 件から 0 件になりました（切り替え先だけにある package は、toolchain の一時コピーに足したもの）。
+
+**残り**
+- go が拒む go.work、lister が一覧を作らない workspace（同じモジュールが 2 つの path で要る形など）、作業ディレクトリが go.work の外にある形は、従来の答え方に落ちます。使っていない入れ子のモジュールの名前を引いてしまい、上流と違うことがあります（main から）。
+- 足りない名前の package がツリーか module cache に**ある**ときは、workspace では外部に任せます（`search.rs` の `Tree` が go.work を知らない）。corpus には 1 本もありません。
+- ~~dagger（作業ディレクトリと別のモジュール）は変わっていません。~~ → V9-149
+
+### V9-149 — 作業ディレクトリと別のモジュールのファイルでも、goimports を自前で答える（**完了 / 2026-12-31。dagger の `fmt --diff` が約 42 分（推定）→ 3.5s、`run`（goimports だけ）が 23.2s → 2.4s**）
+
+`fmt` は、入れ子の go.mod の下のファイルも整形します。上流はそのファイルの名前も**作業ディレクトリの** go.mod で解決し、ファイル側の go.mod は見ません。guff はこの形をまるごと外部の `goimports` に任せていて、dagger（入れ子のモジュールが多い）では 409 本ありました。外部は 1 本ごとに module cache 全体を走査します（開発機で約 6s）。
+
+**直し方**
+- `names.rs`（`names_for`・`of_other_module`）: 作業ディレクトリのモジュールの build list で `findPackage` を行います（パスの要素の多いモジュールから、文字列の前方一致で）。cmd/go がその go.mod・vendor をどう読むか確かでないとき（`GOFLAGS`・go.work・拒否される go.mod・食い違う `vendor/modules.txt`・古い go.mod）は、今までどおり外部に任せます。
+- build list を「`go list -m` が `Dir` を付けうるモジュール」に絞りました。go.sum に zip の行が無いモジュールには `Dir` が付かず、上流は無視します。
+- `search.rs`（`nested`）: 入れ子のモジュールの package は、置き場所から決まる import パスがそのモジュールの名前で始まるときだけ候補です。
+- `absent.rs`: 同じ名前の package があっても、要る記号をどれも export していなければ「無い」と証明できます。
+- ツリーの走査を、ファイルごとから run で 1 回にしました。
+- 整形キャッシュの鍵に、作業ディレクトリ側の go.mod・go.sum・`vendor/modules.txt`・go.work を加えました（schema v15）。
+
+**実測**（開発機、本物の `goimports`、main と比較）:
+
+| dagger（goimports だけ） | 外部に渡す本数 | wall |
+|---|---|---|
+| `fmt --diff .` | 409 → 0 | 約 42 分（1 本 6.2s からの推定。測っていない）→ 3.4〜3.7s |
+| `fmt --diff docs/recorder2` | 3 → 0 | 18.7s → 0.60s（索引を作る初回は 4.2s）、peak RSS 223 → 49 MB |
+| `run ./... --no-cache` | → 0 | 23.2s → 2.4s、user 16.9s → 3.5s、sys 60.7s → 2.8s |
+
+`run` の出力は同じです。dagger 以外の corpus では、`fmt` で外部に渡す本数が cosmos-sdk 5 → 0、controller-runtime 2 → 0、beats 2 → 1、teleport 2 → 1、flipt・inspektor-gadget・milvus が 1 → 0。増えた repo はありません。controller-runtime と cosmos-sdk の `run` の時間は変わりません。時間の差は module cache の大きさで決まるので、小さい環境では小さくなります（未測定）。
+
+**上流との一致**: dagger の 409 本は x/tools v0.53.0 の `imports.Process` と全部バイト一致。corpus 126 repo の `fmt --diff` の出力は cosmos-sdk を除いて main と同じで、cosmos-sdk の違う 7 本は新しいほうが上流と一致します（main が誤り）。乱数の木（入れ子・`replace`・vendor・前方一致）は最終版で 900 本、途中の版を含めて約 5,000 本を走らせ、自前で答えた分の差は 0。
+
+**踏んだ罠**
+- 乱数の木は、わざと壊した 4 つの版のうち 2 つを見逃しました（`replace` 先の記号、入れ子のモジュールを確定させる条件）。1 つずつ作って上流で測り、テストにしました（`crates/guff-fmt/tests/goimports_other_module.rs`）。
+- 別のエージェントのレビューが、`replace` 先の中の入れ子のモジュール、作業ディレクトリと root の間の go.work、モジュールの順序、`vendor/modules.txt` の食い違いで誤答を見つけました。どれも乱数の木には無い形でした。
+- fixture の go.sum に zip の行が無いと、依存は上流にも見えません。`go mod download m@v` で書かせます。
+
+**レビューで見つかった退行**（マージ前に修正）: import パスが、go.sum にだけあるモジュール（`e.com/a`）のパスで文字列として始まると、本来のモジュール（`e.com/ab`）を見ずに「名前は不明」としていました。外部の `goimports` が v0.53 より古いと、使っている import が消えます。今は、go.sum が合計を持つ版（`replace` があればその先）のどれにもその package が無ければ、上流と同じく次のモジュールへ進みます。手で作った 54 形で上流と違うものは無く、go.sum にだけあるモジュールを増やした乱数の木では、自前で答えた 553 本が全部一致。golden と fix は `goimports-go-sum-module`。
+
+そのモジュールの、go.sum にあるどれかの版に同じ相対パスの package が**ある**ときは、build list を見ないと決まらないので、外部に任せます。main はここで本来のモジュールの名前を使っていて、上流と合うことも違うこともありました。`go mod tidy` した直後の go.sum で起きるのは、版が build list のものと同じときだけです。
+
+**残り**（上流は import を変えないか失敗するが、guff は直す）
+- 作業ディレクトリのモジュールの**中**のファイルで、go が go.mod を拒む形: 食い違う `vendor/`、依存がもっと新しい版を要る古い go.mod、無い toolchain、不正な `GOFLAGS`・`GO111MODULE`・`GOEXPERIMENT`・`godebug`。main から同じです。別モジュールのファイルでは、不正な環境変数と `godebug`、`exclude` のある古い go.mod、直接 require していないモジュールが新しい版を要る古い go.mod だけが残ります（最後のものは `go build` が「updates to go.mod needed」で止まる木で、版によって package 名も違うときだけ誤ります）。
+- 作業ディレクトリがどのモジュールにも無い形（main から同じ差）。
+- go.sum のハッシュが module cache の中身と違うモジュールを、上流は無視しますが guff は使います。
+
+### V9-151 — `modules-download-mode: readonly` と `vendor/` がある repo でも、`go list` を起動しない（**完了 / 2027-01-01。`--no-cache` で cilium の wall 2.62s → 1.00s、karmada 1.38s → 0.49s、podman 0.53s → 0.24s**）
+
+`-mod=readonly` を渡すと、cmd/go は `vendor/` を見ずに module cache から読みます。native lister は「既定と違う写しを読む」という理由で `go list` に任せていました。corpus では cilium・karmada・podman がこの形です。
+
+**直し方**
+- `list.rs`（`vendor_for_mod_flag`）: `readonly` なら `vendor/` を読みません。`modules.txt` の食い違いも見ません（上流と同じ）。`-mod=mod`、既定でない `-mod=vendor`、go.work と `vendor/` がある木の `readonly` は今までどおり `go list` に任せます。
+- `gosum.rs`: module cache から読むなら go.sum の検査が要ります。`vendor/` のある repo では go.sum が欠けていても誰も気づかないので、これが無いと誤答します。`vendor/` の無い**普通の repo でも検査が無く**、main は誤答していました（COMPAT-HARDENING の同日の項）。合計が無い・module cache と違う（本体は `ziphash`、`go.mod` は中身のハッシュ）・行が壊れているときは `go list` に任せます。
+
+**実測**（開発機、repo の設定に `--enable-only=ineffassign --no-cache`、main と交互、中央値。cilium は各 4 回、karmada と podman は各 3 回、prometheus は各 10 回）:
+
+| repo | wall | CPU（user+sys） | peak RSS |
+|---|---|---|---|
+| cilium | 2.62s → 1.00s | 5.98s → 2.76s | 1662 → 1799 MiB（揺れの中） |
+| karmada | 1.38s → 0.49s | 2.82s → 1.26s | 1013 → 917 MiB |
+| podman | 0.53s → 0.24s | 1.29s → 0.68s | 378 → 355 MiB |
+| prometheus（対照） | 0.52s → 0.54s | 1.17s → 1.17s | 1029 → 1026 MiB |
+
+効くのは初回と CI です。2 回目以降は、main でも `go list` の答えのキャッシュが効きます。`go list` の CPU は guff の instructions には入りません。go.sum の検査の費用は測れませんでした（prometheus の一覧 2 回分で 4,292M → 4,290M 命令）。
+
+**同一性**: 3 repo の設定のまま（件数の上限なし）の出力は main と同じで、cold と warm も同じ。corpus 127 repo の一覧（`-mod` なし、テストの有無）は main と全部同じで、go.sum のために `go list` に回るようになった repo はありません。
+
+**残り**: COMPAT-HARDENING の同日の項。
+
+### V9-152 — `run.concurrency: 0` で、解析を 1 スレッドで動かすのをやめる（**完了 / 2027-01-02。grafana の repo 設定・`--no-cache` で wall 8.8s → 3.4s**）
+
+`concurrency: 0` は golangci-lint の既定値で、「CPU を全部使う」という意味です（`commands/run.go` は 0 なら `runtime.GOMAXPROCS` を呼ばず、負の数は `GOMAXPROCS` が無視します）。guff は設定に書かれた `0` を「ワーカー 0 本」と読み、`workers <= 1` の直列の経路に入っていました。`-j 0` も同じです。設定に書いていない repo は `None` なので影響がありません。corpus でこう書いているのは grafana だけです。
+
+**直し方**
+- `guff-runner` の `worker_count`: `Some(0)` を `None` と同じに扱います。
+- `-j`: 上流と同じ Go の int として読みます（`-1`・`0x2`・`010`・`1_0`）。main は負の数・`0x2`・`1_0` を使い方のエラーにし、`010` を 10 と読んでいました（上流は 8）。
+
+**実測**（開発機 10 core、grafana の repo 設定、`--no-cache`、main と交互に各 4 回の中央値）:
+
+| | main | 新 |
+|---|---|---|
+| wall | 8.80s | 3.45s |
+| CPU（user+sys） | 13.4s | 19.7s |
+| instructions | 169.5G | 170.2G |
+| cycles | 51.5G | 66.8G |
+| peak RSS | 3460 MiB | 3516 MiB |
+
+仕事量（instructions）は同じです。CPU 時間と cycles は増えます。並列にした分、遅いコアとメモリの取り合いが加わるためと見ていますが、切り分けてはいません。
+
+**同一性**: grafana の出力は main とバイト単位で同じ（repo 設定のまま 252 行、件数の上限なしで 459 行）。`-j` の 15 形と設定の 3 形で、終了コードは 2.16.0 と同じ。
+
+**見つけ方**: corpus の全 repo の wall と user を並べ、CPU の割に wall が長い repo を見ました。instructions だけを見ていると、この種の無駄は出ません。
+
+**残り**: `--issues-exit-code`・`--max-issues-per-linter`・`--max-same-issues` も上流では Go の int ですが、guff は 10 進だけを受けます（コードを読んだだけで、上流とは比べていません）。
+
+### V9-153 — gofmt が「このままでよい」と答えたファイルを、gci と goimports が印字し直さない。ほかに revive の設定の複製と、コメントのための再パースをやめる（**完了 / 2027-01-02。repo の設定・`--no-cache` で mimir の instructions −13%、nerdctl −8%、grype・cortex −6%、pipeline・vitess −5%、telegraf −4%**）
+
+34 repo を 3 並列で samply して（2 分弱）、repo ごとに割合の大きい関数を並べて見つけました。
+
+**gofmt と、gci・goimports**（`crates/guff-fmt`）: gci と goimports は、最後に gofmt をかけます。`run` はそれぞれの formatter を元のファイルに別々にかけるので、`gofmt` も有効な設定では、同じファイルを同じ形に何度も印字していました。corpus では 60 前後の repo が、`gofmt` に gci か goimports を足した設定です。
+
+- `run` は gofmt を最初にかけます。答えが元のファイルと同じなら、残りの formatter にそれを伝えます（`Formatter::format_gofmted_or_defer`）。
+- goimports は、import に直すところが無ければ、印字せずに元のファイルを答えにします。
+- gci は import の部分だけをパースします（`IMPORTS_ONLY`）。並べ直した結果が元と同じなら、それで終わりです。今までは全体を 2 回パースして 1 回印字していました。
+- gofmt の既定は `-s` 付きです。`gofmt -s` の答えが元と同じなら、何も簡約されていないので、`-s` の無い gofmt の答えも元と同じです。`rewrite-rules` があるときは、この省略をしません。
+- エラーは今までどおり、並びの先頭の formatter のものを出します。
+- gci だけの設定（telegraf）でも、gofmt は手元の構文木から印字します（全体のパースが 2 回から 1 回に）。
+
+**revive の設定**（`crates/guff-revive/src/config.rs`）: `effective_settings` が呼ばれるたびに設定を丸ごと複製していました。ルールが有効かどうかを package ごとに約 115 回聞くので、引数や `exclude` の多い telegraf で目立ちます。借用を返すようにし、`exclude` のフィルターもプロセスで 1 回だけ作ります。
+
+**コメントのための再パース**（`crates/guff-analysis/src/comments.rs`）: `file_comments` は、コメントの一覧だけのために、ファイル全体を名前の解決付きでパースし直していました。V9-115 の走査（`scanned_file_comments`）に替えました。modernize（`minmax`・`mapsloop` など）、nilness、unparam などが使います。
+
+**実測**（開発機、repo の設定、`--no-cache`・`GUFF_SEED_PERSIST=0`、main と交互に各 3〜4 回の中央値）:
+
+| repo | wall | CPU（user+sys） | instructions |
+|---|---|---|---|
+| mimir | 1.65s → 1.59s | 9.62s → 8.68s | 89.7G → 78.0G（−13%） |
+| nerdctl | 0.54s → 0.53s | 1.92s → 1.81s | 21.4G → 19.7G（−8%） |
+| grype | 1.03s → 1.02s | 3.70s → 3.51s | 42.5G → 39.8G（−6%） |
+| cortex | 1.12s → 1.10s | 4.63s → 4.36s | 48.0G → 44.9G（−6%） |
+| pipeline | 1.15s → 1.13s | 5.53s → 5.33s | 52.7G → 49.8G（−5%） |
+| telegraf | 2.32s → 2.28s | 10.82s → 10.38s | 108.5G → 104.0G（−4%） |
+| vitess（revive とコメントの分だけ） | 3.36s → 3.28s | 22.1s → 20.7s | 188.9G → 180.1G（−5%） |
+| vitess（同じ分だけ、modernize のみ） | 1.95s → 1.56s | 5.54s → 4.78s | 73.8G → 64.9G（−12%） |
+| prometheus（対照） | 1.47s → 1.47s | 7.39s → 7.34s | 70.4G → 70.2G |
+
+wall の差は小さめです（−2〜−4%）。整形は package の読み込みと並んで走るためと見ています。peak RSS の差は ±2% の中でした。
+
+**同一性**: corpus 127 repo で、repo の設定のまま（件数の上限なし）の 152,774 行と、gci・gofmt・goimports・modernize・revive だけを有効にした設定の 933,275 行が、photoprism を除いて main と全部同じ。photoprism は cgo のヘッダが無いエラーの文面が、main 同士でも実行ごとに変わります。
+
+**直った食い違い**: gci と gofumpt を両方有効にした設定で、import の行末に `//x`（空白なし）のコメントがあると、gofumpt の行が上流とずれていました。共有の構文木を gofmt で印字すると、import の並べ替えがコメントを 1 桁左へ動かします。gofumpt はその木を見て、次のグループとの間隔を読み違えていました。印字を省くと一部の設定だけで直ってしまうので、コメントが動いた木は gofumpt に渡さないようにしました（golden と fix の `gofumpt-gci-comment`、上流 2.16.0 と全部一致。main は 3 件中 2 件が違う行）。corpus にこの形は無く、gofumpt だけ・gci と併用・gofmt も併用の 3 設定で、gofumpt の 18,105 行が全部同じです。
+
+**やめた案**: プロファイルでは、traefik の CPU の 11.5% が exhaustruct の依存ファイルの `stat` などでした。struct ごとの繰り返しを package ごとに 1 回へ減らしても、exhaustruct だけの設定で差は出ませんでした。exhaustruct だけと ineffassign だけの run も同じ CPU です（2.2s と 2.1s）。プロファイルの割合がなぜ大きく出たのかは調べていません。
+
+**残り**: `gofmt` と goimports の両方がある設定でも、パースはまだ 2 回です。gofmt の印字を共有の構文木から行えば 1 回になります。
 
 ## 4. 次のセッションへの引き継ぎ
 

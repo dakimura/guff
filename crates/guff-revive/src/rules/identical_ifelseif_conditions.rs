@@ -1,10 +1,15 @@
 //! `identical-ifelseif-conditions` — warn on duplicate conditions in if/else-if chains.
+//!
+//! Port of revive v1.17.1 `rule/identical_ifelseif_condition.go`. Only function
+//! declarations' bodies are walked, and of a chain only its branches.
 
-use guff::ast::{IfStmt, Stmt};
+use std::collections::hash_map::{Entry, HashMap};
+
+use guff::ast::{Decl, File, IfStmt, Stmt};
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
-use crate::astfmt::expr_fmt;
+use crate::astfmt::expr_gofmt;
 use crate::failure::Failure;
 use crate::util::line_of;
 
@@ -21,57 +26,73 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub fn visit(&mut self, n: NodeRef<'_>) {
-                    let NodeRef::IfStmt(if_stmt) = n else { return; };
-                    if matches!(if_stmt.else_.as_deref(), Some(Stmt::IfStmt(_))) {
-                        check_chain(self.pass, if_stmt, &mut self.failures);
-                    }
+    pub fn on_file(&mut self, file: &File) {
+        for decl in &file.decls {
+            if let Decl::FuncDecl(f) = decl {
+                if let Some(body) = &f.body {
+                    self.walk(NodeRef::BlockStmt(body));
+                }
+            }
+        }
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
         self.failures
+    }
+
+    fn walk(&mut self, n: NodeRef<'_>) {
+        walk::inspect(n, |n| match n {
+            Some(NodeRef::IfStmt(s)) if matches!(s.else_.as_deref(), Some(Stmt::IfStmt(_))) => {
+                self.check_chain(s);
+                false
+            }
+            _ => true,
+        });
+    }
+
+    fn check_chain(&mut self, start: &IfStmt) {
+        let mut conditions: HashMap<String, usize> = HashMap::new();
+        let mut s = start;
+        loop {
+            self.walk(NodeRef::BlockStmt(&s.body));
+            // A condition behind an init statement may read a new variable.
+            if s.init.is_none() {
+                let line = line_of(self.pass, s.if_.0);
+                match conditions.entry(expr_gofmt(&s.cond)) {
+                    Entry::Occupied(prev) => self.report(s, *prev.get(), line),
+                    Entry::Vacant(e) => {
+                        e.insert(line);
+                    }
+                }
+            }
+            match s.else_.as_deref() {
+                Some(Stmt::IfStmt(next)) => s = next,
+                Some(other) => {
+                    self.walk(walk::stmt_ref(other));
+                    return;
+                }
+                None => return,
+            }
+        }
+    }
+
+    fn report(&mut self, s: &IfStmt, prev: usize, line: usize) {
+        self.failures.push(Failure {
+            rule: "identical-ifelseif-conditions",
+            pos: s.if_.0 as u32,
+            end: crate::failure::node_end(NodeRef::IfStmt(s)),
+            message: format!(
+                "\"if...else if\" chain with identical conditions (lines {prev} and {line})"
+            ),
+            ..Failure::default()
+        });
     }
 }
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     let mut c = Checker::new(pass);
     for file in pass.files() {
-        walk::inspect(NodeRef::File(file), |n| {
-            if let Some(n) = n {
-                c.visit(n);
-            }
-            true
-        });
+        c.on_file(file);
     }
     c.into_failures()
-}
-
-
-fn check_chain(pass: &Pass<'_>, start: &IfStmt, failures: &mut Vec<Failure>) {
-    let mut conditions = std::collections::HashMap::new();
-    let mut current = Some(start);
-
-    while let Some(if_stmt) = current {
-        if if_stmt.init.is_none() {
-            let hash = expr_fmt(&if_stmt.cond);
-            let line = line_of(pass, if_stmt.if_.0);
-            if let Some(prev) = conditions.get(&hash) {
-                failures.push(Failure {
-                    rule: "identical-ifelseif-conditions",
-                    pos: if_stmt.if_.0 as u32,
-                    end: crate::failure::node_end(NodeRef::IfStmt(if_stmt)),
-                    message: format!(
-                        "\"if...else if\" chain with identical conditions (lines {prev} and {line})"
-                    ),
-                    ..Failure::default()
-                });
-            } else {
-                conditions.insert(hash, line);
-            }
-        }
-        current = match if_stmt.else_.as_deref() {
-            Some(Stmt::IfStmt(next)) => Some(next),
-            _ => None,
-        };
-    }
 }

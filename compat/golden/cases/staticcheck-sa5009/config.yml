@@ -1,0 +1,29 @@
+# Golden case: SA5009, which checks the operands of fmt's Printf family.
+#
+# CheckPrintf is honnef.co/go/tools v0.8.2's own testdata, verbatim. The rest is
+# guff's: `types` has an operand for every arm of the type check, `misc` the
+# `*`s, explicit indices and kinds of call, `spread` the operands passed as a
+# slice (`args...`), of which go/ir can name some, and `ir` the values that
+# differ between go/ir and go/ssa. `xerr` calls the one function outside fmt, in
+# a package that does not import fmt.
+#
+# Not here, because golangci-lint 2.16.0 crashes on it and reports nothing for
+# the module: a wrong type at an explicit index with no running argument left,
+# as in `fmt.Printf("%[2]d %[1]s", 1, 2)`.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks: ["SA5009"]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

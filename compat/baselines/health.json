@@ -4,7 +4,7 @@
     "A package that fails type checking is skipped whole by every analyzer",
     "without run_despite_errors, so its findings silently become 0.",
     "Counts may shrink freely; growth fails the gate. Targets absent here",
-    "are gated strictly at 0. Panics are never baselined \u2014 they always fail.",
+    "are gated strictly at 0. Panics are never baselined — they always fail.",
     "Re-record with: ./compat/run.sh --oss --tier <t> --update-baseline"
   ],
   "targets": {
@@ -28,6 +28,26 @@
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
     },
+    "golden-typecheck-arg-count": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-redeclared-param": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-duplicate-member": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-redeclared": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "golden-typecheck-start-position": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
     "golden-typecheck-call-position": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
@@ -39,6 +59,14 @@
     "golden-typecheck-compile-goversion": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the version errors under an old go line (issue #350)"
+    },
+    "golden-typecheck-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issue for a cgo failure"
+    },
+    "golden-typecheck-dep-cgo-unrun": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issue for a cgo failure"
     },
     "fix-typecheck-compile-assign": {
       "ill_typed": 1,
@@ -60,6 +88,26 @@
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
     },
+    "fix-typecheck-arg-count": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-redeclared-param": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-duplicate-member": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-redeclared": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
+    "fix-typecheck-start-position": {
+      "ill_typed": 1,
+      "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
+    },
     "fix-typecheck-call-position": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the typecheck issue for a type error (issue #332)"
@@ -71,6 +119,94 @@
     "fix-typecheck-compile-goversion": {
       "ill_typed": 1,
       "_why": "the fixture does not compile on purpose: it measures the version errors under an old go line (issue #350)"
+    },
+    "fix-typecheck-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issue for a cgo failure"
+    },
+    "fix-typecheck-dep-cgo-unrun": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issue for a cgo failure"
+    },
+    "golden-typecheck-dep-own-errors": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "golden-typecheck-dep-own-errors-dot": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "golden-typecheck-dep-own-errors-line": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "golden-typecheck-dep-own-errors-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors-dot": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors-line": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "golden-typecheck-syntax": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "fix-typecheck-syntax": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "golden-typecheck-syntax-testfile": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "fix-typecheck-syntax-testfile": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "golden-typecheck-syntax-line": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "fix-typecheck-syntax-line": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "golden-typecheck-syntax-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "fix-typecheck-syntax-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "golden-typecheck-syntax-lexical": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "fix-typecheck-syntax-lexical": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "golden-typecheck-params": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
+    },
+    "fix-typecheck-params": {
+      "ill_typed": 1,
+      "_why": "the fixture does not parse on purpose: it measures the typecheck issues for a syntax error"
     }
   }
 }

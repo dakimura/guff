@@ -1,0 +1,14 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh internal-import-allowed
+# Produced by running golangci-lint on compat/golden/cases/internal-import-allowed/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a/a.go:9:33:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+a/a_test.go:9:33:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+a/b/b.go:9:33:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+a/internal/x/x.go:9:33:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+names/n.go:12:33:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error
+up2/u.go:9:33:errorlint::comparing with == will fail on wrapped errors. Use errors.Is to check for a specific error

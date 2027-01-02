@@ -59,7 +59,7 @@ diagnoses ("upstream's importer is blind") turned out to be a plain missing
 | `regen.sh` | Thin wrapper for `run.sh --regen` |
 | `golden.py` | Strict key extraction, golden read/write, diff |
 | `platforms.py` | Refuses a case whose fixtures are compiled on some supported platforms and skipped on others |
-| `cases/<name>/config.yml` | golangci-lint v2 config for the case |
+| `cases/<name>/config.yml` | golangci-lint v2 config for the case (`config.toml` / `config.json` for a case about that format) |
 | `cases/<name>/go.mod` | Module for the materialized case |
 | `cases/<name>/sources.txt` | Go files to materialize, and where they live |
 | `cases/<name>/expected.golden` | Generated — do not hand-edit |
@@ -136,7 +136,7 @@ returns early for go1.22+.
 
 ### One fixture, several configs (Phase 4)
 
-Sixty-five of the cases are not about a check at all: they are about what a
+Sixty-seven of the cases are not about a check at all: they are about what a
 *setting* does. Each group shares one `sources.txt`, and only `config.yml`
 differs:
 
@@ -148,7 +148,7 @@ differs:
 | issues (limits) | `issues-limits`, `issues-max-per-linter`, `issues-max-same`, `issues-max-both` | `issues.max-issues-per-linter` / `max-same-issues` |
 | issues (uniq) | `issues-uniq-by-line` (baseline: `exclusions`) | `issues.uniq-by-line` |
 | severity | `severity-default`, `severity-rules`, `severity-linter` (baseline: `exclusions`) | `severity.default` / `severity.rules` |
-| run | `run-tests`/`-off`, `run-build-tags`/`-none`, `run-go`/`-122` | `run.tests` / `run.build-tags` / `run.go` |
+| run | `run-tests`/`-off`, `run-build-tags`/`-none`/`-space`/`-tab`, `run-go`/`-122` | `run.tests` / `run.build-tags` / `run.go` |
 | staticcheck | `staticcheck-checks-default`, `-all`, `-glob`, `-not-s` | `staticcheck.checks` |
 | errcheck (naming) | `errcheck`, `errcheck-verbose` | `errcheck.verbose` |
 | errcheck (options) | `errcheck-opts` (baseline), `-blank`, `-asserts`, `-exclude-functions`, `-no-default-exclusions` | `errcheck.check-blank` / `check-type-assertions` / `exclude-functions` / `disable-default-exclusions` |

@@ -1,0 +1,17 @@
+{
+	"version": 2,
+	"issues": { "max-issues-per-linter": 0, "max-same-issues": 0, "uniq-by-line": false },
+	"linters": {
+		"default": "all",
+		"default": "none",
+		"enable": ["errcheck", "forbidigo", "gosec", "lll", "revive"],
+		"settings": {
+			"LLL": { "line-length": 60, "tab-width": 1.0 },
+			"gosec": { "includes": ["G301", "G306"], "config": { "G301": 493, "G306": 493 } },
+			"revive": { "rules": [{ "name": "add-constant", "arguments": [{ "max-lit-count": "2" }] }] },
+			"forbidigo": { "forbid": [{ "pattern": "^fmt\\.Print.*$", "msg": "no \u0070rint" }] }
+		},
+		"exclusions": { "rules": [{ "linters": ["errcheck"], "text": "os\\.Setenv" }] }
+	},
+	"run": null
+}

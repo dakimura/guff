@@ -1,0 +1,2 @@
+2:8: type parameter requires go1.18 or later
+2:10: predeclared comparable requires go1.18 or later

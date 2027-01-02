@@ -13,6 +13,7 @@ use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
+use crate::astutil::{call, selector};
 use crate::render::render_expr;
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -34,7 +35,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         {
             return;
         }
-        let replacement = format!("{}.Equal({})", render_expr(&expr.x), render_expr(&expr.y));
+        let equal = selector((*expr.x).clone(), "Equal");
+        let replacement = render_expr(pass, &call(equal, vec![(*expr.y).clone()]));
         pending.push((
             expr.x.pos().0 as u32,
             expr.y.end().0 as u32,

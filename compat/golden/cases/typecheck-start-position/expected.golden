@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-start-position
+# Produced by running golangci-lint on compat/golden/cases/typecheck-start-position/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+startpos.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-start-position\n./startpos.go:12:6: not enough arguments in call to two\n	have (number)\n	want (int, int)\n./startpos.go:13:7: cannot index n (variable of type int)\n./startpos.go:14:6: cannot slice n (variable of type int)\n./startpos.go:15:8: invalid operation: cannot take address of n + 1 (value of type int)\n./startpos.go:16:8: cannot use ns[1:] (value of type []int) as int value in assignment\n./startpos.go:17:8: cannot use ns[1:] (value of type []int) as int value in argument to one\n./startpos.go:18:8: invalid operation: operator + not defined on ns[1:] (value of type []int)\n./startpos.go:19:8: not enough arguments in call to two\n	have (int)\n	want (int, int)\n./startpos.go:20:11: cannot use ns[1:] (value of type []int) as int value in return statement

@@ -1,0 +1,6 @@
+# <dest>  <repo-relative source>
+r/r.go  crates/guff-golist/tests/testdata/importfail/depcgounrun/r/r.go
+dep/go.mod  compat/golden/cases/typecheck-dep-cgo-unrun/dep.go.mod
+dep/a/a.go  crates/guff-golist/tests/testdata/importfail/depcgounrun/dep/a/a.go
+dep/b/b.go  crates/guff-golist/tests/testdata/importfail/depcgounrun/dep/b/b.go
+other/bad.go  compat/isolate/fixtures/errorlint/bad.go

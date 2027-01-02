@@ -1,0 +1,64 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh ssa-binop-conv
+# Produced by running golangci-lint on compat/golden/cases/ssa-binop-conv/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+compare/compare.go:23:9:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:26:9:govet::nilness: tautological condition: nil != non-nil
+compare/compare.go:29:5:staticcheck::SA4023: this comparison is never true
+compare/compare.go:29:6:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:29:12:govet::nilness: impossible condition: non-nil == nil
+compare/compare.go:34:19:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:36:7:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:39:5:staticcheck::SA4023: this comparison is always true
+compare/compare.go:39:7:govet::nilness: tautological condition: non-nil != nil
+compare/compare.go:42:7:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:45:7:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:48:5:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:48:5:staticcheck::SA4023: this comparison is always true
+compare/compare.go:48:9:govet::nilness: tautological condition: non-nil != nil
+compare/compare.go:51:7:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:60:9:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:80:7:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:82:7:govet::nilness: tautological condition: nil == nil
+compare/compare.go:87:7:govet::nilness: impossible condition: non-nil == nil
+compare/compare.go:104:7:govet::nilness: impossible condition: nil == non-nil
+compare/compare.go:119:16:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:119:21:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:121:7:staticcheck::SA4023: this comparison is never true
+compare/compare.go:121:8:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:122:7:staticcheck::SA4023: this comparison is always true
+compare/compare.go:123:7:staticcheck::SA4023: this comparison is never true
+compare/compare.go:124:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:124:7:staticcheck::SA4023: this comparison is never true
+compare/compare.go:125:7:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:125:7:staticcheck::SA4023: this comparison is always true
+compare/compare.go:126:10:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+compare/compare.go:127:7:govet::nilness: impossible condition: non-nil == nil
+compare/compare.go:127:7:staticcheck::SA4023: this comparison is never true
+errs/errs.go:49:3:nilerr::error is nil (lines [39 39 39 42 45]) but it returns error
+errs/errs.go:57:3:nilerr::error is not nil (line 55) but it returns nil
+errs/errs.go:59:9:govet::nilness: tautological condition: nil == nil
+errs/errs.go:60:3:nilerr::error is nil (line 55) but it returns error
+errs/errs.go:88:8:govet::nilness: tautological condition: non-nil != nil
+errs/errs.go:89:7:nilnesserr::call variadic function with a nil value error after check error
+errs/errs.go:90:8:nilnesserr::call function with a nil value error after check error
+errs/errs.go:91:4:nilnesserr::return a nil value error after check error
+errs/errs.go:99:19:staticcheck::SA4023(related information): the lhs of the comparison gets its value from here and has a concrete type
+errs/errs.go:103:6:staticcheck::SA4023: this comparison is never true
+errs/errs.go:103:8:govet::nilness: impossible condition: non-nil == nil
+errs/errs.go:104:4:nilerr::error is nil (lines []) but it returns error
+errs/errs.go:120:7:nilnesserr::call variadic function with a nil value error after check error
+errs/errs.go:121:8:nilnesserr::call function with a nil value error after check error
+errs/errs.go:122:4:nilnesserr::return a nil value error after check error
+errs/errs.go:139:3:nilerr::error is not nil (line 138) but it returns nil
+errs/errs.go:142:3:nilerr::error is not nil (line 141) but it returns nil
+errs/errs.go:145:3:nilerr::error is not nil (line 144) but it returns nil
+errs/errs.go:148:3:nilerr::error is not nil (line 147) but it returns nil
+errs/errs.go:155:3:nilerr::error is not nil (lines [150 152]) but it returns nil
+errs/errs.go:171:7:govet::nilness: tautological condition: non-nil != nil
+errs/errs.go:172:3:nilerr::error is not nil (line 164) but it returns nil
+errs/errs.go:181:4:nilerr::error is not nil (lines [174 178]) but it returns nil

@@ -1,0 +1,18 @@
+# Golden case: a dependency does not compile, so `cmd/go` never runs cgo on the
+# packages that import it: neither on `dep/b`, which is fine, nor on the root `r`,
+# whose own cgo error does not show. Both have the raw `import "C"` left.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

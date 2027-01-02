@@ -1,22 +1,30 @@
 //! `string-format` — warn on string literals that fail configured regex checks.
 
-use guff::ast::{BasicLit, CallExpr, CompositeLit, Expr, Ident, KeyValueExpr, SelectorExpr};
+use guff::ast::{BasicLit, CallExpr, Expr, Ident, KeyValueExpr, SelectorExpr};
 use guff::token::Token;
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
-use regex::Regex;
 
 use crate::config;
 use crate::failure::Failure;
-use crate::util::{basic_lit_string_value, unparen};
+use crate::util::{basic_lit_string_value, go_regex, GoRegex};
 
+/// `stringFormatSubrule`.
 struct Subrule {
-    func_name: String,
-    argument: usize,
-    field: Option<String>,
-    regex: Regex,
+    scopes: Vec<Scope>,
+    regex: GoRegex,
     negated: bool,
     message: String,
+}
+
+/// `stringFormatSubruleScope`: `pkg.Func[1].Field`, where only the name of the
+/// function is required.
+struct Scope {
+    /// What is before the dot of a call: a package, a variable, a field.
+    qualifier: Option<String>,
+    func: String,
+    argument: usize,
+    field: Option<String>,
 }
 
 pub struct Checker {
@@ -26,13 +34,9 @@ pub struct Checker {
 
 impl Checker {
     pub fn try_new(pass: &Pass<'_>) -> Option<Self> {
-        let raw = config::string_format_rules(pass);
-        if raw.is_empty() {
-            return None;
-        }
-        let rules: Vec<Subrule> = raw
+        let rules: Vec<Subrule> = config::string_format_rules(pass)
             .iter()
-            .filter_map(|(scope, pattern, msg)| parse_subrule(scope, pattern, msg))
+            .filter_map(|argument| parse_argument(argument))
             .collect();
         if rules.is_empty() {
             return None;
@@ -47,17 +51,20 @@ impl Checker {
         let NodeRef::CallExpr(call) = n else {
             return;
         };
-        let Some(call_name) = call_name(call) else {
+        let Some((qualifier, func)) = call_name(call) else {
             return;
         };
         for rule in &self.rules {
-            if rule.func_name != call_name {
-                continue;
-            }
-            if let Some(lit) = string_arg(call, rule.argument, rule.field.as_deref()) {
+            for scope in &rule.scopes {
+                if scope.func != func || scope.qualifier.as_deref() != qualifier {
+                    continue;
+                }
+                let Some(lit) = string_arg(call, scope) else {
+                    continue;
+                };
+                // The text between the quotes, escapes and all.
                 let value = basic_lit_string_value(lit).unwrap_or_default();
-                let ok = rule.regex.is_match(value) ^ rule.negated;
-                if !ok {
+                if rule.regex.is_match(value) == rule.negated {
                     self.failures.push(Failure {
                         rule: "string-format",
                         pos: lit.value_pos.0 as u32,
@@ -90,93 +97,94 @@ pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     c.into_failures()
 }
 
-fn parse_subrule(scope: &str, pattern: &str, message: &str) -> Option<Subrule> {
-    if pattern.len() < 3 || !pattern.starts_with('/') || !pattern.ends_with('/') {
+/// `parseArgument`. What it refuses, the settings check has reported.
+fn parse_argument(argument: &[String]) -> Option<Subrule> {
+    let [scopes, pattern, rest @ ..] = argument else {
         return None;
-    }
-    let (func_name, argument, field) = parse_scope(scope)?;
-    let negated = pattern.starts_with("/!");
-    let start = if negated { 2 } else { 1 };
-    let regex = Regex::new(&pattern[start..pattern.len() - 1]).ok()?;
+    };
+    let scopes = scopes
+        .split(',')
+        .map(|scope| parse_scope(scope.trim()))
+        .collect::<Option<_>>()?;
+    // The first and the last byte are taken for slashes, whatever they are.
+    let negated = pattern.starts_with('!');
+    let source = pattern.get(if negated { 2 } else { 1 }..pattern.len().checked_sub(1)?)?;
+    let message = match rest {
+        // With more than three elements, none of them is the message.
+        [message] if !message.is_empty() => message.clone(),
+        _ if negated => format!("string literal matches user defined regex /{source}/"),
+        _ => format!("string literal doesn't match user defined regex /{source}/"),
+    };
     Some(Subrule {
-        func_name,
-        argument,
-        field,
-        regex,
+        scopes,
+        regex: go_regex(source)?,
         negated,
-        message: message.to_string(),
+        message,
     })
 }
 
-fn parse_scope(scope: &str) -> Option<(String, usize, Option<String>)> {
-    let mut func_name = scope.to_string();
-    let mut argument = 0usize;
-    let mut field = None;
-    if let Some(bracket) = scope.find('[') {
-        func_name = scope[..bracket].to_string();
-        let rest = &scope[bracket + 1..];
-        let end = rest.find(']')?;
-        argument = rest[..end].parse().ok()?;
-        let after = &rest[end + 1..];
-        if let Some(stripped) = after.strip_prefix('.') {
-            field = Some(stripped.to_string());
+fn parse_scope(scope: &str) -> Option<Scope> {
+    let (name, rest) = scope.split_at(scope.find('[').unwrap_or(scope.len()));
+    let (argument, field) = match rest.strip_prefix('[') {
+        Some(rest) => {
+            let (argument, field) = rest.split_once(']')?;
+            (argument.parse().ok()?, field.strip_prefix('.'))
         }
-    }
-    Some((func_name, argument, field))
+        None => (0, None),
+    };
+    let (qualifier, func) = match name.split_once('.') {
+        Some((qualifier, func)) => (Some(qualifier), func),
+        None => (None, name),
+    };
+    Some(Scope {
+        qualifier: qualifier.map(str::to_string),
+        func: func.to_string(),
+        argument,
+        field: field.map(str::to_string),
+    })
 }
 
-fn call_name(call: &CallExpr) -> Option<String> {
-    match unparen(&call.fun) {
-        Expr::Ident(Ident { name, .. }) => Some(name.clone()),
+/// `getCallName`: `Func`, `x.Func`, or `y.Func` for `x.y.Func`.
+fn call_name(call: &CallExpr) -> Option<(Option<&str>, &str)> {
+    match &*call.fun {
+        Expr::Ident(Ident { name, .. }) => Some((None, name)),
         Expr::SelectorExpr(SelectorExpr { x, sel, .. }) => {
-            let pkg = match unparen(x) {
-                Expr::Ident(Ident { name, .. }) => name.clone(),
-                Expr::SelectorExpr(inner) => inner.sel.name.clone(),
+            let qualifier = match &**x {
+                Expr::Ident(Ident { name, .. }) => name,
+                Expr::SelectorExpr(inner) => &inner.sel.name,
                 _ => return None,
             };
-            Some(format!("{pkg}.{}", sel.name))
+            Some((Some(qualifier), &sel.name))
         }
         _ => None,
     }
 }
 
-fn string_arg<'a>(
-    call: &'a CallExpr,
-    index: usize,
-    field: Option<&str>,
-) -> Option<&'a BasicLit> {
-    let arg = call.args.get(index)?;
-    if let Some(field_name) = field {
-        let Expr::CompositeLit(comp) = unparen(arg) else {
-            return None;
+fn string_lit(e: &Expr) -> Option<&BasicLit> {
+    match e {
+        Expr::BasicLit(lit) if lit.kind == Some(Token::STRING) => Some(lit),
+        _ => None,
+    }
+}
+
+fn string_arg<'a>(call: &'a CallExpr, scope: &Scope) -> Option<&'a BasicLit> {
+    let arg = call.args.get(scope.argument)?;
+    let Some(field) = &scope.field else {
+        return string_lit(arg);
+    };
+    let Expr::CompositeLit(composite) = arg else {
+        return None;
+    };
+    let mut found = None;
+    for el in &composite.elts {
+        let Expr::KeyValueExpr(KeyValueExpr { key, value, .. }) = el else {
+            continue;
         };
-        for el in &comp.elts {
-            let Expr::KeyValueExpr(KeyValueExpr { key, value, .. }) = el else {
-                continue;
-            };
-            let Expr::Ident(Ident { name, .. }) = unparen(key) else {
-                continue;
-            };
-            if name != field_name {
-                continue;
-            }
-            let Expr::BasicLit(lit) = unparen(value) else {
-                return None;
-            };
-            if lit.kind == Some(Token::STRING) {
-                return Some(lit);
-            }
-            return None;
-        }
-        None
-    } else {
-        let Expr::BasicLit(lit) = unparen(arg) else {
-            return None;
-        };
-        if lit.kind == Some(Token::STRING) {
-            Some(lit)
-        } else {
-            None
+        if matches!(&**key, Expr::Ident(Ident { name, .. }) if name == field) {
+            // A map can have the key twice: the last one counts, and any that
+            // is not a string literal ends the search.
+            found = Some(string_lit(value)?);
         }
     }
+    found
 }

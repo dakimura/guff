@@ -865,7 +865,7 @@ fn cached_pattern(pat: &str, fallback: &'static str) -> std::sync::Arc<Regex> {
             return hit.clone();
         }
         let re = std::sync::Arc::new(
-            Regex::new(pat)
+            guff_analysis::regex_cache::cached_go_regex(pat)
                 .unwrap_or_else(|_| Regex::new(fallback).expect("default testifylint pattern")),
         );
         c.borrow_mut().insert(pat.to_string(), re.clone());
@@ -3549,37 +3549,6 @@ fn check_suite_broken_parallel(
     }
 }
 
-fn is_helper_call_stmt(stmt: &Stmt, rcv_name: &str) -> bool {
-    let Stmt::ExprStmt(ExprStmt { x, .. }) = stmt else {
-        return false;
-    };
-    let Expr::CallExpr(ce) = x else {
-        return false;
-    };
-    if !ce.args.is_empty() {
-        return false;
-    }
-    let Expr::SelectorExpr(helper_sel) = &*ce.fun else {
-        return false;
-    };
-    if helper_sel.sel.name != "Helper" {
-        return false;
-    }
-    let Expr::CallExpr(t_call) = &*helper_sel.x else {
-        return false;
-    };
-    if !t_call.args.is_empty() {
-        return false;
-    }
-    let Expr::SelectorExpr(t_sel) = &*t_call.fun else {
-        return false;
-    };
-    if t_sel.sel.name != "T" {
-        return false;
-    }
-    matches!(&*t_sel.x, Expr::Ident(id) if id.name == rcv_name)
-}
-
 fn is_assertion_stmt(pass: &Pass<'_>, stmt: &Stmt) -> bool {
     let Stmt::ExprStmt(ExprStmt { x, .. }) = stmt else {
         return false;
@@ -3622,7 +3591,9 @@ fn check_suite_thelper(pass: &Pass<'_>, fd: &FuncDecl, pending: &mut Vec<Finding
     if body.list.is_empty() {
         return;
     }
-    if is_helper_call_stmt(&body.list[0], rcv_name) {
+    // Upstream compares the printed statement, so a call broken over lines is
+    // not the helper call.
+    if code::stmt_text(pass, &body.list[0]).is_some_and(|s| s == helper_call) {
         return;
     }
     // Pure insertion before the first statement, with the blank line upstream
@@ -3956,7 +3927,7 @@ impl<'a> RequireError<'a> {
         let fn_pat = opts
             .require_error_fn_pattern
             .as_deref()
-            .and_then(|p| Regex::new(p).ok());
+            .and_then(|p| guff_analysis::regex_cache::cached_go_regex(p).ok());
 
         let mut calls_by_block: HashMap<u32, Vec<usize>> = HashMap::new();
         for (i, c) in calls.iter().enumerate() {
@@ -3966,7 +3937,11 @@ impl<'a> RequireError<'a> {
         }
         mark_calls_in_no_error_sequence(&calls_by_block, &mut calls);
 
-        for (fkey, idxs) in &calls_by_func {
+        // Upstream ranges over the map; here the functions come in the order
+        // their first call was met.
+        let mut funcs: Vec<_> = calls_by_func.iter().collect();
+        funcs.sort_unstable_by_key(|(_, idxs)| idxs.first().copied());
+        for (fkey, idxs) in funcs {
             let meta = func_meta.get(fkey).copied().unwrap_or(FuncMeta {
                 is_test_cleanup: false,
                 is_goroutine: false,

@@ -91,10 +91,53 @@ pub struct FreeVar {
     pub outer: Value,
 }
 
+/// Where one function's go/ssa and go/ir bodies differ in a way the shared
+/// body does not show.
+#[derive(Default)]
+pub struct LiftNotes {
+    /// Values a useless φ stood for when `lift` removed it: go/ir keeps the φ
+    /// and with it a use of the value.
+    ///
+    /// This and `blank_cells_kept` are what go/ir's lifting has that
+    /// [`crate::lift::lift`], which follows go/ssa's, drops; [`crate::irview`]
+    /// reads them.
+    pub useless_phi_uses: Vec<Value>,
+    /// The body with every `x` of a `_ = &x` still in memory; only for a
+    /// function with such a statement.
+    pub blank_cells_kept: Option<Box<Function>>,
+    /// The literals the builder assigned the way go/ir does, in evaluation
+    /// order; [`crate::lift::lift`] takes them.
+    pub literals: Vec<GoIrLiteral>,
+    /// go/ssa's body, without `DebugRef`s; only for a function with such a
+    /// literal (see [`crate::literal_temps`]), and only under
+    /// [`crate::mode::BuilderMode::KEEP_GO_SSA_BODY`].
+    pub go_ssa_body: Option<Box<Function>>,
+}
+
+/// A composite literal the builder assigned as go/ir does and go/ssa does not.
+pub enum GoIrLiteral {
+    /// `x = [N]T{…}` with fewer than N elements, built into `x` itself.
+    InPlace {
+        /// The `IndexAddr` of each element, in source order; never empty.
+        elems: Vec<InstrId>,
+        /// One past the index of the last instruction evaluating the literal;
+        /// the stores into `x`, and whatever a parallel assignment evaluates
+        /// next, come after it.
+        end: usize,
+        /// The literal's type.
+        typ: TypeId,
+        /// `x` was known to be zero, so no store clears it first.
+        is_zero: bool,
+    },
+    /// `x = T{}` where `x` has another type: a zero of that type is stored into
+    /// `addr`, at `end` or later, and `value`, the literal's own, is unused.
+    Zeroed { addr: Value, value: Value, end: usize },
+}
+
 // One per SSA function, ~56k on prometheus `./...` (most of them external
 // stubs with no body). `syntax_range` (320 B) and `subst` (144 B) are boxed:
 // only yield functions and generic instances set them (PERF_TASKS_V9 §V9-7).
-const _: () = assert!(std::mem::size_of::<Function>() <= 696);
+const _: () = assert!(std::mem::size_of::<Function>() <= 704);
 
 /// Function represents a Go function or method.
 /// (Go: `Function`)
@@ -189,6 +232,14 @@ pub struct Function {
     /// Proxy for go/ssa's `fn.syntax != nil`, consulted when choosing a generic
     /// instance's build strategy. Set when a `FuncDecl` body is recorded.
     pub from_syntax: bool,
+    /// The function has a `Recover` block: a `defer` statement occurs in it or
+    /// in the body of one of its range-over-func loops, reachable or not. Its
+    /// named results then stay in memory. (Go: `Function.Recover != nil`, set
+    /// by `createRecoverBlock(fn.source)`; guff does not build the block.)
+    pub has_recover: bool,
+    /// What only one of go/ssa and go/ir has, when there is anything. Filled
+    /// only under [`crate::mode::BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS`].
+    pub lift_notes: Option<Box<LiftNotes>>,
     /// The function's syntax is older than go1.22, so `for i := …` and
     /// `for k, v := range …` share one variable across iterations. Set from
     /// the declaring file's version (see [`crate::builder::file_before_go122`])
@@ -277,6 +328,8 @@ impl Function {
             yield_label: None,
             uniq: 0,
             from_syntax: false,
+            has_recover: false,
+            lift_notes: None,
             pre_go122: false,
             syntax_decl: None,
             syntax_pos: None,
@@ -290,6 +343,11 @@ impl Function {
             generic_instances: HashMap::default(),
             method: None,
         }
+    }
+
+    /// Whether this is the body of a range-over-func loop.
+    pub fn is_range_yield(&self) -> bool {
+        self.synthetic.as_deref() == Some("range-over-func yield")
     }
 
     /// pos returns the source position of instruction `id`, or `NO_POS` if none
@@ -357,7 +415,15 @@ impl Function {
     }
 
     pub fn compute_referrers(&mut self) {
-        let mut referrers: HashMap<Value, Vec<InstrId>> = HashMap::default();
+        self.compute_referrers_sized(0)
+    }
+
+    /// [`Self::compute_referrers`] for a caller that knows about how many
+    /// distinct values the instructions mention, so the map does not grow on
+    /// the way there.
+    pub(crate) fn compute_referrers_sized(&mut self, distinct_values: usize) {
+        let mut referrers: HashMap<Value, Vec<InstrId>> =
+            HashMap::with_capacity_and_hasher(distinct_values, Default::default());
         for (_, block) in self.blocks.iter() {
             if block.deleted {
                 continue;

@@ -1,0 +1,30 @@
+# Golden case: the operand conversions of go/ssa's binary expressions.
+#
+# `err == T{}` is a MakeInterface and a BinOp there, and the nil of `p == nil`
+# has the type of `p`. Without them a comparison with a boxed value looked like
+# one of two unknown values, or (for the zero `T{}`, which has no constant value
+# either) like one with nil.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+    - nilerr
+    - nilnesserr
+    - staticcheck
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - nilness
+    staticcheck:
+      checks: ["SA4023", "SA5011", "SA4006"]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

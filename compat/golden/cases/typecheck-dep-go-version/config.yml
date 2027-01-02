@@ -1,0 +1,21 @@
+# Golden case: a dependency that does not compile as the version its own
+# module declares. The `go` line of a `replace => ./dep` target decides it,
+# not the main module's, and one without a `go` line is go1.16.
+#
+# The failing package is not a root of the run: see typecheck-dep-compile, and
+# crates/guff-golist/tests/testdata/importfail/README.md for the shape.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

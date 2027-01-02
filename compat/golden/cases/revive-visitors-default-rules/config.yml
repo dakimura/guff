@@ -1,0 +1,15 @@
+# golangci-lint's default revive rule set at the default confidence: blank-imports
+# and package-comments across files, error-strings on the unquoted value,
+# redefines-builtin-id positions, and the files revive drops by itself because of
+# a "Code generated" line anywhere in them.
+version: "2"
+linters:
+  default: none
+  enable: [revive]
+  exclusions:
+    generated: disable
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

@@ -12,6 +12,7 @@ use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, RunError, RunFn, Pass};
 use guff_types::signature::signature_results;
 use guff_types::tuple::tuple_at;
+use guff_types::TypeData;
 
 fn selector_x(sel: &SelectorExpr) -> &Expr {
     match &*sel.x {
@@ -20,17 +21,24 @@ fn selector_x(sel: &SelectorExpr) -> &Expr {
     }
 }
 
+/// `pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)`, returning two or more
+/// values the last of which is an `error`.
+///
+/// The callee's *type*, not its object: a function value — an element of a
+/// slice, a parameter, a call's result — has the signature and no object. The
+/// type assertion looks at the type itself, so a value of a defined function
+/// type does not count.
 fn returns_error(pass: &Pass<'_>, call: &CallExpr) -> bool {
-    let Some(obj) = guff_analysis::code::call_target_object(pass, &call.fun) else {
+    let (Some(info), Some(artifacts)) = (pass.types_info(), pass.pkg().type_artifacts.as_ref())
+    else {
         return false;
     };
-    let artifacts = match pass.pkg().type_artifacts.as_ref() {
-        Some(a) => a,
-        None => return false,
-    };
-    let Some(sig) = obj.typ(&artifacts.objects) else {
+    let Some(sig) = info.types.get(&call.fun.id()).map(|tv| tv.typ) else {
         return false;
     };
+    if !matches!(artifacts.types.get(sig), TypeData::Signature(_)) {
+        return false;
+    }
     let Some(results) = signature_results(&artifacts.types, sig) else {
         return false;
     };
@@ -92,8 +100,8 @@ fn check_block(pass: &Pass<'_>, block: &BlockStmt, pending: &mut Vec<(u32, Strin
         // — not the resolved objects, which would print
         // `example.com/pkg.fn1()` and `io.Close()`. Verified against
         // golangci-lint 2.12.2.
-        let fun = crate::render::render_expr(&call.fun);
-        let defer_call = crate::render::render_expr(&Expr::CallExpr(def_call.clone()));
+        let fun = crate::render::render_expr(pass, &call.fun);
+        let defer_call = crate::render::render_expr(pass, &Expr::CallExpr(def_call.clone()));
         pending.push((
             defer_.0 as u32,
             format!("should check error returned from {fun}() before deferring {defer_call}"),

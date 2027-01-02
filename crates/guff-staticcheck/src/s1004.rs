@@ -4,19 +4,20 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{BinaryExpr, CallExpr, Expr};
+use guff::ast::{BinaryExpr, Expr};
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
 use guff_analysis::code::{self, is_call_to, is_integer_literal};
 use guff_analysis::passes::inspect;
-use crate::render::{render_expr, render_node};
+use crate::astutil::{self, unparen};
+use crate::render::{render_args, render_expr};
 use guff_analysis::{
     AnalysisResult, Analyzer, Diagnostic, Pass, RunError, RunFn, SuggestedFix, TextEdit,
 };
 
 fn check_compare(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(String, String)> {
-    let Expr::CallExpr(call) = &*expr.x else {
+    let Expr::CallExpr(call) = unparen(&expr.x) else {
         return None;
     };
     if !is_call_to(pass, call, "bytes.Compare") {
@@ -33,24 +34,20 @@ fn check_compare(pass: &Pass<'_>, expr: &BinaryExpr) -> Option<(String, String)>
     // Upstream renders the rewritten call, so the message carries the real
     // arguments. The package is always spelled `bytes` even when the file
     // imports it under an alias (verified against golangci-lint 2.12.2).
-    let args = call
-        .args
-        .iter()
-        .map(render_expr)
-        .collect::<Vec<_>>()
-        .join(", ");
-    // The message keeps the renderer it has always used; the fix goes through
-    // `format.Node` because upstream's `ReplaceWithPattern` prints that way and
-    // this text lands on disk. They agree on ordinary arguments.
-    let fix_args = call
-        .args
-        .iter()
-        .map(|a| render_node(pass, a).unwrap_or_else(|| render_expr(a)))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let args = render_args(pass, &call.args);
+    // The message renders each argument on its own (`report.RenderArgs`); the
+    // fix prints the rewritten call as one node, and go/printer picks an
+    // operator's blanks from its depth.
+    let mut equal = astutil::call(
+        astutil::selector(astutil::ident("bytes"), "Equal"),
+        call.args.clone(),
+    );
+    if expr.op == Token::NEQ {
+        equal = astutil::unary(Token::NOT, equal);
+    }
     Some((
         format!("should use {prefix}bytes.Equal({args}) instead"),
-        format!("{prefix}bytes.Equal({fix_args})"),
+        render_expr(pass, &equal),
     ))
 }
 

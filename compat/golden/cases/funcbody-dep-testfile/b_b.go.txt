@@ -1,0 +1,4 @@
+package b
+
+import _ "example.com/dep/asm"
+import _ "example.com/dep/ok"

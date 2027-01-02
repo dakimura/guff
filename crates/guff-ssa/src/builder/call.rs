@@ -67,14 +67,13 @@ impl<'a> Builder<'a> {
     }
 
     /// The callee's signature, as recorded for the `Fun` expression. `None` when
-    /// it is not a signature (a builtin with no usable type, or incomplete
-    /// hybrid info), in which case the arguments are left unconverted.
+    /// it is not a signature (incomplete hybrid info), in which case the
+    /// arguments are left unconverted.
+    ///
+    /// A builtin is no exception: go/types records the signature the call was
+    /// checked against (`func([]any, ...any) []any` for `append([]any{}, x)`),
+    /// so `x` is boxed there like in any other call.
     fn call_signature(&mut self, e: &CallExpr, c: &CallCommon) -> Option<TypeId> {
-        // Builtins are typed ad hoc here and handled by their own lowering in
-        // go/ssa; converting against a synthesized signature would be wrong.
-        if matches!(c.value, Value::Builtin(_)) {
-            return None;
-        }
         // A generic callee, explicitly instantiated or inferred: go/types
         // records the *instantiated* signature for `g` in `g(i)`, and
         // go/ssa converts each actual against that (`func(int)`), which for an
@@ -104,10 +103,13 @@ impl<'a> Builder<'a> {
             }
         }
         if let Some(tv) = self.prog.info.types.get(&unparen(&e.fun).id()) {
-            let sig = self.typ_type(tv.typ);
-            let u = sig.underlying(&self.prog.type_arena);
-            if matches!(self.prog.type_arena.get(u), TypeData::Signature(_)) {
-                return Some(u);
+            // The callee may be a value of type-parameter type (`F ~func(any)`).
+            let typ = tv.typ;
+            let sig = self.typ_type(typ);
+            if let Some(u) = self.core_type_of(sig) {
+                if matches!(self.prog.type_arena.get(u), TypeData::Signature(_)) {
+                    return Some(u);
+                }
             }
         }
         // Fall back to the callee *value*'s own type.
@@ -349,7 +351,7 @@ impl<'a> Builder<'a> {
         }
 
         if self.is_builtin_named(c.value, "panic") {
-            return self.emit_panic(e);
+            return self.emit_panic(e, c);
         }
 
         if self.is_builtin_named(c.value, "new") {
@@ -441,9 +443,13 @@ impl<'a> Builder<'a> {
     /// two predecessors and the non-nil successor no longer dominated the
     /// deref — SA5011 then reported the guarded use (consul
     /// `internal/resource/sort.go`).
-    fn emit_panic(&mut self, e: &CallExpr) -> Value {
-        let x = match e.args.first() {
-            Some(arg) => self.expr(arg),
+    ///
+    /// The operand is boxed: `panic`'s recorded signature is
+    /// `func(interface{})`. (Go: `emitConv(fn, b.expr(fn, args[0]), tEface)`.)
+    fn emit_panic(&mut self, e: &CallExpr, mut c: CallCommon) -> Value {
+        self.emit_call_args(e, &mut c);
+        let x = match c.args.first() {
+            Some(&x) => x,
             None => self.invalid_zero(),
         };
         let block = self.block.expect("no current block");
@@ -462,8 +468,6 @@ impl<'a> Builder<'a> {
             .emit_const(Some(guff_constant::Value::Bool(false)), bool_ty)
     }
 
-    /// Lowers `make(T, …)` to `MakeSlice` / `MakeMap` / `MakeChan`. (Go:
-    /// `builder.expr` for `make`.)
     /// Lowers `new(T)` to a heap `Alloc`, as go/ssa's `builder.builtin` does
     /// (`emitNew(fn, mustDeref(typ), pos, "new")`).
     ///
@@ -474,6 +478,12 @@ impl<'a> Builder<'a> {
     fn emit_new_builtin(&mut self, e: &CallExpr) -> Value {
         // The call's recorded type is `*T`; the Alloc allocates `T`.
         let ptr = self.type_of(e.id);
+        // `new(undefined.T)` has no type; go/ssa never builds such a package,
+        // and here it must not abort the build of the rest of it (cri-o's
+        // linux-only cgroup types on a mac).
+        if !guff_types::is_pointer(&self.prog.type_arena, ptr) {
+            return self.invalid_zero();
+        }
         let elem = guff_types::pointer::pointer_elem(&self.prog.type_arena, ptr);
         let block = self.block.expect("no current block");
         let fid = self.func_id;
@@ -493,10 +503,13 @@ impl<'a> Builder<'a> {
         alloc
     }
 
+    /// Lowers `make(T, …)` to `MakeSlice` / `MakeMap` / `MakeChan`. (Go: the
+    /// `make` case of `builder.builtin`.)
     fn emit_make(&mut self, e: &CallExpr) -> Value {
         let typ = self.type_of(e.id);
-        let u = typ.underlying(&self.prog.type_arena);
-        let block = self.block.expect("no current block");
+        let Some(u) = self.core_type_of(typ) else {
+            return self.invalid_zero();
+        };
 
         let data = match self.prog.type_arena.get(u) {
             TypeData::Chan(_) => {
@@ -523,17 +536,11 @@ impl<'a> Builder<'a> {
                 // gosec's G407 (and its byte-range analysis) reads exactly
                 // that shape.
                 if let Some(Value::Const(cid)) = cap {
-                    let m = self
-                        .prog
-                        .constants
-                        .get(cid)
-                        .val
-                        .as_ref()
-                        .map(|v| guff_constant::int64_val(v).0)
-                        .unwrap_or(0);
+                    let m = self.prog.constants.get(cid).int64().unwrap_or(0);
                     let elem = guff_types::slice_elem(&self.prog.type_arena, u);
                     let at = guff_types::new_array(&mut self.prog.type_arena, elem, m);
                     let fid = self.func_id;
+                    let block = self.block.expect("no current block");
                     let alloc =
                         crate::emit::emit_new(self.prog, fid, block, at, e.lparen, "makeslice".to_string());
                     let id = crate::emit::emit_with_pos(
@@ -555,6 +562,8 @@ impl<'a> Builder<'a> {
             _ => return self.invalid_zero(),
         };
 
+        // The size may have moved to another block (`make(S, f(a && b))`).
+        let block = self.block.expect("no current block");
         let id = crate::emit::emit_with_pos(self.func_mut(), block, data, e.lparen);
         Value::Instr(id)
     }

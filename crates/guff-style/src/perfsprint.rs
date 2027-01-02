@@ -812,60 +812,33 @@ fn check_concat_loops(pass: &Pass<'_>, options: &PerfsprintOptions, pending: &mu
         return;
     }
     for file in pass.files() {
-        // Collect (pos, end, body slice pointers via indices) in Preorder so outer
-        // loops are handled before nested ones (matches upstream inspect.Preorder).
-        let mut loops: Vec<(u32, u32)> = Vec::new();
+        // Upstream's `inspect.Preorder` over the two loop kinds: an outer loop is
+        // reported before the ones nested in it. The walk is already standing on
+        // the node, so it is processed here; looking it up again by position
+        // would walk the file once more for every loop in it (PERF V9-141).
         walk::inspect(NodeRef::File(file), |n| {
-            let Some(n) = n else {
+            let Some(node) = n else {
                 return true;
             };
-            match n {
-                NodeRef::RangeStmt(r) => {
-                    loops.push((r.for_.0 as u32, r.body.end().0 as u32));
-                }
-                NodeRef::ForStmt(f) => {
-                    loops.push((f.for_.0 as u32, f.body.end().0 as u32));
-                }
-                _ => {}
+            let (loop_pos, body) = match node {
+                NodeRef::RangeStmt(r) => (r.for_, &r.body),
+                NodeRef::ForStmt(f) => (f.for_, &f.body),
+                _ => return true,
+            };
+            let adds = process_loop(pass, &body.list);
+            if !adds.is_empty() {
+                report_concat_loop(
+                    pass,
+                    loop_pos.0 as u32,
+                    body.end().0 as u32,
+                    node,
+                    &adds,
+                    options,
+                    pending,
+                );
             }
             true
         });
-
-        for &(loop_pos, loop_end) in &loops {
-            // Re-resolve the loop node and body for this position.
-            let mut handled = false;
-            walk::inspect(NodeRef::File(file), |n| {
-                if handled {
-                    return false;
-                }
-                let Some(n) = n else {
-                    return true;
-                };
-                let (body, node) = match n {
-                    NodeRef::RangeStmt(r) if r.for_.0 as u32 == loop_pos => {
-                        (&r.body.list[..], n)
-                    }
-                    NodeRef::ForStmt(f) if f.for_.0 as u32 == loop_pos => {
-                        (&f.body.list[..], n)
-                    }
-                    _ => return true,
-                };
-                let adds = process_loop(pass, body);
-                if !adds.is_empty() {
-                    report_concat_loop(
-                        pass,
-                        loop_pos,
-                        loop_end,
-                        node,
-                        &adds,
-                        options,
-                        pending,
-                    );
-                }
-                handled = true;
-                false
-            });
-        }
     }
 }
 

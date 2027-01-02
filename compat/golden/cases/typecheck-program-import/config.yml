@@ -1,0 +1,17 @@
+# Golden case: a `package main` imported by a test of another directory. (The
+# external test of the program itself may import it.)
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

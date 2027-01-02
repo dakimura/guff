@@ -226,6 +226,7 @@ fn revive_comments_density_reports_a_ratio_below_the_minimum() {
             enable_all_rules: false,
             go: None,
             directives: Vec::new(),
+            config_error: None,
         },
     );
     let bag = Arc::new(bag);
@@ -286,6 +287,7 @@ fn revive_unnecessary_if_compares_the_rendered_targets() {
             enable_all_rules: false,
             go: None,
             directives: Vec::new(),
+            config_error: None,
         },
     );
     let bag = Arc::new(bag);
@@ -360,6 +362,7 @@ fn revive_never_unwraps_parentheses() {
             enable_all_rules: false,
             go: None,
             directives: Vec::new(),
+            config_error: None,
         },
     );
     let bag = Arc::new(bag);
@@ -913,6 +916,7 @@ fn revive_applies_per_rule_and_global_severity() {
         enable_all_rules: false,
         go: None,
         directives: Vec::new(),
+        config_error: None,
     };
     let mut bag = SettingsBag::new();
     bag.insert("revive", settings);
@@ -974,8 +978,12 @@ fn revive_filters_failures_below_confidence_threshold() {
     });
 }
 
+/// revive leaves generated files out of the package by itself, whatever
+/// golangci-lint is told: `ignore-generated-header` never reaches it
+/// (measured against 2.16.0 with the option on, off, and with
+/// `linters.exclusions.generated: disable`).
 #[test]
-fn revive_skips_generated_files_when_configured() {
+fn revive_never_reports_in_a_generated_file() {
     use guff_revive::{with_settings, Settings};
 
     let pkg = support::typecheck_fixture(
@@ -983,22 +991,16 @@ fn revive_skips_generated_files_when_configured() {
         "example.com/revive/generated",
         "generated_bad.go",
     );
-    let without = support::run_analyzer(revive(), &pkg);
-    assert!(
-        without.iter().any(|m| m.contains("dot-imports:")),
-        "generated file should be linted by default: {without:?}"
-    );
-
-    with_settings(Settings {
-        ignore_generated_header: true,
-        ..Settings::default()
-    }, || {
-        let messages = support::run_analyzer(revive(), &pkg);
-        assert!(
-            messages.is_empty(),
-            "ignore-generated-header should skip generated files: {messages:?}"
-        );
-    });
+    for ignore_generated_header in [false, true] {
+        let settings = Settings {
+            ignore_generated_header,
+            ..Settings::default()
+        };
+        with_settings(settings, || {
+            let messages = support::run_analyzer(revive(), &pkg);
+            assert!(messages.is_empty(), "{ignore_generated_header}: {messages:?}");
+        });
+    }
 }
 
 #[test]
@@ -1981,6 +1983,7 @@ fn exclude_messages(exclude: Vec<&str>) -> Vec<String> {
         enable_all_rules: false,
         go: None,
         directives: Vec::new(),
+        config_error: None,
     };
     settings.confidence = Some(0.0);
     guff_revive::with_settings(settings, || {
@@ -2044,6 +2047,7 @@ fn exported_flag_messages(args: &[&str]) -> Vec<String> {
         enable_all_rules: false,
         go: None,
         directives: Vec::new(),
+        config_error: None,
     };
     guff_revive::with_settings(settings, || {
         let pkg = support::typecheck_fixture_dir("revive", "exported_flags", "example.com/revive/exflags");
@@ -2146,6 +2150,7 @@ fn import_alias_messages(args: Vec<guff_revive::RuleArgument>) -> Vec<String> {
         enable_all_rules: false,
         go: None,
         directives: Vec::new(),
+        config_error: None,
     };
     guff_revive::with_settings(settings, || {
         let pkg =
@@ -2235,6 +2240,7 @@ fn revive_unconditional_recursion_distinguishes_an_unnamed_receiver() {
         enable_all_rules: false,
         go: None,
         directives: Vec::new(),
+        config_error: None,
     };
     let messages = guff_revive::with_settings(settings, || {
         let pkg = support::typecheck_fixture_dir(
@@ -2505,6 +2511,7 @@ fn revive_confusing_naming_names_the_other_file() {
             enable_all_rules: false,
             go: None,
             directives: Vec::new(),
+            config_error: None,
         },
     );
     let bag = Arc::new(bag);
@@ -2546,4 +2553,112 @@ fn revive_confusing_naming_names_the_other_file() {
     ];
     want.sort();
     assert_eq!(found, want);
+}
+
+/// A `//export <name>` line in a function's doc comment takes its name, not its
+/// parameters, out of `var-naming` (`astutils.IsCgoExported`), and the scanner
+/// drops the carriage return the line ends in.
+#[test]
+fn revive_var_naming_leaves_cgo_exports_alone() {
+    let names = |file: &str| -> Vec<String> {
+        let pkg = support::typecheck_fixture("revive", "example.com/revive/namingshapes", file);
+        support::run_analyzer(revive(), &pkg)
+            .iter()
+            .filter_map(|m| m.split_once("don't use underscores in Go names; "))
+            .filter_map(|(_, rest)| rest.split_once(" should be "))
+            .map(|(what, _)| what.to_string())
+            .collect()
+    };
+    assert_eq!(names("naming-shapes/crlf/crlf.go"), ["func crlf_none"]);
+    let plain = names("naming-shapes/plain/plain.go");
+    assert_eq!(plain.len(), 19, "{plain:?}");
+    for kept in ["func parameter this_param", "func right_name", "method on_method"] {
+        assert!(plain.iter().any(|n| n == kept), "{kept}: {plain:?}");
+    }
+    for exempt in ["func direct_name", "func middle_line", "func block_line", "func other_name"] {
+        assert!(!plain.iter().any(|n| n == exempt), "{exempt}: {plain:?}");
+    }
+}
+
+/// `range` offers the loop's line without the blank value, and nothing where
+/// that line holds more than the header: upstream would replace the body or
+/// the label with it.
+#[test]
+fn revive_range_fix_keeps_what_else_is_on_the_line() {
+    let pkg = support::typecheck_fixture("revive", "example.com/rangefix", "range_fix.go");
+    let fset = pkg.fset.clone().expect("fset");
+    let got: Vec<(i64, Option<String>)> = support::run_analyzer_diagnostics(revive(), &pkg)
+        .into_iter()
+        .filter(|d| d.message.starts_with("range:"))
+        .map(|d| {
+            let line = fset
+                .position(guff::position::Pos(i64::from(d.pos)))
+                .line;
+            let fix = d.suggested_fixes.first();
+            (line, fix.map(|f| f.text_edits[0].new_text.clone()))
+        })
+        .collect();
+    let fix = |s: &str| Some(s.to_string());
+    assert_eq!(
+        got,
+        [
+            (6, fix("\tfor i := range s {\n")),
+            (9, None),
+            (10, None),
+            (14, fix("\tfor i := range s {\n")),
+            (18, None),
+            (22, fix("\tfor i := range s {\n")),
+            (26, None),
+            (29, fix("\tfor i := range [2]string{\"// a\", \"b\" +\n")),
+        ]
+    );
+}
+
+/// Which nested nodes each of these rules reaches is upstream's visitor, not a
+/// top-to-bottom walk; the counts are golangci-lint 2.16.0's on the same file
+/// (`compat/golden/cases/revive-visitors`).
+#[test]
+fn revive_branch_rules_visit_what_upstream_visits() {
+    use guff_revive::{with_settings, RuleArgument, RuleSetting, Settings};
+
+    let want = [
+        ("cognitive-complexity", vec![RuleArgument::Integer(1)], 8),
+        ("identical-branches", vec![], 3),
+        ("identical-ifelseif-branches", vec![], 5),
+        ("identical-ifelseif-conditions", vec![], 2),
+        ("identical-switch-branches", vec![], 6),
+        ("identical-switch-conditions", vec![], 2),
+        ("max-control-nesting", vec![RuleArgument::Integer(4)], 5),
+        ("unnecessary-stmt", vec![], 15),
+        ("useless-break", vec![], 7),
+        ("useless-fallthrough", vec![], 5),
+    ];
+    let pkg = support::typecheck_fixture(
+        "revive",
+        "example.com/visitors/branches",
+        "visitors/branches/branches.go",
+    );
+    let settings = Settings {
+        confidence: Some(0.01),
+        rules: Some(
+            want.iter()
+                .map(|(name, arguments, _)| RuleSetting {
+                    name: (*name).into(),
+                    arguments: arguments.clone(),
+                    disabled: false,
+                    severity: None,
+                    exclude: Vec::new(),
+                })
+                .collect(),
+        ),
+        ..Settings::default()
+    };
+    with_settings(settings, || {
+        let messages = support::run_analyzer(revive(), &pkg);
+        for (rule, _, count) in &want {
+            let prefix = format!("{rule}: ");
+            let got = messages.iter().filter(|m| m.starts_with(&prefix)).count();
+            assert_eq!(got, *count, "{rule}: {messages:#?}");
+        }
+    });
 }

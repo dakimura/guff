@@ -1,0 +1,16 @@
+# <dest>  <repo-relative-source-path>
+branches/branches.go     crates/guff-revive/tests/testdata/revive/visitors/branches/branches.go
+calls/calls.go           crates/guff-revive/tests/testdata/revive/visitors/calls/calls.go
+calls/print.go           crates/guff-revive/tests/testdata/revive/visitors/calls/print.go
+dates/dates.go           crates/guff-revive/tests/testdata/revive/visitors/dates/dates.go
+loops/loops.go           crates/guff-revive/tests/testdata/revive/visitors/loops/loops.go
+misc/misc.go             crates/guff-revive/tests/testdata/revive/visitors/misc/misc.go
+names/names.go           crates/guff-revive/tests/testdata/revive/visitors/names/names.go
+names/names_test.go      crates/guff-revive/tests/testdata/revive/visitors/names/names_test.go
+params/params.go         crates/guff-revive/tests/testdata/revive/visitors/params/params.go
+recursion/recursion.go   crates/guff-revive/tests/testdata/revive/visitors/recursion/recursion.go
+redefined/a.go           crates/guff-revive/tests/testdata/revive/visitors/redefined/a.go
+redefined/b.go           crates/guff-revive/tests/testdata/revive/visitors/redefined/b.go
+shadow/funcs.go          crates/guff-revive/tests/testdata/revive/visitors/shadow/funcs.go
+shadow/shadow.go         crates/guff-revive/tests/testdata/revive/visitors/shadow/shadow.go
+values/values.go         crates/guff-revive/tests/testdata/revive/visitors/values/values.go

@@ -24,13 +24,13 @@ const FNS: &[(&str, &str)] = &[
 ];
 
 /// Build a replacement like `s.ReplaceAll` when the call uses a renamed import.
-fn replacement_func_name(call_fun: &Expr, canonical_to: &str) -> String {
+fn replacement_func_name(pass: &Pass<'_>, call_fun: &Expr, canonical_to: &str) -> String {
     let new_method = canonical_to
         .rsplit('.')
         .next()
         .unwrap_or(canonical_to);
     match call_fun {
-        Expr::SelectorExpr(sel) => format!("{}.{}", render_expr(&sel.x), new_method),
+        Expr::SelectorExpr(sel) => format!("{}.{}", render_expr(pass, &sel.x), new_method),
         _ => canonical_to.into(),
     }
 }
@@ -78,7 +78,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
             if !is_call_to(pass, call, from) {
                 return true;
             }
-            let replacement = replacement_func_name(&call.fun, to);
+            let replacement = replacement_func_name(pass, &call.fun, to);
             let prev_end = call.args[last_i - 1].end().0 as u32;
             pending.push((
                 call.fun.pos().0 as u32,

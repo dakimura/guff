@@ -193,7 +193,10 @@ fn call_wrong_arg_count() {
     let c = call("f", vec![int_lit("1")]);
     let mut op = Operand::invalid();
     check.call_expr(&mut op, &c);
-    assert_eq!(op.mode, OperandMode::Invalid);
+    // `arguments` returns `sig` after the error: the call is still an int
+    // (`var s string = f(1)` reports the assignment too).
+    assert_eq!(op.mode, OperandMode::Value);
+    assert_eq!(check.type_str(op.typ.unwrap()), "int");
     assert!(
         !check.errors.is_empty(),
         "argument count mismatch must report an error"

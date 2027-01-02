@@ -1,0 +1,7 @@
+package m
+
+import "github.com/pkg/errors"
+
+func G() {
+	errors.New("x")
+}

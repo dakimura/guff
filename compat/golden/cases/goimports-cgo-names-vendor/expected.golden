@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh goimports-cgo-names-vendor
+# Produced by running golangci-lint on compat/golden/cases/goimports-cgo-names-vendor/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+lower/lower.go:7:1:goimports::File is not properly formatted
+own/own.go:7:1:goimports::File is not properly formatted
+renamed/renamed.go:9:1:goimports::File is not properly formatted

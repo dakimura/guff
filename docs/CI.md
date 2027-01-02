@@ -19,7 +19,7 @@ jobs:
         with:
           go-version: stable
 
-      - uses: dakimura/guff@v0.4.1
+      - uses: dakimura/guff@v0.12.1
         with:
           args: run --out-format=github-actions ./...
 ```
@@ -48,7 +48,7 @@ jobs:
         with:
           go-version: stable
 
-      - uses: dakimura/guff@v0.12.0
+      - uses: dakimura/guff@v0.12.1
         with:
           args: run --out-format=github-actions ./...
 ```
@@ -190,7 +190,7 @@ It roughly doubles the job's lint time, which is why it is off by default and
 belongs on a nightly or main-branch build rather than on every pull request:
 
 ```yaml
-- uses: dakimura/guff@v0.4.1
+- uses: dakimura/guff@v0.12.1
   with:
     verify-cache: ${{ github.ref == 'refs/heads/main' }}
 ```
@@ -211,7 +211,7 @@ strategy:
     service: [alpha, beta]
 
 steps:
-  - uses: dakimura/guff@v0.4.1
+  - uses: dakimura/guff@v0.12.1
     with:
       working-directory: backend/${{ matrix.service }}
 ```
@@ -235,7 +235,7 @@ whole repository — including the Go module cache the same workflow depends on.
 Turn it on for a single large module where the budget is otherwise unspent:
 
 ```yaml
-- uses: dakimura/guff@v0.4.1
+- uses: dakimura/guff@v0.12.1
   with:
     cache-seed: "true"
 ```
@@ -244,7 +244,7 @@ Turn it on for a single large module where the budget is otherwise unspent:
 
 `version: latest` (the default when the Action is not pinned to a `v*` tag) costs
 a GitHub API round-trip to resolve the release. Referencing the Action as
-`dakimura/guff@v0.4.1` skips it: the tag names the release asset directly, so the
+`dakimura/guff@v0.12.1` skips it: the tag names the release asset directly, so the
 install is a single unauthenticated download.
 
 Pinning also keeps the cache key stable. The key includes the resolved guff

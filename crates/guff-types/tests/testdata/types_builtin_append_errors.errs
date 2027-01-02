@@ -10,17 +10,17 @@ a.go:13:75: cannot use r (variable of type []rune) as []byte value in argument t
 a.go:18:14: too many arguments in call to variadic
 	have (number, []int...)
 	want (...int)
-a.go:19:9: not enough arguments in call to fixed
+a.go:19:8: not enough arguments in call to fixed
 	have (number)
 	want (int, int)
 a.go:20:14: too many arguments in call to fixed
 	have (number, number, number)
 	want (int, int)
-a.go:21:9: cannot use ... in call to non-variadic fixed
+a.go:21:2: cannot use ... in call to non-variadic fixed
 a.go:23:16: too many arguments in call to fixed
 	have (number, string, number, nil)
 	want (int, int)
-a.go:32:19: cannot use ... with 2-valued ints()
-a.go:33:11: cannot use ... with 2-valued ints()
-a.go:34:11: cannot use ... in call to non-variadic nf
+a.go:32:6: cannot use ... with 2-valued ints()
+a.go:33:2: cannot use ... with 2-valued ints()
+a.go:34:2: cannot use ... in call to non-variadic nf
 a.go:35:13: cannot use 2nd function result (value of type string) as byte value in argument to append

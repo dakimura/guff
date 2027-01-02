@@ -66,4 +66,23 @@ read_case_env() {
     [[ "$line" == GOOS=* ]] && case_goos="${line#GOOS=}"
     [[ "$line" == GOARCH=* ]] && case_goarch="${line#GOARCH=}"
   done <"$case_dir/env"
+  # The last test of the loop is false unless the file ends in GOARCH.
+  return 0
+}
+
+# case_config <name> <case_dir>
+#
+# Print the case's config: config.yml, or config.toml / config.json for a case
+# about that format. Exactly one, so nobody edits the one that is not read.
+case_config() {
+  local found=()
+  local ext
+  for ext in yml toml json; do
+    [[ -f "$2/config.$ext" ]] && found+=("$2/config.$ext")
+  done
+  if [[ "${#found[@]}" -ne 1 ]]; then
+    echo "error: $1: want one of config.yml, config.toml, config.json, have ${#found[@]}" >&2
+    return 1
+  fi
+  echo "${found[0]}"
 }

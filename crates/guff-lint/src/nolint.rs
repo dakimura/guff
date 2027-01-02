@@ -744,6 +744,7 @@ fn nolintlint_issue(
         column,
         source_lines: None,
         line_range: None,
+        hunk_pos: 0,
         fixes: fix.into_iter().collect(),
         diagnostic: Diagnostic {
             message: text,
@@ -1063,7 +1064,10 @@ fn extract_range(
             unknown.push(UnknownOp::Clear);
             return Some(build(Vec::new()));
         }
-        let canonical = normalize_linter_name(&name).to_string();
+        // A module plugin may be named like an old alias (`vet`).
+        let is_plugin = guff_plugin::instantiated_load_mode(&name).is_some();
+        let canonical =
+            if is_plugin { name } else { normalize_linter_name(&name).to_string() };
         if !is_known_nolint_target(&canonical) {
             unknown.push(UnknownOp::Insert(canonical.clone()));
         }
@@ -1175,6 +1179,7 @@ mod tests {
             column: 1,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),

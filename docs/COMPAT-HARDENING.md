@@ -81,7 +81,7 @@ ST1023/QF1011 の言い回し、末尾ピリオド、govet の Go バージョ�
 
 - **ratchet**: `revive` / `staticcheck-{sa,st,qf,s}` の golden は**既知の差分件数を凍結**しています。
   増えたら落ちますが、**今ある差分は緑のまま**です。
-- **allowlist**: `compat/allowlists/*.txt` に記録した OSS の既知差分（例: consul 3 件）は
+- **allowlist**: `compat/allowlists/*.txt` に記録した OSS の既知差分（例: jaeger 2 件）は
   理由と日付つきで除外されています。
 - **比較キーの穴**: `compat/normalize.py` は OSS 比較で column / severity / SuggestedFix を見ません（§1）。
   **golden は column と severity までは見ますが、SuggestedFix の本文は見ません** ——
@@ -10290,6 +10290,32 @@ guff は 4 件を返した。**これを穴と呼ぶ前に**、同じソース�
 - golden: staticcheck-st 220/220、staticcheck-qf 189/189 で、両 case の ratchet.json を削除した。`cross-package-facts` に `std/std.go` を足した。推論で pure になる 13 形（`strings.HasPrefix`・`CutSuffix`・`bits.TrailingZeros8`・`(time.Duration).Hours`・`time.Second.Round`・`http.NotFoundHandler` など）、表にある 3 形、隣の非純粋 6 形（`strconv.Itoa`・`bits.TrailingZeros64`・`(time.Duration).String` など）、std を呼ぶ自パッケージのラッパー 3 形を入れた。26 keys が 2.16.0 と一致した。
 - 残差: stdlib 以外の、リント対象外の依存（別モジュール）で推論される純粋性。
 
+### 2026-12-25 — consul: SA4006 の allowlist 行が stale（#433 で解消）
+
+- main の nightly（Compat R21、run 51675427976＝`886e4f2d`）が consul で赤: `stale allowlist (golangci-only, no longer a diff) agent/catalog_endpoint_test.go:1148:staticcheck:this value of req is never used`。guff=260 golangci=258 both=258 で、guff-only の 2 件は既存の SA9008 行。
+- #433（SA4006 を SSA だけで決める）で guff がこの finding を出すようになり、Phase 8 で入れた golangci-only 行が差分でなくなった。行と見出しコメントを `compat/allowlists/consul.txt` から削除（§5 の表には元から載っていない）。他の allowlist に SA4006/SA4009/SA4010・wastedassign の golangci-only 行は無い。
+
+---
+
+### 2027-01-01（続き 6）— go.work の木で、go.sum の合計の食い違いと壊れた行を黙って通していた
+
+続き 3 は単独のモジュールだけだった。go.work の木では go.sum をまったく読まず、上流が `checksum mismatch` や `malformed go.sum` で止まる（終了コード 5）木に、普通に解析した結果を出していた。
+
+cmd/go の規則（`modfetch/fetch.go` の `initGoSum`・`haveModSumLocked`）:
+- 合計が無いことは、workspace では問題にならない（`mustHaveSums` が偽）。
+- `go.work.sum` にそのモジュールの `h1:` があれば、最初の 1 つだけで決まる。合っていれば、モジュールの go.sum が違っていても通る。
+- 無ければ、全モジュールの go.sum を見る。違う `h1:` が 1 つでもあれば、正しいものが並んでいても止まる。import していないモジュールの go.sum も見る。
+- 版を選ぶために読む依存の go.mod（`readModGraph`）も、全部検査する。何も import していなくても、`require` があれば壊れた行で止まる。ディレクトリへの `replace` には合計が無い。
+
+`gosum.rs` を 2 段（`go.work.sum` と、モジュールの go.sum 全部）にし、`graph.rs` が読む go.mod も検査する。文言は今までどおり `go list` に任せる。module cache に `.ziphash` が無い（または空の）木も、上流は取り直すので任せる。一覧のキャッシュの鍵に `go.work.sum` と全モジュールの go.sum を足した（`native-list-v30`。一度成功したあとに go.sum を壊すと、2 回目も止まる）。 `use` が引用符つきの go.work と `GOWORK` で指した go.work は、`go list` が一覧してその答えを取っておくが、鍵に各モジュールの go.mod も go.sum も入っていなかったので、同じところで直した（main では、変えても古い答えが残る）。
+
+測定（2.16.0、go1.27.5）: 46 形で、終了コード・出た linter・エラーの種類を比べ、差は 24 → 0。2 回目の実行でも 0。corpus 125 repo の出力は main と同じ。misspell だけの run の命令数は `--no-cache` で datadog-agent（190 モジュールほど）が 9.2G → 9.6G、prometheus が 12.1G → 12.2G、wall は測定の揺れの中。2 回目（キャッシュあり）は datadog-agent で 0.98G → 1.02G。
+
+上流が止まる形は指摘が無く golden に書けないので、表は `guff-golist/tests/gosum.rs` の `a_workspace_has_no_wrong_sums`、2 回目の実行は `cli_test` の `cli_run_notices_a_wrong_sum_in_a_workspace`（native・`go list`・引用符つき・`GOWORK` の 4 通り）。
+
+残り（main から同じ）:
+- 合計がどこにも無いモジュールを、cmd/go は checksum database に問い合わせる。native は問い合わせずに通すので、そこで断られる形（公開されていないモジュールで `GOPRIVATE` も無い、など）は上流だけが止まる。
+
 ## 5. 既知の「暗黙 allowlist」台帳
 
 `compat/normalize.py` が消している差分。Phase 3 の golden tier では正規化しないので、
@@ -10319,7 +10345,7 @@ guff は 4 件を返した。**これを穴と呼ぶ前に**、同じソース�
 | 対象 | 件数 | key | 理由 | 記録日 |
 |------|-----:|-----|------|--------|
 | ~~consul~~ | ~~1~~ | ~~`agent/consul/catalog_endpoint.go:280` SA5011~~ | **解消 2026-08-13（15 本目）**。σ の**もう一方の向き**（参照外しと nil 検査の**間**にある分岐が値を改名する）を `renamed_before_check` で入れた。同日に見つかった 2 件目（`agent/xds/listeners_ingress.go:227`）も同時に消えた | 2026-08-09 / 解消 2026-08-13 |
-| consul | 2 | `agent/event_endpoint_test.go:115` / `agent/http_test.go:1728` SA9008 | 上流の IR 検証（`ValueForExpr` + `irutil.Flatten`）未移植。パターン自体は一致済み。誤検出。§4 の 2026-08-09（2 本目）に最小再現。 | 2026-08-09 |
+| ~~consul~~ | ~~2~~ | ~~`agent/event_endpoint_test.go:115` / `agent/http_test.go:1728` SA9008~~ | **解消 2026-12-26（#441）**。誤検出だった。上流の IR 検証を移植して消えた。consul の allowlist はこれで 0 件（両側 258 件で一致） | 2026-08-09 / 解消 2026-12-26 |
 | controller-runtime | 9 | `compat/allowlists/controller-runtime.txt` 参照 | ill-typed が 16 → 0 になった日（14 本目）に見えるようになった precision の穴。**17 件だったものが 15 本目で 9 件に**（SA9003 の 6 件は `irutil.IsExample`、SA1019 の 2 件は非推奨 fact の欠落）。残りは unparam 2（`MakeInterface` にオペランドが無い＝§7 と同根）、その症状としての nolintlint 5、nilerr 1、bodyclose 1 | 2026-08-13 |
 | gitea | 1 | `modules/setting/config_env.go:128` nolintlint（SA4006 の影） | 上流の `go/ir` が同じ値に**バイト同一の σ ノードを 2 つ**残し、`keyValue := envValue` の右辺が**深い枝の読みが辿らないほう**に束縛されるために出る SA4006。深い枝の綴りを `kv` に変えるだけで上流は黙り、ループの外に出すと `simplifyPhisAndSigmas` が 2 つを畳んで黙る —— **同じプログラムで答えが変わる**。guff の SSA に σ は無く 2 つの名前は 1 つの Value。gitea 自身が `// false positive` と書いている偽陽性。9 形の測定は §4 の 2026-08-31（続き 105）、全文は `compat/allowlists/gitea.txt` | 2026-08-31 |
 | jaeger | 2 | `…/handlers/search_traces.go:141` revive time-naming / `…/tracestore/from_dbmodel_test.go:27` revive epoch-naming | §6 の「revive の importer 盲目には追従しない」そのもの。**上流の沈黙はホスト依存**で、golangci-lint の `Env.Discover` が値レシーバ（`pkg/goutil/env.go`）なので `build.Default.GOROOT` がバイナリのビルド時 GOROOT のまま残り、この開発機ではそれが消えた Homebrew の go1.26.2 を指している。`GOROOT` を export すると**上流はこの 2 件を撃つ**。guff / revive v1.15.0 単体 / GOROOT を入れた golangci-lint の3 者は 13 形すべてで一致。測定は §4 の 2026-08-31（続き 106）、全文は `compat/allowlists/jaeger.txt` | 2026-08-31 |
@@ -15858,7 +15884,7 @@ guff fmt: (gofmt) formatting <standard input>: gofmt: No such file or directory 
 |---|---|---|
 | `cmd/gofmt/simplify.go` | 169 | **した** → `crates/guff-ast/src/simplify.rs` |
 | `cmd/gofmt/rewrite.go` の `match(nil, …)` | のうち | **した**（同じファイル内） |
-| `cmd/gofmt/rewrite.go` の `-r` 一式 | 309 | **しない** → `crate::gofmt` は今も subprocess |
+| `cmd/gofmt/rewrite.go` の `-r` 一式 | 309 | ~~しない~~ → 2026-12-27 に移植（`crates/guff-ast/src/rewrite.rs`） |
 
 **walk は独立に書いた。** `crate::walk` は読み取り専用、`crate::stamp` の可変走査は流用できない ——
 simplifier は `ast.Walk` の**「nil を返して降りるのをやめる」**が要る
@@ -15902,7 +15928,7 @@ GOROOT も prometheus も**既に `-s` 済み**なので、5,608/5,608 が言う
 
 #### 残り
 
-`-r`（rewrite rules）は subprocess のまま。上流 testdata の 27 本中 10 本がそれで、
+（2026-12-27 に解消）`-r`（rewrite rules）は subprocess のまま。上流 testdata の 27 本中 10 本がそれで、
 `gofmt -r` は**単数フラグ**なので続き 88 で 1 ルール 1 起動に直してある。
 native 化するなら `rewrite.go` の残り（ワイルドカード束縛と `subst`）が要る。
 
@@ -39266,7 +39292,7 @@ config ファイルがどこにも無いとき、guff は `IssuesConfig::default
 上流の `BaseLoader.getConfigSearchPaths` は、`./`（cwd だけで親は含まない）→ 第 1 引数（無ければ `./...`）を `filepath.Abs` したもの（ディレクトリでなければ `Dir`）とその親を `/` まで → `homedir.Dir()` の順で viper に渡す。viper の `AddConfigPath` が絶対化と重複除去をする。各ディレクトリでは `SupportedExts`（json, toml, yaml, yml, …）の順に `.golangci.*` を探す。guff は cwd から上に辿るだけだった。そのため `guff run ./sub/...` が `sub/.golangci.yml` を、また `$HOME/.golangci.yml` を見なかった。同じディレクトリに `.yml` と `.yaml` が両方あると、`.yml` を選んでいた。`-c` の `homedir.Expand`（`~/x` は展開、`~user` はエラー）も無かった。
 
 - `config_search_paths(cwd, first_arg, home)` と `discover_config_for_args` を足した。`run` は `patterns[0]`、`fmt` は `paths[0]`、`linters`・`migrate` は引数無し（上流は `cobra.NoArgs`）で `./...` から探す。
-- `CONFIG_FILE_NAMES` を `.golangci.yaml` → `.golangci.yml` の順にした。`.golangci.json`／`.toml` は DEFERRED（TOML の reader が無い）。
+- `CONFIG_FILE_NAMES` を `.golangci.yaml` → `.golangci.yml` の順にした。`.golangci.json`／`.toml` は DEFERRED（TOML の reader が無い。2026-12-29 に対応）。
 - `-c` は `expand_config_path` を通す。`~user` は `can't load config: can't parse --config option: failed to expand configuration path`。
 
 **測定**（golangci-lint 2.15.0、`$TMPDIR` 下の `root/sub/pkg` と `home/`、`HOME=home`）: `run -v ./sub/...`・`./sub/pkg/a.go`・存在しない `sub/nope/x`・`fmt -v ./sub/...` は、どれも `sub/.golangci.yaml` を使った（同じ dir に `.yml` もあった）。search paths のログは `[./ …/root/sub …/root … / …/home]` だった。他に config が無いときは `run ./...` も `linters` も `home/.golangci.yml` を使った。`-c '~/.golangci.yml'` も同じファイルを読んだ。cwd が `home/proj` のときは、`home` が祖先として先に出て、末尾には重ならない。テスト: `config_search_paths_follow_golangci`、`discover_config_prefers_yaml_over_yml_like_viper`、cli test `cli_discovers_config_from_the_first_argument_and_home`（修正前は落ちる）。
@@ -39399,7 +39425,7 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
   - `GOLANGCI_LINT_CACHE=rel/dir` と `=off` での `run`（1）と `cache status`（3／0）
 - **残り（未着手）**:
   - 文言は guff のまま。上流は `Error: <msg>` と `The command is terminated due to an error: <msg>` の 2 行で、config エラーは `can't load config: …` で包む。
-  - `run.go: "abc"` は上流では `can't load config: malformed version: abc`（rc=3）になるが、guff は検証せず rc=0。
+  - `run.go: "abc"` は上流では `can't load config: malformed version: abc`（rc=3）になるが、guff は検証せず rc=0。（2026-12-28 に対応）
   - `guff --version` は未対応（上流は rc=0）。
   - 以前からある差。`linters -c <未知の linter を含む config>`: 上流は rc=3、guff は一覧を出して rc=0。`help run`: 上流は rc=3、guff は 0。`completion`／`config`: 上流は help を出して 0、guff は未知コマンドで 3。`run --fast-only`: guff は未知フラグで 3。
 
@@ -41092,3 +41118,1558 @@ JSON 出力（config の `output.formats.json.path: stdout`）でも、上流と
 - **zxcvbn**: 乱数で作った 6 万件（不正な UTF-8 を含む）で、entropy が Go の原本 v1.0.4 と全件一致した。
 - **corpus**（G101・G102・G117・G201・G202・G303、79 repo を main と比較）: 1904 → 1903 件で、変わったのは 3 repo だけ。rclone の `http.go:45` が増え、external-dns の `cloudflare_test.go:1075` と argo-cd の `dex_test.go:299` が消えた。該当 3 パッケージは上流 2.16.0 と全件一致した。命令数と RSS は gitea・loki で main と同じ。
 - **残差**（main からある、読んだだけで未計測）: G117 の既定パターンの `\b` は、Go では ASCII の単語境界、`regex` クレートでは Unicode の単語境界。`json:"épass"` のように非 ASCII の文字が直前にあると、guff だけ一致しない。
+
+### 2026-12-25 — wastedassign: 構文による抑制をやめ、上流と同じく SSA だけで決める
+- **欠陥**: guff は、SSA が「無駄」と答えた代入を、上流に無い 5 つの規則で捨てていた（ソース上の位置で後ろに読みがある、`if` の init を条件が読む、ループ変数の `i++`、リテラルが捕捉している、宣言の識別子が無い）。guff-ssa が go/ssa と違っていた頃の補償で、今は本物の報告を隠すだけだった。乱数の Go プログラム（約 7,000 関数）で、上流 6,078 件のうち 2,709 件が不足。余分は 0 件。
+  - 例: `panic` の直前、全節が `return` する switch の前、`len(配列)` だけの読み、本体が `return` する `for x = range`、`goto` で飛び越す読み、type switch の変数。
+- **修正**: 規則を全部消した。残るのは上流にもある「`switch` と同じ行の type switch の変数」だけ。
+- **消すと見えた guff-ssa の差（go/ssa に揃えた）**
+  - range-over-func のラベルを本体の各文にも渡していたので、本体の中のループがラベルを奪い、`break L`／`continue L` が内側のループの出口へ飛んでいた。
+  - `for range xs`（key 無し）で、本体の先頭の `rangeindex` の Load を省いていた。
+  - type switch の変数の Store に位置が無かった（`switch x := f();` の次の行に `y := x.(type)` と書くと、上流は報告する）。
+- **前置フィルタ**（V9-121）: 「抑制規則が必ず捨てる」という根拠が無くなったので消し、「読みへ着く経路がある」と「リテラルが捕捉している（ヒープに載るので `Function.Locals` に入らない）」の 2 つにした。命令数は gitea で同じ、loki（この linter だけ）で −1.7%。
+- **測定**: 乱数で作った約 6.4 万関数で、上流 2.16.0 の 56,560 件と全件一致。golden `wastedassign` は 80 → 127 keys（`reads.go`・`loopvar.go`）で、main は新しい 47 件のうち 22 件が不足。
+- **corpus**（127 repo）: 消えた報告は無く、27 件増えた（13 repo）。12 repo の 26 件は、該当パッケージで上流と全件一致した。残る opentofu の 1 件は、依存の grpc が go1.27 でコンパイルできず上流を測れないので、同じ形を fixture で確かめた。type switch の修正を入れた後の版でも、件数は同じ。SSA を使う他の linter は 10 repo で main と同一。
+- **型パラメータの値（レビューで見つかった誤検出）**: guff-ssa は、型パラメータの値を `range` するループの本体を組んでいなかった。構文による抑制を消すと、本体の中だけで読まれる変数が「無駄」と報告された（samber/lo v1.46.0 の `PartitionBy` の `seen`。上流は 0 件）。go/ssa は `typeparams.CoreType` で型を決める。同じ見落としがあった `make`（要素数の式を捨てていた）、配列のスライス、`select` と送信の要素型、呼び出しの引数の変換も、共通の `core_type_of` に揃えた。向きだけが違うチャネルの core type も go/ssa と同じにした。
+  - generic な関数の乱数プログラム（約 2.3 万関数）で、上流の 21,987 件と全件一致。直す前は、うち 1,376 件に対して 391 件不足・180 件余分。
+  - SSA を使う 16 linter を generic の乱数 1,440 関数（上流 26,617 行）で比べると、不足 1,740 → 658、余分 2,653 → 176。lo は 17 → 14 件で上流と全件一致。
+  - corpus 127 repo（同じ 16 linter）で変わったのは 5 件で、すべて unparam の誤報が消えた（telegraf 2、mimir・opentofu・weaviate 各 1。例: opentofu `equalSlicesIgnoreOrder` の `fn`）。telegraf・mimir・weaviate の該当パッケージは上流と全件一致。opentofu は依存が go1.27 で壊れて測れないので、同じ形を golden `unparam`（`typeparamrange.go`、63 → 64 keys）で確かめた。
+  - golden `wastedassign` は 127 → 149 keys（`typeparam.go`）。IR は `typeparam_core_type_v053_test.rs` で ssadump v0.53.0 と照合。
+  - ついでに直した guff-ssa の差: `make` の要素数の式が `f(a && b)` のように分岐すると、命令が分岐前のブロックに入っていた。イテレータでない関数への `range`（型エラー）は panic せず読み飛ばす。corpus の全 repo を測った後の修正で、8 repo を測り直して同一。
+- **残差**（range とは無関係で、型パラメータを具体型に置き換えても出る）: 上の 658 件・176 件の大半は staticcheck の SA4006・SA4009 と govet の unusedwrite（`x := [3]int{1}`）。未着手。
+- **残差**（読んだだけで未計測）: `P ~*S` の値を通した `(*p).x` は、`addr_selector` が core type を見ないので `FieldAddr` にならない。`p` の Load は残るので wastedassign には影響しない。
+
+### 2026-12-25 — SA4006・SA4009・SA4010・SA4017: 値に使用があるかを、honnef の IR の形だけで決める
+- **欠陥**: 4 つの check は、`_ = x` や、後で上書きされる値などを AST の近似で補っていた（識別子の後ろに読みがあるか、枝が必ず上書きするか、代入された呼び出しは除外、など）。近似は guff-ssa（go/ssa の形）と honnef の go/ir の差を埋めるためのものだったが、本物の報告も隠していた。乱数の Go プログラムでは、上流 9,119 行のうち SA4006 が 1,072 件、SA4009 が 231 件、SA4017 が 175 件不足していた。
+- **修正**: 近似を全部消し、`guff-ssa` に `irview` を足した。共有の IR は変えずに、関数ごとに「go/ir ならこうなる」という見え方を作る。直接の使用がある値では作らない（`plainly_used`）。
+  - 部分的な lift（`liftable`）: 途中で脱出する変数を、脱出の手前までレジスタにする。1 ラウンド目は、共有 IR が消した「アドレスを変数へ入れる Store」も脱出と数える。
+  - 役に立たない φ（`simplifyPhis`）: 置き換えた φ も使用として残る。共有 IR の lift が捨てた分は `LiftNotes::useless_phi_uses` に記録する。死んだ φ はラウンドごとに消す。
+  - `BlankStore`: builder が `blank_store` 付きの `DebugRef` を出す（buildir だけ）。go/ssa の移植は `DebugRef` を読み飛ばすので影響しない。
+    `DebugRef` は SA4006 か SA4031 が有効なときしか出していなかったので、4 check のどれかが有効なら出すようにした（SA4017 だけの golden `staticcheck-sa4017-blankstore` が見つけた）。
+  - どこからも指されなくなった `new(T)`／`&T{}` のセルは値ごと消える。
+  - φ の辺の定数は型も比べる。Go では型の比較がポインタなので、`[3]int` は書いた場所ごとに別の型（`ArraySpelling`）。
+- **guff-ssa も揃えた点**: 死んだコードや range-over-func の本体の `defer` でも名前付き結果をメモリに残す（`has_recover`）。`x = T{…}` は先に `x` のアドレスの DebugRef を出す。既存の変数への `[]T{}` は配列にゼロを書く。型パラメータ型の部分配列リテラルも in-place で埋める（以前の DEFERRED を解消）。`select` の受信式に DebugRef を付ける。
+- **測定**: 乱数で作った 11 セットで、上流 2.16.0 の約 14.8 万行と比べ、4 check の差は SA4006 の不足 1 件だけ（下の残差）。空リテラルの型の組み合わせ（24 種 × 15 形）は 389 件すべて一致。
+- **`_ = &x`**（PR のレビューで見つかった退行）: go/ir の `BlankStore` は `x` をメモリに残すが、共有 IR は go/ssa と同じく `x` を lift するので、上流が 0 件のコードに SA4006・SA4009・SA4010 が出ていた。この文がある関数だけ、`x` を残して lift した本体をもう 1 つ持ち（`LiftNotes::blank_cells_kept`）、view はそこから作る。`plainly_used` の近道も、この関数では使わない（`x` を読んだ値と、`x` に入れた値を同じと見てしまう）。
+  この形を多く混ぜた乱数 2 セット（上流 79,494 行）で、4 check の差は SA4006 の不足 1 件（下の残差と同じ形）。直す前は 1 セット目だけで、余分が SA4006 1,123・SA4009 266・SA4017 46、不足が SA4006 34。corpus にはこの形が単独では無いので、corpus では見えない。
+- **golden**: `staticcheck-sa4006-ssa-only`（76 keys）。`_ = &x` を足す前の 64 keys では、main は 27 件不足・9 件余分。
+- **corpus**（127 repo、SSA を使う 16 linter）: 消えた報告は無く、8 repo で 39 件増えた（vault 23、minio 6、lnd 3 など）。増えた行のある全パッケージで、4 check の結果は上流と全件一致した。
+- **費用**（staticcheck ほか 5 linter、`--no-cache`）: 命令数は nats-server で +2%、prometheus と minio は ±0.5% 以内。peak RSS は nats-server で +1〜3%、minio で +3〜4%。view を全部持ち続けると nats-server で +5〜7% だったので、直近 8 件だけ持つ。
+- **残差**
+  - SA4006: 別々に書かれた `*int` 型の変数の間を `nil` が移ると、上流は型が違うと見て φ を残す（1 件）。guff は同じ型と見る。
+  - 乱数で見えた別の check の差（未着手）: unusedwrite の余分（`x := [3]int{1}`）、generic での SA4004・SA9001、SA4008 が少数、`m` が後で捕捉される nil map への代入（SA5000）の不足。
+
+### 2026-12-25 — govet unusedwrite: 部分配列リテラルの代入と、死んだ φ
+- **欠陥 1**（余分と不足）: buildir の共有 IR は、`x = [3]int{1}` を honnef の go/ir と同じく `x` そのものに組む。go/ssa（x/tools v0.53）は一時領域に組んで load し、1 回で store する。そのため guff だけが、リテラルの要素の store を「使われない書き込み」と報告していた。逆に、後に続く `x[0] = 1` は、リテラルの `IndexAddr` が別の使用に数えられて消えていた。
+- **欠陥 2**（不足）: `p = &T{f: 1}` の値が、`DebugRef` のためだけに残った φ に流れると、使用ありと判定していた。文言のレジスタ番号では読まれない φ を除いていたが、判定では除いていなかった。
+- **修正**: 共有 IR は変えない。この形のリテラルがある関数だけ、lift の前に go/ssa の形へ戻した本体をもう 1 つ持ち（`guff-ssa/src/literal_temps.rs`、`LiftNotes::go_ssa_body`）、unusedwrite はそちらを読む。
+  - 命令を後から読み替えるだけでは足りない。`x` を丸ごと読み書きするだけの関数では、go/ssa は `x` を lift するので、`Alloc` も load も消えて φ ができる。最初に試した「一時領域 2 個分を番号に足す」方法は、件数は全件一致したが、文言の `tN` を間違えた。
+  - `var a Arr = [3]int{}` のように変数と型が違う空リテラルも対象。共有 IR は変数の型の零値を直接 store するので、go/ssa の `ChangeType` が無い。
+  - range-over-func のループが使う `panic` の文字列は go/ssa では interface に包まれるので、番号に数える。
+- **測定**: 乱数で作った 10 セットの unusedwrite 15,681 行を上流 2.16.0 と比べた。報告の位置は全件一致し、文言の違いは 3 件（下の残差）。前から残っていた 2 セット（`ba1`・`ba2`）の不足 20・余分 104 はどちらも 0 になった。形ごとの probe 174 関数は番号まで一致。単体テスト `literal_temps_test` は、27 関数の `go_ssa_body` が、`DebugRef` の有無のどちらでも、go/ssa モードのビルドと命令列まで同じことを確かめる。
+- **golden**: `govet-unusedwrite` に `lit/lit.go`（30 件）を足して 196 件。
+- **corpus**（127 repo、unusedwrite だけ）: 1,081 件で変化なし。この形は corpus では表に出ない。
+- **費用**: 2 つ目の本体は、govet の unusedwrite が有効で（`KEEP_GO_SSA_BODY`）、その関数に対象のリテラルがあるときだけ作る。既定の構成では作らない。6 万要素のリテラルでも、2 万回の代入でも線形。
+- **セルフレビューで直した欠陥**: `DebugRef` を出さない構成（staticcheck の該当 check が無効）での panic、到達しない `x = [3]int{}` のせいで後の `x = y` を書き換える誤り、`x, x = y, [3]int{1}` で別の store を消す誤り。
+- **残差**
+  - unusedwrite: `defer` の後のレジスタ番号が小さいことがある（位置は合う）。guff-ssa は recover ブロック（名前付き結果 1 個につき load 1 個）と、range-over-func の中の `defer` が使う `ssa:deferstack()` を組まない。`_ = &x` だけの block の後も、`DebugRef` が block の統合を妨げて番号が大きくなることがある。どちらもモジュールの DEFERRED に書いた。
+  - 同じ原因の差が unparam と nilness にもある（unparam は下の項で解消、nilness は未着手）。`func f(a [3]int) { a = [3]int{1} }` で、上流の unparam は「a is unused」を出すが、guff では `a` がメモリに残るので出ない。乱数 1 セットで上流 4,803 件のうち不足 805 件。`go_ssa_body` を読ませれば直る見込み（未確認）。
+
+### 2026-12-25 — unparam: go/ssa の形の本体を読む
+- **欠陥 1**（不足）: 共有 IR は `a = [3]int{f()}` を引数 `a` そのものに組むので、`a` がメモリに残り、その store が使用に数えられて「a is unused」が出なかった。go/ssa では `a` は lift されて消える。
+- **欠陥 2**（余分）: `var x Arr = [3]int{}` は共有 IR では零値の定数、go/ssa では `ChangeType` の値になる。guff だけが、`return x` に `result 0 (Arr) is always nil` を、同じ `x` を 4 回渡す呼び出しに `always receives x (nil)` を出していた。
+- **欠陥 3**（不足、配列とは無関係）: 上流の SSA には `DebugRef` も、それだけが読む φ も無い。guff は次の所でそれらを数えていた。どれも `_ = v` で終わる変数で起きる。
+  - `q = &a` のあと `q` が読まれないとき（`insertedStore`）と、`x = f()` の結果が死んだ φ にしか流れないとき（`result N is never used`）。
+  - `f := g; if c { f = h }; _ = f` が `g` と `h` の署名を固定していた（`signRequiredBy`）。捕捉した関数変数の追跡（`capturedFuncs`）と、thunk への到達（`AllFunctions`）も同じ。
+- **修正**: unparam の中で命令を読む所はすべて `go_ssa_body(prog, fid)` を通す（`InstrId` は本体ごとに別なので、混ぜると壊れる）。参照の数え方は `real_referrers` にまとめた。2 つ目の本体は unparam が有効なときにも作る（`run_cmd` が `buildir_go_ssa_body` を立てる）。
+- **測定**: 乱数で作ったプログラムを上流 2.16.0 と比べた。生成器は 4 種（配列の引数と部分リテラル、その generic 版、13 種の型、関数を持つ変数と φ）。最終版で測った 12 セット、上流 234,260 行で、不足 0・余分 0（main は不足 55,459・余分 1）。このうち 3 セットは staticcheck・govet の全 check と併用、3 セットは `DebugRef` を出さない構成。
+- **golden**: `unparam-partialarrays`（28 keys）。main は 24 件不足・2 件余分。
+- **corpus**（127 repo、unparam だけ）: 6,198 件で変化なし。この形は corpus では表に出ない。
+- **費用**（unparam だけの config、`--no-cache`、3 回交互）: gitea・nats-server とも、命令数と peak RSS は main とノイズの範囲で同じ。
+- **残差**: nilness はまだ共有 IR を読む（`buildir.rs` の DEFERRED）。
+
+### 2026-12-25 — guff-ssa: 組み込み関数の引数と `panic` の値を仮引数の型に変換する
+- **欠陥**: guff-ssa は、組み込み関数の呼び出しだけ引数を変換していなかった。go/ssa（x/tools v0.53）も go/ir（honnef v0.8.2）も、go/types が呼び出しごとに記録したシグネチャ（`append([]any{}, x)` なら `func([]any, ...any) []any`）に合わせて変換し、`panic` の値は `interface{}` に包む。型チェッカ側はこのシグネチャを記録済みで、使っていないだけだった。
+  - gosec G702 など taint の不足: `append([]any{}, T{})`・`delete(m, T{})`・`panic(T{})` だけで箱詰めされる型のメソッドが、call graph に入らなかった。
+  - govet nilness の余分: `if p == nil { panic(p) }` に `panic with nil value` を出していた。nil ポインタを包んだ interface は nil ではないので、上流は出さない。
+  - staticcheck SA4010 の余分: `append(v, append([]any{}, n))` の内側の `append` を「使われない」と報告していた。
+- **修正**: `call_signature` の組み込み関数の除外をやめ、`panic` も同じ経路を通す。`select`・range-over-func が作る `panic` の文字列も interface に包む。unusedwrite がレジスタ番号に足していた補正（変換が無い分）は不要になったので消した。
+- **SA4010 のもう 1 つの穴**: 変換の要らない要素（`[][]int` に `append([]int{}, n)` を足す）でも、上流では可変長引数の配列への store が使用になる。`append` の要素として渡された値を使用と数えるようにした。スライス自身を要素に足す `x = append(x, x)`（`type tree []tree`）でも、同じ store が別名を作るので報告しない。
+- **測定**: 組み込み関数の呼び出しを多く混ぜた乱数を中心に 6 セット、SSA を使う 16 linter で上流 2.16.0 の 142,910 行と比べた。余分が 256 件減り（nilness 249、SA4010 7）、新しい余分と不足は 0。
+- **golden**: `gosec-taint-precheck` に 11 件、`govet-nilness-typeset` に 6 件、`staticcheck-sa4006-ssa-only` に 18 件。単体テスト `builtin_args_v053_test` は `ssadump` v0.53.0 の出力と比べる。
+- **corpus**（127 repo、同じ 16 linter）: 158,214 件のうち 4 件（containerd 2、beats 1、mimir 1）が消え、増えた報告は無い。4 件とも unparam の誤報で、`append(changes, &stopChange{…})` の箱詰めが見えず、interface のために必要な引数や結果を報告していた。該当 3 パッケージは上流と全件一致した。
+- **費用**（`--no-cache`、交互測定）: gosec だけの config で gitea・loki、16 linter の config で nats-server。命令数・peak RSS とも main との差は ±0.3% 以内。
+- **残差**（変更前からある。乱数と corpus で見えた）
+  - ~~QF1011・ST1023: 型が関数のとき（`var f func() int = g`）、文言の型が `<expr>` になる。~~ 2026-12-26 に解消。
+  - ~~SA4031 の関連情報の文言と、SA4023 の少数の不足。~~ 2026-12-26 に解消。
+  - 比較の両辺（`e == T{}`）は、まだ interface に変換していない（go/ssa の `emitCompare`）。
+  - ~~cri-o で guff-types の `pointer_elem` が panic し（`expected Pointer, got Discriminant(0)`）、linter の結果が 1 つ黙って消える。main にもある。~~ 2026-12-26 に解消。
+
+### 2026-12-26 — staticcheck: 文言と修正文を go/printer で書き出す
+- **欠陥**: 上流は `report.Render`（`format.Node`）で式を印字し、置き換えの文は AST を組んで印字する。guff は `render.rs` の手書きの印字と文字列の連結で作っていた。文言の空白だけの問題ではなかった。
+  - **QF1006 の修正文が誤った否定だった**: `if b || c && x > 1 { break }` を `!b && !c || x <= 1` にしていた。括弧を足す printer を通っていなかったため。QF1009 も `*p == q` を `*p.Equal(q)` にしていた。
+  - 知らない式を全部 `<expr>` にしていたので、別々の式が等しく見えた（SA2001・SA4014・SA4018 の余分）。
+  - 同じ式の 2 回目を確かめる所が識別子など数種類しか見ていなかった（S1019 の `make([]T, len(x), len(x))`、S1011、`*p == 1` の連なりの QF1003 の不足）。
+- **修正**: 手書きの印字を消し、`render_*` はすべて `format::node` を通す。置き換えは `astutil.rs`（honnef の `astutil`、`pattern.matchAST` の移植）で AST を組む。フィールドのコメントは printer が単独の node でも印字するので、その node のソースだけを読み直して付ける。
+  - `matchAST` は、タグの無いフィールドを自分自身とも一致させない（nil の `*ast.BasicLit` の比較）。`make([]int, f(func() int {…}), f(func() int {…}))` を上流は出さない。
+- **同時に直した判定**: S1002・SA4016・S1019 は型引数の term 全部を見る（untyped bool の比較は対象外、untyped int は対象）。SA4000 に `&^` を追加。SA4014 は一度見た if から数え直さない。SA4013 は 2 つ目の修正案を必ず出す。S1001 は `a[i]` の外側もコンポジットリテラルの中まで見る。SA5001 は関数型の値の呼び出しも見る。SA4030 は `rand/v2` とメソッドを含む上流の名前の表を使う。S1011 と SA4018 は purity の結果を使う。QF1011・ST1023 の関数型の `<expr>` も消えた（前項の残差）。
+- **括弧と interface**（PR 前のレビューで見つかった）: 上流の pattern はどの段でも括弧を外すので、`y[(i)] = (v)`、`append(y, (v))`、`(bytes.Compare(a, b)) == 0`、`w.WriteString((fmt.Sprintf(…)))` も対象になる（S1001・S1004・S1011・QF1012）。SA4000 は interface（`e == e`）と interface を含む struct・配列では黙る。QF1005 の指数は整数リテラルだけで、`0x2` は対象、`2.0` と定数は対象外。SA4016 は関数の中の `const L = iota` も見る。S1030 は `string` と `[]byte` の alias も見て、`[]uint8` は対象外。QF1012 も `[]uint8(…)` は対象外。S1020 は `=` の代入も見る。
+- **guff-ssa**: 型の付かない `new(undefined.T)` で panic しないようにした。cri-o で linter の結果が 1 つ黙って消えていた（前項の残差）。
+- **測定**: 式の形を無作為に組む生成器で 1 セット約 1,200 関数を作り、文言と修正文を json で上流 2.16.0 と比べた。最終版で、セットあたり約 3,200 件が不足 0・余分 0。main は同じセットで不足 1,250〜1,350・余分 1,120〜1,180。
+- **golden**: `staticcheck-render`（414 keys）。main は 160 件不足・111 件余分。複数択の修正文はどのゲートも比べないので、単体テスト `fix_texts_are_laid_out_like_go_printer` が上流の json から採った `render/fixes.golden` と比べる。
+- **corpus**（127 repo、staticcheck の全 check）: 6 repo で 16 行が変わり、どの行も上流と一致した（tailscale の S1002、clickhouse-go・grafana・kubernetes・vault の S1019、kubernetes の QF1003、lnd の SA4030）。
+- **残差**（変更前からある）
+  - ~~SA4023 の `func() {} == nil`、S1034 の「related information」の行（grafana の `pkg/util/xorm` だけで約 40 件）が出ない。~~ 次項で解消。
+  - vault の `builtin/logical/pki/metrics.go:189` の S1017 は余分。
+  - ~~guff-types: `make(D, 0)` を、`D` の制約が `chan int | <-chan int` のとき型エラーにする。上流は通す。~~ 2026-12-26 の「`make` の型引数」の項で解消。
+
+### 2026-12-26 — staticcheck: パッケージ変数の初期化子を見る。関連行（related information）を出す
+- **欠陥 1（大きい方）**: SSA を読む staticcheck の check は、パッケージ変数の初期化子の中を 1 つも見ていなかった。`var cmd = &cobra.Command{Run: func(…) {…}}`、Ginkgo の `var _ = Describe(…)`、`var re = regexp.MustCompile("[")` の中身が丸ごと死角だった。
+  - 上流の `buildir` の `SrcFuncs` は `irpkg.Functions` で、合成された `init` も `_` という名前の関数も含む。guff は `buildssa`（go/analysis）の一覧を使っていた。そちらは初期化子を含まない。2 つの一覧は別物なので、`BuildIrResult::ir_src_funcs()` を新しく作り、honnef の check と fact だけがそれを読む。govet など go/ssa 側の linter は今までどおり。
+- **欠陥 2**: S1034・SA2002・SA4023・SA9008 が関連行を出していなかった。SA4031 は出していたが、列が `(` を指していた。
+  - go/ir の値は作った式を覚えていて、関連行はその式の先頭を指す。guff-ssa は go/ssa と同じ位置（`(` や演算子、または無し）しか持たない。式の先頭を引く処理を `irsource.rs` にまとめた。
+- **欠陥 3**: 本体の判定も上流と違っていた。
+  - SA9008 は `else` に入る値が型アサーションの失敗から来たかを確かめていなかった（main は probe で 21 件余分）。IR で確かめるようにした。
+  - SA9007 は構文だけを見ていた（同じ probe で 11 件不足）。上流と同じく IR の値をたどる。
+  - S1034 は `types.Identical` で比べ、括弧を外す。SA2002 は goroutine 1 つにつき最初の 1 件だけでなく全部の呼び出しを出す。SA4023 は具体型の値に由来する場合の文言を持ち、generic な型のメソッドは対象外。
+- **PR 前のレビューで見つけて直したもの**（変更前からある余分も含む）
+  - SA4023 が型 switch の `case nil` と、その節で宣言した変数の比較を報告していた。go/ir では型 switch は 1 つの命令で、`case nil` の比較は無い。
+    - 節の変数の比較で黙るのは、比較に届く値が「switch の対象そのもの」のときだけ。具体型の節（`case *E:`）の `y` を interface に入れると新しい `MakeInterface` になり、`y = &E{}` のように代入した後の `y` も switch の結果ではないので、どちらも報告する。届く代入は制御フローを逆にたどって決める（`irsource.rs` の `reaching`。代入も読み取りも `DebugRef` が場所を持つ）。
+    - 乱数の型 switch プログラム 2 セット（上流の SA4023 23,827 件）で、余分 0・不足 17。1 セット目の不足 14 件は main にもある差で、縮めた例はどれも、アドレスを取られるかクロージャに捕まった変数が同じ関数にある形（部分 lift）。
+  - SA4031 と SA9008 が range-over-func の本体の中を報告していた。上流の `ir.EnclosingFunction` は関数リテラルしかたどらないので、合成された yield 関数の中の値を見つけられない（`is_enclosing_func`）。
+  - SA4031 は `nil` を名前だけで見ていた（`nil := c` で隠した場合）。
+  - 関連行の位置: `x, y := …` の変数は文の先頭、`u = nil` の nil は文の先頭、パッケージ変数は宣言の先頭、別パッケージの変数は出所なし。go/ir の部分 lift が作るセルには元の変数の位置を付けた。
+- **ハーネス**: `RELATED_NOT_MODELLED` の staticcheck の check は全部消え、残りは grouper だけになった。SA9007 の関連行は lint した計算機の実際のディレクトリ（`for example /Users/…`）を含むので、`strip_machine_dir` で `<dir>` に置き換えて比べる。
+  - 関連行の位置（続き）: 型 switch の具体型の節の変数、複数の節がある `select` の受信、配列・slice を range した要素は、それぞれの文の先頭。合流した変数（φ）は宣言した文。generic 関数の instance は元の宣言。`*new(T)` のゼロは `new`。
+- **golden**: `staticcheck-related`（1233 keys）と `staticcheck-varinit`（61 keys）。既存の 4 ケースに関連行が増えた。
+- **corpus**（127 repo、ST・QF 以外の全 check）: 13 repo で変化。差が出たパッケージだけを上流 2.16.0 に渡し、変わった行は全部一致した。consul の SA9008 2 件は誤報だったので消えた。warm と cold は 5 repo で一致。
+- **残差**（変更前からある）
+  - ~~S1033 の不足: `if _, ok := t.m[k]; ok { delete(t.m, k) }` のように map か key が識別子でない形を全部落とす。~~ 次項で解消。
+  - SA5012 は簡易な移植で、`strings.NewReplacer` しか見ず、引数 1 個のときも黙る。SA5005 は `x := new(int)` を finalizer が捕まえる形で余分に出す。~~SA5009 は引数の型を確かめない~~（2026-12-29 に移植）。
+  - 定数は guff-ssa では共有されるので、SA9007 などが「どの行の定数か」を選ぶとき、ソースで直前にあるものを取る（`irsource.rs` の DEFERRED）。`a, c = c, a` の入れ替えや、`var u *E = nil; if b { u = nil }` のように同じ定数が合流する形で、SA4023 の関連行が別の代入を指す。
+  - SA4008 は `for i := 0; i < 10; i++ { break }` を報告しない。
+  - 型エラーの文言: go1.25 のモジュールで `new(5)` を書くと、上流は `new(5) requires go1.26 or later`、guff は `new(expr) requires …`。`switch` の外の `.(type)` では `invalid syntax tree: ` が付かない。
+
+### 2026-12-26 — staticcheck: `pattern` の照合器を上流どおりに移植し直す
+- **欠陥**: `if _, ok := t.m[k]; ok { delete(t.m, k) }`（S1033）、`m["a"] == nil || len(m["a"]) == 0`（S1009）、`if _, ok := t.m[k]; ok { t.m[k]++ } else { t.m[k] = 1 }`（S1036）を黙って落としていた。式の 2 回目の照合を、手書きの check が識別子など数種類でしか比べていなかったため。
+- **根本原因**: `guff-pattern` の `match.rs` 自体が近似だった。上流の `match` は次の 3 つを照合の**毎段**で、束縛に入れる前に行う。guff は括弧しか見ておらず、check を手書きした側もそれに倣っていた。
+  - 括弧・式文・宣言文・ラベルを外し、ブロックを文のリストとして扱う。要素 1 つのリストは要素そのものとも一致するので、`{ { delete(m, k) } }` は `delete(m, k)` と同じ。
+  - `nil` は空のリストとも一致する。`else {}` は `else` が無いのと同じ。
+  - 束縛の 2 回目は構造で比べる（`matchAST`）。
+- **修正**: `match.rs` を `match.go` に沿って書き直し、`matchAST` は文まで含めて `equal.rs` に移した。S1001・S1009・S1011・S1020・S1031・S1033・S1036 は手書きをやめて上流のパターンの文字列をそのまま使う。
+- **同時に直した判定**
+  - S1009・S1018・S1031 は型引数の term 全部を見る。S1009 は整数でない定数（`const z = 0.0`）も定数として扱う。
+  - S1036 は副作用のある map・key（`get()[k]++`）を報告していた（余分）。複数要素の `append(m[k], a, b)` は落としていた。
+  - SA4026 は 3 形のうち `-0.0` だけだった。`-float64(0)`・`float64(-0)` を追加。
+  - SA4029 は alias（`type S = sort.StringSlice`）と `(sort.StringSlice)(x)` を落とし、`sort.StringSlice` 型の変数に余分を出していた。関数の中で宣言した alias と、`sort` を参照しないパッケージでの別パッケージの alias は、上流でも対象外（`CouldMatchAny`）。
+  - S1001・S1011 は型を文字列で比べていて、`[]int` と `[]I`（`type I = int`）を別の型とみなした。S1001 は `for i := z`（`const z = 0`）に余分を出していた。
+  - SA4025 は int64 に入らない被演算子を、SA4027 は `url.URL` の alias へのポインタを落としていた。S1028 の修正文は改行と括弧を保つ。
+  - SA6005 は括弧付きの呼び出しを落とし、修正文の引数を単独で印字していた（`a + b` ではなく `a+b`）。
+- **測定**: 上の形を無作為に組む生成器で 2 セット 16,974 関数を作り、文言と修正文を json で上流 2.16.0 と比べた。12,823 件が不足 0・余分 0（2 セット目は最終版で、ループの形を含む）。
+- **golden**: `staticcheck-pattern`（273 keys）。`else if` の中の `if` を呼び出しに置き換える修正は、上流でもコンパイルできない結果になる（fix tier の出力も同じ）。
+- **corpus**（127 repo、ST・QF 以外の全 check）: 3 repo で 1 行ずつ増えた（argo-rollouts と vault の S1033、kubernetes の S1036）。差が出たパッケージだけを上流 2.16.0 に渡し、全件一致した。
+- **費用**（`--no-cache`、staticcheck だけの config で gitea・prometheus、交互 3 回）: 命令数 +0.2〜0.3%、peak RSS は揺れの範囲。
+
+### 2026-12-26 — guff-types: `make` の型引数と、型エラーの位置
+- **欠陥 1**: `func f[D chan int | <-chan int]() D { return make(D, 0) }` を型エラー（`have different underlying types`）にしていた。パッケージが ill-typed になり、ほかの指摘が全部消えて typecheck 1 件だけになる。
+  - `builtin_make` が `commonUnder` を手書きしていて、channel の向きの調停が無かった。send・receive が使っている `common_under_cond` に寄せた。向きが逆の組は `conflicting directions`、要素型の違いは `different element types` と、文言もコンパイラと同じになる。
+- **欠陥 2**: ユーザーが見る typecheck の行はコンパイラ（types2）の出力なのに、go/types の位置で出していた。
+  - `not enough arguments in call to f` は `)` ではなく最後の引数（引数が無ければ呼び出しの先頭）。組み込み関数の引数個数、`...` の誤用、channel への send は、呼び出し・文の先頭。
+  - `cannot index n` は `n` ではなく `[`。
+  - スライス式で始まる式（`s[1:]`、`s[1:][0]`、`s[1:] + x`）は、どのエラーでも `[`。関数型で始まる式は `(`。types2 の `syntax.StartPos` にその 2 つの場合分けが無いため。`util::start_pos` をその移植にし、`Operand::pos` もそれを使う。
+  - 文言: `make` の引数個数は `invalid operation: make([]int) expects …`、`length and capacity swapped` は `invalid argument: ` 付き、`&f()` は `invalid operation: cannot take address of f() (value of type int)`。
+  - 同じ行で直前と同じ文言のエラーは 1 件に畳み、10 件の上限にも数えない（`base.ErrorfAt`）。
+- **測定**: 期待値はすべて go1.27.5 の `go build -gcflags=-e`。1 行の宣言を並べた `tests/compiler_positions.rs`（202 個）で位置と文言が一致。go/types の位置を書いていた既存の単体テストの期待値は、同じソースをコンパイラに通して 1 行ずつ確かめてから直した。
+- **golden**: `generic-make-chan-core`（20 keys。修正前は 20 件とも欠落。SSA を読む linter も通す）、`typecheck-arg-count`（1 issue に 9 エラー。修正前は 9 行とも不一致）、`typecheck-start-position`（同じく 9 エラー）。
+- **残差**（変更前からある。どれも型エラーの文言か位置だけ）
+  - 文言の中の式は go/types の `ExprString` で印字している。関数リテラルは `(func() literal)` ではなく `func() {…}`、struct 型のタグは残すのがコンパイラ。
+  - `invalid use of [...] array` は `[`、`len.x` は `.`、式の位置に書いた `<-chan int` は `chan` を指すのがコンパイラ。
+
+### 2026-12-26 — guff-ssa: 二項演算と比較のオペランドを変換する
+- **欠陥**: go/ssa の `emitArith`・`emitCompare` にある変換が `binary_expr` と `emit_compare` に無かった。`err == T{}` に `MakeInterface` が無く、`p == nil` の `nil` は `untyped nil` のまま、`MyBool` 型の `x == y` も `bool` のままだった。
+  - nilness が「nil と箱詰めした値の比較」を判定できず、値を持たない定数 `T{}` は逆に nil と読まれて `nil == nil` と報告されていた。SA4023 は左辺が具体値の比較（`(T{}) == err`）を落としていた。
+- **修正**: `emit_arith`・`emit_compare` を移植し、`x op= y`・二項演算・switch の case で共用する。変換が入って不要になった近似も外した。
+  - nilness: `untyped nil` を nil とみなす特例を削除。`nillable` は `guff_ssa::typeset` に移し、nilerr・nilnesserr でも使う。
+  - nilnesserr: 省いていた `ChangeInterface`・`MakeInterface` の扱い（`nilnessOf`・`expandFacts`）を移植。
+  - nilerr: `binOpErrNil`・`isReturnNil` を上流どおりに（error の構造体のゼロ値 `V{}` は nil ではない）。行番号の列は重複を消さない。`lines [90 90 94]` が上流の出力。
+  - guff-ssa: `s[i]` の load に位置を付けた（go/ssa の `lazyAddress.load`）。nilerr の行番号が使う。
+  - SA4023: 比較が箱詰めした左辺（switch のタグを含む）の関連行を出す。
+- **測定**: IR は `ssadump -build=F`（x/tools v0.53.0）と 40 関数で一致（`guff-ssa/tests/binop_conv_v053_test.rs`）。
+  - 乱数の Go プログラムを SSA 系 17 linter で上流 2.16.0 と比べた。修正前に正しかった行が壊れた例は、どのセットでも 0。
+
+    | セット | 上流の行 | 修正前 不足／余分 | 修正後 不足／余分 |
+    |---|---|---|---|
+    | 比較が中心 | 52,268 | 397／483 | 5／0 |
+    | 同じ生成器、`DebugRef` 無し | 39,241 | 404／291 | 0／0 |
+    | 型パラメータと整数演算 | 23,377 | 102／302 | 28／0 |
+- **golden**: `ssa-binop-conv`（56 keys。修正前は 39 件不足・8 件余分）。
+- **corpus**（consul・grafana・containerd を除く 124 repo、同じ 17 linter）: 変わったのは 2 行。gitea の nilerr の行番号の列と、kitex の nilerr の誤報 1 件。差が出たパッケージを上流 2.16.0 に渡し、両方とも一致した。
+- **残差**（変更前からある）: SA4003 は 0 との比較しか移植しておらず、`uint16` の `n > 65535` のような上限側が出ない。上の不足 28 件は全部これ。比較中心のセットの不足 5 件は SA4023 の関連行など別の既存差。
+
+### 2026-12-26 — SA4003: 値域の両端と型パラメータを見る
+- **欠陥**: guff は符号なし整数と 0 の比較しか見ていなかった。上流は `math.MaxUint8`・`math.MinInt8` などの定数と、同じ値の整数リテラルも見る。型パラメータは黙らせていた（ファイル内の DEFERRED）。
+- **修正**: `sa4003.go` の `run` をそのまま移植した。
+  - 0 との比較は型集合の全 term が符号なしのとき、両端の比較は core type が 1 つの整数型のときだけ。`uint8 | uint16` は前者だけになる。
+  - `x >= math.MaxUint8` にも「no value … is greater than」と出すのが上流。`int`・`uint` は常に 64 bit の定数名で、`uintptr` に上限は無い。
+  - 値の比較は `constant.Value` のまま行う（`code::is_integer_literal_value`）。`i64` で比べると `math.MaxUint64` のリテラルが黙る。
+  - 名前付き定数、`1<<8-1`、`(math.MaxUint8)`、`math.MaxUint`・`math.MaxInt` は上流でも黙る。
+- **測定**: 比較だけを並べた乱数の Go プログラム（16 の型と 9 の制約）を上流 2.16.0 と比べた。80 package・上流 13,109 件に対し、修正前は不足 10,568・余分 0、修正後は不足 0・余分 0。
+- **golden**: `staticcheck-sa4003-bounds`（331 keys。修正前は 299 件不足）。
+- **corpus**（127 repo、SA4003 だけ）: 指摘は 4 repo の 8 件で、どれも 0 との比較。修正前と同じで、該当パッケージを上流に渡した結果とも一致した。両端の比較は corpus には 1 件も無い。
+
+### 2026-12-26 — S1008・QF1006・QF1007: 上流の `pattern` クエリで照合する。整数の位置の `(1.0)` で SSA 構築が落ちない
+- **欠陥**: 3 つとも `pattern` の check なのに、`if` の形を手で降りていた。上流の照合器が見通すもの（外側や本体の入れ子ブロック、`else {}`、ラベル、括弧）で黙っていた。
+  - S1008 は `<-c` の否定を `!(<-c)` と書き、`len(s) > Z`（`Z = 0` の定数）を `len(s) == Z` に変えていた。`//@ diag` は行頭にあるときだけコメントとみなさない。
+  - QF1007 は `true`・`false` を名前だけで見ていて、シャドーした変数でも報告していた。
+- **修正**: 上流のクエリ文字列をそのまま使う。`guff-pattern` の照合器に `BranchStmt` が無かったので足した。S1008 のコメントの判定と報告位置は、束縛した `if` ではなくブロックの要素（ラベルや外側のブロックを含む）を使う。
+- **見つかった別の欠陥**: `make([]int, 0, (0.0))` や `[]int{(1.0): 2}` で guff-ssa が panic し、そのパッケージの SSA 系の指摘が全部消えていた。括弧の中のリテラルは、型が `int` でも値は `Float` のまま記録される。go/ssa の `(*Const).Int64` と同じく `ToInt` を通す（`Const::int64`）。
+  - 上流 2.16.0 も `return make([]int, (0.0))` では nilness が panic し、実行全体が失敗する。guff は落ちずに続ける。fixture にはこの形を置いていない。
+- **測定**: 末尾の 2 文・ループの先頭・宣言と `if` の組を中心にした乱数の Go プログラムを、修正文込みの json で上流と比べた。3 セット、180 package・約 25,200 関数・上流 40,941 件で不足 0・余分 0。修正前は 1 セット目（13,723 件）だけで不足 2,592・余分 34。
+- **golden**: `staticcheck-pattern` に 102 keys を追加（修正前は 30 件不足・5 件余分）。fix tier の期待値も撮り直した。
+- **corpus**（consul・grafana・containerd を除く 124 repo、S1008・QF1006・QF1007・SA4006）: 修正前後とも 1,587 行で同一。命令数は k9s・loki・gitea（staticcheck 全 check）で差が ±0.2% 以内。
+
+### 2026-12-26 — misspell: パス・メール・URL の除去と `mode: restricted` を上流に揃える
+- **欠陥（全 mode）**: 綴りを調べる前に行からパスなどを消す処理（`notwords`）が上流と違っていた。
+  - パスかどうかは `/` の**直前の 1 文字**で決まる。guff は `/` 自身を見ていたので、`and/recieve` や `Canceled/Cancelled` の後ろの語を消していた。`(/x y)` と `[/x y]` の分岐には入らなかった。
+  - 行を改行なしで渡していたので、行末のメールアドレス（後ろに 1 文字要る）が消えず、誤報になっていた。行末のパスも同じ。
+  - Go の `\s` は ASCII だけ。Rust の `\s` は U+3000 や U+00A0 で URL を切っていた。
+- **欠陥（`mode: restricted`）**: コメントだけを調べていた。上流の `ReplaceGo` は、コメントに置換が起きた**行の全体**を調べ直すので、同じ行のコードの綴りも報告する。置換が URL の中や単語の途中でも引き金になる。また、guff は文字列リテラルの中の `//` と `/*` をコメントと数えていた。
+- **修正**: `RemovePath`・`ReplaceGo`・`recheckLine`・`genericReplacer.WriteString` をそのまま移植した。コメントの位置は `text/scanner` と同じ規則で求める（`comments.rs`）。置換エンジンは行や語をバイト列のまま扱い、`extra-words` と `ignore-rules` の大小変換は Go の 1 文字対 1 文字の規則に合わせた（`İ`・`ß`・`ᾳ`・`ſ`）。エンジンを行に掛けるのは、報告する語が見つかった行だけ。
+- **測定**: `/`・`@`・`.`・引用符・コメント記号・非 ASCII を混ぜた乱数の Go ソース（7 seed、460 package）を 4 設定（既定、restricted、UK と `extra-words`、restricted と `extra-words`）で上流 2.16.0 と比べた。上流 113,521 件で不足 0・余分 0。修正前は seed 1（10,036 件）だけで不足 729・余分 720。
+- **corpus**: 127 repo の `.go` 全 300,655 ファイルに上流の `Replace`・`ReplaceGo` と guff の `Replacer` を直接かけ、43,337 件が一致した。`guff run`（`locale: US`）で見ると、修正前との差は既定 +46 件、restricted は +37 件・−63 件。
+- **速度**: loki・gitea（misspell だけ）と k9s（repo config）で命令数の差は ±0.1% 以内。
+- **golden**: `misspell-notwords`（48 keys）と `misspell-notwords-restricted`（35 keys）。
+
+### 2026-12-26 — revive: 各ルールの visitor・スコープ・文言を上流に揃える
+- **経緯**: 上流の testdata、乱数の Go ソース、corpus で revive v1.17.1（golangci-lint 2.16.0）と全ルールを比べた。手書きの 11 package では上流 437 件に対し、不足 91・余分 94 だった。原因は次の 6 つに分かれる。
+  - **括弧**: 上流は `n.(*ast.CallExpr)` のように生のノードを見る。guff は至る所で `unparen` していた。上流が括弧を外すのは `redundant-test-main-exit` だけ。
+  - **届く範囲**: 上流の visitor は `return nil` で部分木を飛ばす（`identical-branches`、`flag-parameter`、`unconditional-recursion`、`deep-exit`、`datarace` など）。guff は共有の走査で全部見るか、逆に関数宣言の中しか見ていなかった。
+  - **スコープ**: `unused-parameter`・`unused-receiver`・`range-val-in-closure`・`datarace` は名前ではなく `ident.Obj` で照合する。複合リテラルのキーも、フィールドかどうかに関係なく、スコープにある名前として解決される。`for _ = range s` のように `Obj` が nil になる形も再現した（`parser_obj`・`parser_key_obj`）。
+  - **文言**: ソースの字面ではなく go/printer の出力（空の FileSet）で書く（`optimize-operands-order`、`unhandled-error`、`time-date` ほか）。`error-strings` は引用符を外した値で判定する。
+  - **型**: revive は自分で型検査をやり直す。`var-declaration`・`unexported-return`・`var-naming` などはその結果で決まるので、同じ手順で再現する（`revive_types.rs`）。
+  - **package 単位**: `package-comments` はテストファイルの package コメントも数え、パスが最小のファイルに報告する（golangci が渡す名前は絶対パスなので、`doc.go` の優先は効かない）。`blank-imports` のコメントは括弧つきの import でだけ spec に付く。
+- **生成ファイル**: revive は `// Code generated … DO NOT EDIT.` の行が**ファイルのどこかに**あれば、そのファイルを報告しない。`exclusions.generated: disable` でも `ignore-generated-header` を変えても同じ（2.16.0 で実測）。guff は設定がある時だけ飛ばしていたので、`generated: disable` の構成で大量の誤報が出ていた。
+- **`--fix`**: `range` の書き換え（`for i, _ := range s {` → `for i := range s {`）が未実装だった。上流は元の行を丸ごと置き換えるので、1 行に本体やラベルがあると壊れた Go になる。guff はその形では修正文を出さない（単体テスト `revive_range_fix_keeps_what_else_is_on_the_line`）。
+- **ルールごとの誤り**: `use-slices-sort` に Go 1.21 未満の除外が無い。`modifies-value-receiver` が slice・map の名前付き型を除外しない。`deep-exit` が `Example_x` を例と認めない。`argument-limit` が無名の引数も数える。`error-strings` の `arguments` と `file-length-limit` の `skip-comments`・`skip-blank-lines` が未実装。`line-length-limit`・`file-length-limit` は `bufio.Scanner` が読めない 64 KiB 以上の行で止まる。
+- **panic**: `//line` のあるファイルで修正文を作るとき、付け替え後の行番号で行頭を引いて落ちることがあった。別名の `//line` の下では、上流と同じく修正文を出さない。
+- **測定**: 乱数の Go ソース 7 組（1 組あたり重複を除いて 5.5 万〜23.5 万件）は、型検査に失敗する 1 package の `time-equal` を除いて差 0。corpus は 127 repo を修正前と比べ、出力が変わった 117 repo の 697 package（変わったルールを広く覆うように選んだ）を上流と比べた。上流 865,540 件に対し、修正前は不足 1,626・余分 449,761（大半は生成ファイル）。修正後の差は 8 件で、どれも revive の importer が第三者の型を読めないことによる（§6）。ほかに `package-naming` と `confusing-naming` は、上流が報告先を実行ごとに変える。
+- **速度**: loki・gitea・prometheus・k9s の命令数は、既定ルールと各 repo の config で ±0.5% 以内。全ルール有効では +0.9〜2.5%（go/printer での描画と `Obj` の解決）、実時間は同等以下。
+- **golden**: `revive-visitors`・`-go121`・`-default-rules`・`-args`・`-fix`・`-objects`・`-objects-go120`・`-length`・`-names`・`-names-regex`。
+- **対象外**: `atomic` と、`package-naming` が報告するファイルは上流が実行ごとに変わる。型検査に失敗する package の `time-equal` は揃えない（§6）。
+
+### 2026-12-27 — 設定ファイルの値を viper・mapstructure と同じ規則で読む。timeout の既定を無しにする
+- **症状**: golangci-lint が受け付ける設定で guff が exit 3 になり、1 件も lint しなかった。`run.go: 1.26`（引用符なし）、`run.timeout: 0`、`enable: errcheck`、`tests: 0`、`max-same-issues: "0"` など。`linters.settings.<linter>` の中では、値が 1 つでもこの形だとその linter の設定が全部既定に戻っていた。
+- **原因**: 上流は viper（v1.12.0）が mapstructure（mitchellh v1.5.0）を `WeaklyTypedInput` で呼び、フィールドの Go の型に合わせて変換する。guff は serde が YAML の型だけで判断していた。`crates/guff-lint/src/weak.rs` に mapstructure の `decode*` を serde の `Deserializer` として移植し、設定全体・linter 設定・formatter 設定をそこに通した。
+  - 文字列 → `[]string` は `,` で分割する（空白は残る）。`""` は空リスト。1 個の値・1 個の map はリストに包む。null のキーは無いものとして扱う。float → 文字列は指数なしの最短表記（`1.20` は `1.2`）。
+  - 型が `any` の値（`gosec.config`、revive の `arguments`、`gocritic.settings`、`govet.settings`）は変換しない。
+- **キー**: 設定全体を viper の `AllSettings`（`viper_settings`、gosec 用に移植済みだったもの）に通した。大文字小文字を区別せず、`run.tests: false` のような `.` 区切りも、文字列でないキー（depguard の `2024:`）も読む。リストの中の map のキーは viper が触らないので、mapstructure と同じく decode 時に大文字小文字を無視してフィールドに当てる。`<<: *anchor` は入れ子も含めて展開する（serde_yaml は自動では展開しない）。上流に無い別名 `exclusions.preset` は外した。
+- **goimports**: `local-prefixes` の要素を trim せず、空の要素も残す（`"a,"` は全ての import を local とみなす）。
+- **timeout**: 2.16.0 の既定は無制限（v1 は 1m）。guff は 1 分で exit 4 にしていた。文字列は `time.ParseDuration` の移植で読み、数値はナノ秒、0 以下は無制限。`--timeout` は設定値を、読む前に置き換える。
+- **`run.issues-exit-code`**: 設定ファイルの値を読んでいなかった（フラグの既定 1 が常に勝っていた）。
+- **測定**（2.16.0）: 手書きの設定 164 種で終了コードと出力を比べた。修正後に残る差は下の「残差」だけ。golden 全 706 case の config を機械的に弱い書き方へ変換（bool・数値を文字列に、文字列のリストを `,` 区切りに、要素 1 個のリストを map に、キーを大文字に）して guff で走らせ、元の config と同じ結果になった。例外は `gomodguard` の 1 case で、キーに `.` を含む map を `.` で分割する viper の規則により、上流でも結果が消える。
+- **golden**: `config-weak-types`。
+- **残差**: (1) `output.formats` の残差は次の項で解消。(2) `linters.settings`・`formatters.settings` の中に変換できない値（`check-blank: yes` など）があるときも上流は拒み、guff は警告して既定値で続ける。(2b) 不正な `run.timeout` を `guff linters`・`guff fmt` は指摘しない。(2c) misspell の v1 の別名 `ignore-words` を読む。(3) `min-complexity: -1` のような負の数は、その linter の設定を既定に戻す（警告あり）。
+
+### 2026-12-27 — `output.formats` と `--output.*` フラグを上流の `config.Formats` どおりに読む。`--color` を追加
+- **症状**: v2 の `output.formats.text.print-linter-name`・`print-issued-lines`・`colors` と `tab` の同名キーをどこも読んでいなかった（読んでいたのは v1 の `output.print-*` だけで、v2 の読み込みはそれを捨てる）。`--output.json.path=stdout` など CI でよく使う上流のフラグは、知らないフラグとして exit 3 になった。
+- **原因**: guff は v1 の「形式のリスト」の読み方を v2 の map にも使っていた。`crates/guff-lint/src/format/formats.rs` に上流の `Formats` を移し、設定にフラグを重ねてから `weak.rs` で decode する。フラグは値を decode の前に置き換えるので、設定側の値が不正でもフラグがあればエラーにならない。
+- **選び方**: `path` のある形式だけを出力する。`json: {}` や `tab: {colors: false}` は何も選ばず、全部空なら stdout に text。出力順は設定の順ではなく上流の固定順（text・json・tab・html・checkstyle・code-climate・junit-xml・teamcity・sarif）。相対 path は `GetBasePath`（既定は設定ファイルのディレクトリ）が基準で、guff は cwd 基準だった。
+- **エラー**: `formats` が map でない、値が変換できない、`--show-stats=yes` のように `strconv.ParseBool` が拒む値は exit 3。ファイルは全部開いてから印字するので、開けない path があれば何も印字しない。
+- **色**: `NO_COLOR`（空でない値）と `TERM=dumb` を見ていなかった。`--color always` でも `NO_COLOR` が勝つ（fatih/color の `color.New`）。色を付けるかは stdout だけで決まり、ファイルに書く text にも付く。
+- **印字**: tab は `text/tabwriter` の移植を使う（複数行の文言で列の揃え方が変わる）。text の `^` の字下げはバイト単位。
+- **`guff migrate`**: v1 の `output` をそのまま写していたので、書き出した v2 ファイルでは出力の設定が全部無効だった。上流の `toOutput` を移植した。
+- **フラグの重複**: `run` の値を取るフラグは、pflag と同じく最後の値が勝つ（clap は拒んでいた）。
+- **測定**（2.16.0）: 設定とフラグの組 102 通りで、終了コード・stdout・書き出したファイルを比べた（端末は pty で再現）。修正前は最初の 80 種のうち 55 種が違った。修正後の差は、`formats: json` のように壊れた設定にフラグを重ねた形だけ。上流は viper が Go の map を反復するので、同じ入力で受理と拒否が入れ替わる。guff は常に拒む。
+- **テスト**: `crates/guff-lint/tests/output_formats_test.rs`、`config_test.rs` の `migrate_rewrites_the_output_section`、`format/` の単体テスト。golden tier は JSON だけを比べるので case は無い。
+- **残差**: SARIF のツール名は意図的に `guff`。JSON の `Pos.Offset` は上流と 1 ずれることがある（以前からある）。`--color always` でも stderr のログには色を付けない。
+
+### 2026-12-27 — `--new*`・`--whole-files` などの `issues` フラグを追加し、差分フィルタを revgrep どおりにする
+- **症状**: `guff run --new-from-rev=HEAD~`（上流の help が CI で勧める形）は知らないフラグとして exit 3 になった。設定の `issues.new: true` は、変更の無い checkout で 0 件・exit 0 だった（上流は直前のコミットの変更を見る）。
+- **フラグ**: `setupIssuesFlagSet` を全部受け付ける（`-n`/`--new`、`--new-from-rev`、`--new-from-patch`、`--new-from-merge-base`、`--whole-files`、`--uniq-by-line`、`--fix=false`）。渡したフラグは空文字や false でも設定に勝つ。
+- **差分の取り方**（revgrep v0.8.0 の `GitPatch`）: `new` は「未 stage の変更か未追跡ファイルがあればそれだけ、無ければ `HEAD~` との差」。guff は staged と unstaged を足していた。git は作業ディレクトリで `--relative` を付けて動かす（guff はリポジトリの根）。サブディレクトリで根からのパッチを渡すと、上流と同じく 0 件になる。
+- **パッチの読み方**（`linesChanged`）: 形式より緩い上流の読み方をそのまま移した。`\ No newline at end of file` も 1 行と数えるので、後ろの行番号が 1 ずれる。4096 バイト以上の行は末尾しか見えず、追加行と認識されない。引用符つきのパス（非 ASCII の名前）は一致しない。
+- **その他**: typecheck の指摘は差分の外でも残す。`GOLANGCI_DIFF_PROCESSOR_PATCH` を読む。json に `HunkPos` を出す。パッチが取れないときの警告を上流の文言にした（指摘は全部残る）。
+- **symlink 下の作業ディレクトリ**（macOS の `/tmp`）: 上流は実体のパスからの相対で照合するので、どの指摘も差分に一致せず 0 件になる。guff は残していたが、上流に合わせた。
+- **`--fix` と formatter**: guff は `--fix` のとき、formatter を対象の全ファイルにかけ直していた。差分の外・`exclusions` で除外・`//nolint:gofmt` のファイルまで書き換えていたことになる。上流の Fixer と同じく、フィルタを通った formatter の指摘があるファイルだけを整形する（`fix.rs`）。
+- **formatter の指摘のパス**: `./a.go` のまま比べていたので、`uniq-by-line` が同じ行の他の linter の指摘と重複とみなさず、`--path-mode abs` でも相対で出ていた。絶対パスに揃えた。
+- **`--watch`**: 対象外のファイルの変更でも、待たずに次の lint を走らせていた。待ち続けるようにした。
+- **測定**（2.16.0）: 実際の git リポジトリで 59 通りを比べ、指摘・`HunkPos`・終了コード・警告・`--fix` 後のファイルが 57 で一致（guff は `--fix` 以外を cold と warm の両方で）。残る 2 件は、不正なフラグ値の文言と、下の残差。パッチの読み取りは乱数のパッチ 4,000 本で revgrep 本体と完全に一致。formatter 3 種を有効にした OSS 10 repo では余分な指摘が 5 件減り、増えた差は無い。5 repo の写しで `--fix` した結果は全ファイル一致（gotify は修正前 53 ファイルが違った）。
+- **テスト**: `crates/guff-lint/tests/new_issues_test.rs`（同じテストを上流のバイナリでも走らせて期待値を確かめた）と `diff.rs` の単体テスト。golden tier は git リポジトリを持たないので case は無い。
+- **残差**: 競合マーカー（`<<<<<<<`）の残ったファイルで、上流は typecheck を `a.go:1` にも 1 件出し、guff は出さない（`--new` と無関係で、以前からある）。上流の `run` の残りのフラグは後の項で対応した。
+
+### 2026-12-27 — formatter の指摘を変更箇所ごとに出し、「ファイルごとに 1 件」は後ろの段で絞る。gci は常に gofmt を通す
+- **症状**: `act` に既定の linter と gofumpt・gci・golines を掛けると guff だけ ST1005 が 18 件多い。gorm・echo でも差が出ていた。
+- **原因 1（上限の位置）**: 上流の formatter は変更箇所ごとに指摘を作り、`MaxPerFileFromLinter` が `UniqByLine` の後で 1 件に絞る。guff は指摘を作る時点で最初の 1 件だけにしていた。その結果、(a) 2 件目以降が占めるはずの行に、名前順で後ろの linter の指摘が残る、(b) 最初の行が他の linter・`//nolint`・除外規則・差分フィルタで消えると、ファイルの指摘が丸ごと無くなる。`runner.rs` は全部を返し、`IssueFilter::apply_with_fixer` で絞る。`--fix` では上流どおり絞らない。
+- **原因 2（gci）**: 上流の wrapper は gci の結果を必ず `format.Source` に通す。guff は import が 1 個以下のファイルをそのまま返していたので、整形されていなくても報告しなかった。`guff fmt` と `--fix` も同じ。format cache の schema を v3 に上げた（鍵に実装の版が入らないため）。
+- **原因 3（nolintlint）**: `//nolint:gofmt` のように formatter を指す未使用の directive を報告していなかった。有効な linter の集合に formatter が入っていなかった。
+- **測定**（2.16.0）: 乱数で作った Go ファイルを formatter 1〜4 種の組で比べた。4 seed × 480 ファイルで差は 0（1 seed で約 8,700 件。修正前は 12 組すべてに差があった）。OSS 10 repo（cobra・echo・gin・gorm・gotify・logrus・fx・stern・goose・act）も差 0。`--new-from-rev` と `--fix` の 5 形も一致し、修正前は 2 形が違った。
+- **golden**: `formatters-per-hunk`・`gci`（gci には case が無かった）。差分フィルタとの組み合わせは `new_issues_test.rs`。
+- **罠**: anchored diff は一度しか現れない行だけを目印にする。同じ行を並べて間隔を空けた fixture は 1 つの変更にまとまり、何も測らない。
+- **残差**: `//line` のあるファイル。(1) 途中の `//line b.go:100` より後ろの変更を、上流は `b.go:109` のような調整後の位置で出し、guff は元のファイルの行で出す。(2) package 句より前の `//line` で名前のファイルが無い、または行の補正が負になると、上流は exit 3 で落ちる。guff は報告を続ける。
+
+### 2026-12-27 — `run` の残りのフラグ（`--tests`・`--enable-only`・`--fast-only`・`--path-prefix`・`-v` など）を受け付ける
+- **症状**: `golangci-lint run -v --allow-parallel-runners` のような CI の行を guff に置き換えると、知らないフラグとして exit 3 になり 1 件も lint しなかった。設定の `linters.fast-only: true` はどこも読まず、型検査の要る linter も走っていた。
+- **読み込みの順序**: 上流は「設定を decode → フラグを重ねる → `--enable-only` で `linters` と `formatters` を置き換える → 検証」の順に進む。guff は設定の検証が先だった。`ConfigFile::apply_linter_flags` を検証の前に置いたので、置き換えられる側のリストが不正（未知の名前、formatter 名、未知の `default`）でも `--enable-only` があれば走る。設定に `typecheck` があるときだけは、上流と同じく拒む。設定ファイルが無いときは `version: "2"` だけの設定として同じ経路を通す。
+- **フラグに隠れた値**: viper はフラグがあれば設定の値を decode しない。渡されたフラグに対応するキーを decode の前に落とす（`load_config_under_flags`）。`tests: maybe` に `--tests=0` を渡しても動く。
+- **`--fast-only`**: `enable` で足した linter も含め、最後に `fast` の集合だけを残す。formatter は残る。全 linter に掛けたときの集合が上流と一致する。
+- **`path-prefix`**: `filepath.Join` と同じく正規化する（`x//y`・`./d`・`../up`）。`path-mode: abs` では付けない（guff は付けていた）。
+- **その他**: 未知の `linters.default`／`--default` を拒む（黙って standard で走っていた）。`-E`・`-D`・`--build-tags` の値は pflag と同じく CSV の 1 行として読む（`-E ""` は何も足さない）。`guff linters` は非推奨の linter を最後に `[deprecated]` 付きで並べ、`ginkgolinter` が 2 回出るのを直した。
+- **`-v`**: 使った設定ファイル・有効な linter・所要時間を stderr に出す。上流のログの文言には合わせていない。
+- **測定**（2.16.0）: 設定とフラグの組 246 通りで、終了コード・指摘・stdout を cold と warm の両方で比べた。修正前に違った組の大半はフラグの拒否だった。修正後に残る差は下の「残差」だけ。
+- **Windows の `uniq-by-line`**: nolintlint だけがファイル名を `/` 区切りで持つので、同じ行の他の linter の指摘と重複とみなされず両方出ていた（以前からある。このテストの windows job で見つかった）。区切りを揃えて比べる。
+- **テスト**: `crates/guff-lint/tests/run_flags_test.rs`。golden tier はフラグを渡せないので case は無い。
+- **残差**: (1) ~~`formatters.exclusions.paths` を正規表現として照合していない~~（次の項で解消）。(2) `--path-mode=rel` は上流では不正だが、guff は以前から受け付ける。(3) 非推奨フラグの知らせは stderr に出す（上流は stdout で、`--output.json.path=stdout` と混ざる）。(4) profile 用の 3 つのフラグはファイルを書かない。(5) ~~`linters --json` は無い~~（2026-12-28 に解消）。(6) ~~`guff-plugin` に読み込みモードが無いので、module plugin は `syntax` のものも `--fast-only` で外れる~~（2026-12-28 に解消）。
+
+### 2026-12-27 — `formatters.exclusions.paths` を正規表現として照合し、不正な正規表現の設定を拒む
+- **症状**: `paths: ['a\.go']`・`['^sub/']`・`['_gen\.go$']` が効かず、`guff fmt` と `run --fix` は除外したはずのファイルを書き換えていた。照合は部分文字列か `*` だけの glob で、相手のパスも引数の書き方のままだった。
+- **`run`**: 上流の `handleFormatterExclusions` と同じく、有効な formatter を `linters` に持つ除外規則に変える。`--enable-only` より前なので、formatter が外れても規則は残る。他の linter の指摘は残り、除外された指摘を指す `//nolint:gofmt` は未使用になる。
+- **`fmt`**: `GetBasePath`（既定は設定ファイルのディレクトリ）からの相対パスに当てる。`fmt sub`・`fmt ./a.go`・絶対パスのどれでも同じ。stdin は除外しない。
+- **不正な正規表現**: 除外規則・severity 規則・`formatters.exclusions.paths` は設定エラー、`linters.exclusions.paths`／`paths-except` は `run` がパッケージを読んだ後のエラーにした（どれも exit 3）。「Go と Rust の方言が違うので移植しない」とあったが、SA1000 用に移植済みの Go の構文解析器を使えば、拒む条件も文言も上流と同じになる。
+- **`fmt` の検証**: 設定全体を `run` と同じく検証する。`linters.enable: [gofmt]` や `path-mode: rel` を黙って受け付けていた。
+- **基準ディレクトリ**: 設定ファイルが symlink なら、上流はリンク先のディレクトリを基準にする。guff はリンクの置き場所を使っていて、`run` のパスの表示と除外規則もずれていた。`relative-path-mode: gomod` をモジュールの外で使うと、基準は `/dev`（`go env GOMOD` が `/dev/null`）。
+- **測定**（2.16.0）: 設定・引数・作業ディレクトリの組 725 通りで、終了コード・指摘・エラー文・書き換わったファイルを比べた。違いは 391 から 51 に減り、50 は下の残差、1 はエラー文の中のコマンド名。symlink の設定・作業ディレクトリの 384 通りは差 0。`formatters.exclusions.paths` を持つ OSS 79 repo の `fmt -d -E gofmt` は 77 が一致し、残る 2（tailscale・woodpecker）は除外ではなく go1.27 の gofmt の字下げの違い。
+- **テスト**: golden `formatters-exclusion-paths`、reject tier に 6 case、`formatter_exclusions_test.rs`。
+- **残差**: Go が受け付けて Rust の `regex` が受け付けない正規表現（`\Q…\E`・`a{,2}`・`[[]`・`[a&&b]`）は、警告を出してその規則を無視するか、違う意味で照合する（除外規則全般で以前からある）。`warn-unused` は未実装。`fmt` は `run.go: "1.99"` や型の違う `linters.settings` を拒まない（上流と逆、以前から）。~~`-E gofmt,gofumpt`・`-E ""` を受け付けない~~（2026-12-28 に解消）。
+
+### 2026-12-27 — `gofmt.rewrite-rules` をプロセス内で実行する
+- **症状**: ルールがあると、ファイル×ルールごとに PATH の `gofmt` を起動していた。結果がその Go の版で変わり（go1.26 では tailscale と woodpecker の指摘が 1 件ずつ欠ける）、`gofmt` が無ければ指摘 0 件のまま `fmt` が exit 0 で終わる。`pattern` が空のルールは黙って捨てていた。
+- **移植**: `cmd/gofmt/rewrite.go` を `crates/guff-ast/src/rewrite.rs` に。上流は reflect で全フィールドを歩くので、照合はノードの種類・自前の値・子の数を比べてから子を `for_each_child` の順に比べ、置換は `inspect` と同じ順の可変走査 1 つで行う。`simplify` の `match(nil, …)` も同じ関数にした。
+- **コメント**: 上流の `CommentMap` はポインタが鍵なので、置き換えた木では使えない（同じ番地に別のノードが来る）。元の木での通し番号で対応付け、置き換えた範囲の番号を持つコメントだけを落とす。
+- **比較で見つけた printer などの欠陥**: (1) `node_sizes` の鍵が位置だけで、同じ位置のノードを取り違えた。(2) タグ・ラベル・関数名・パッケージ名の前で位置を設定せず、直前のコメントが後ろへずれた（ルール無しの gofmt でも起きる。k6 の生成ファイルで実測）。(3) `distanceFrom` の負の値を 0 に丸めていた。(4) `node_pos`／`node_end` の `Field` が doc とコメントを含み、`CommentMap` の対応付けが Go と違った。
+- **測定**（golangci の `gofmt.Source` を go1.27.5 で直接呼んで比較）: OSS の `.go` 299,653 本に `interface{}`→`any` と `a[b:len(a)]`→`a[b:]` を掛け、書き換わった 35,008 本を含めて一致（1 本は (2) の修正後）。癖の強い 28 通りのルール×9,988 本と、トークンの間にコメントや改行を無作為に挿した 15,464 本×6 通りも、上流が panic する組を除いて差 0。`rewrite-rules` を使う 7 repo の `fmt -d -E gofmt` は本文まで一致。
+- **速度**: nomad の `fmt -d` は 11.6 秒 → 0.71 秒。ルールが無いときは 0.63 秒のまま（命令数 +0.3%）。
+- **テスト**: 上流 testdata の `rewrite*` 10 組と `crates/guff-ast/tests/gofmt_rewrite.rs`、`compat/fmt` の `gofmt-rewrite-shapes`・`gofmt-comment-positions`。
+- **残差**: ワイルドカードが入らない場所に当たると（`f(a)` → `x.a` で `a` が呼び出し）、上流は panic で落ちる。guff はそのファイルのエラーにする。インターフェースのメソッドの型を関数型以外に変えるルールも同じ（そのまま印字すると、メソッドが埋め込み型に化けて書き込まれる。セルフレビューで発見）。`continue` のようにラベルの無い分岐文を置換側に書くと上流は nil 参照で落ち、guff は普通に置き換える。`GUFF_NATIVE_FMT=0` では従来どおり `gofmt` を起動する。
+
+### 2026-12-27 — `run` の formatter と lister を、`go list` が読むファイルに揃える
+- **症状**: `run` の formatter は引数のパスからディレクトリを歩いていて、パッケージかどうかを見ていなかった。`run --fix` は `_u/`・`testdata` 起点・入れ子モジュール・go.mod の無いディレクトリのファイルまで書き換え、`./o...` のような部分一致では 1 件も出さず、パッケージ外の壊れた `.go` 1 つで exit 3 になった。
+- **formatter**: 上流の formatter は `pass.Files` を回す analyzer。検査はこれまでどおり load と並行に始め、終わってから root の `go_files` だけを残す。歩いて見つからなかったファイル（部分一致・symlink・`node_modules`・明示した build 制約外のファイル）はその時に検査する。構文エラーは、そのパッケージの `typecheck` に任せる。
+- **native lister**（全 linter に効く。上の比較で見つかった）: `search.MatchDirs` に合わせた。(1) `node_modules` を飛ばしていた（Go にその規則は無い）。(2) go.mod の `ignore`（go1.25）を見ていなかった。(3) `./_u/...`・`./testdata/...` を起点として受け入れていた。(4) 入れ子モジュールを自分のモジュールのパッケージとして扱っていた。(5) package 名が 2 つあるディレクトリを黙って落としていた（上流は `typecheck`）。(4)(5) は `go list` に任せる。
+- **ヘッダーの壊れたファイル**（独立レビューで発見）: `package` 句の読めない `.go`（`pakage p`・先頭の衝突マーカー・空ファイル）を lister が黙って落とし、formatter のエラーも「読み込まれていないファイル」として捨てたので、壊れたパッケージが exit 0 で通った。`header_is_plain` で package 句と import を厳密に読み、少しでも怪しければ `go list` に任せる。`tests: false` でも root のテストファイルのヘッダーは読む（`go list` も読んでエラーにする）。依存先のエラーも同じ。
+- **2 回目の実行で `typecheck` が消える**（main から。上の比較で発見）: 正常なファイルと構文エラーのファイルが同居するパッケージは、構文だけを見る linter（misspell など）の構成だと 2 回目に exit 0、formatter があると exit 3 になった。issue cache が構文エラーを覚えていなかった。`unparsed` を記録し、そういう root は検査し直す。
+- **エラーのある `go list` の答えはキャッシュしない**: エラーはファイルの中身を引用するのに、鍵はファイル名しか見ないので、次の編集のあとも古いエラーが出る。
+- **listing のキャッシュ**: 鍵に go.work の全モジュールの go.mod を入れ、`./o...` は `o` の親から歩く。鍵を作る走査は symlink のディレクトリを辿らない（pnpm の `node_modules` は互いにリンクしていて、終わらなくなる。セルフレビューで発見）。`ignore` で走査を省くときは、起点を含むモジュールの go.mod を見る（最初の版は cwd の go.mod を見ていて、go.work の別モジュールに足したパッケージが一覧に出なかった。独立レビューで発見）。`go list` の答えのキャッシュは中のファイルを検証し直さないので、`ignore` されたディレクトリ・入れ子モジュール・symlink の先も鍵に入れる（import で一覧に入る）。省くのは `ignore` された `node_modules` だけ。
+- **測定**（2.16.0）: 17 種の木・引数・linter の組 428 通りで、終了コード・指摘・`--fix` で変わったファイルを cold と warm の両方で比べた。違いは 200 通り余りから 10 通りに減った。OSS 125 repo（gofmt＋misspell）の出力は 124 が前と同じで、残る teleport も指摘は同じ（`go list` に落ちなくなった）。
+- **測定（ヘッダー）**: 壊れ方 41 種 × 置き方 6 種 × linter 3 種など 1,230 通り。違いは 549 → 131、cold と warm の食い違いは 126 → 0。
+- **速度**: prometheus・kubernetes とも遅くなっていない。6,000 ディレクトリの `node_modules` がある木は cold 9 → 69 ms、warm 11 → 39 ms（`go list` は 320 ms）。`ignore ./node_modules` を書けば歩かない。
+- **テスト**: golden・fix `formatters-loaded-files`、`crates/guff-lint/tests/loaded_files_test.rs`、`native_list.rs` の `wildcard_follows_match_dirs`。
+- **残差**（10 通りの内訳）: (1) package 句の前に `//line x.y:N` があるファイルの formatter の指摘は、上流では行 1 になる（4 通り）。(2) go.mod の無いディレクトリで `run .`・`run ./b` を型の要る linter と使うと、上流は exit 5、guff は `go list` の失敗で exit 3（4 通り）。(3) 構文エラーのあるパッケージで型の要る linter を使うと、上流は `# pkg` で始まる `typecheck` をもう 1 件出す（2 通り）。このほか、`...` だけの引数は上流では標準ライブラリまで対象になる（比べていない）。
+- **残差（ヘッダー、131 通り）**: 115 通りは変更前から `go list` に任せても同じ（コンパイラの文言の `typecheck` が 1 件欠ける・`other declaration of` の行が無い・`package _` を型の要る linter でもエラーにしない・Go ファイルが 1 つも残らないパッケージのエラーを上流は `typecheck` か exit 7 にする、など）。残り 16 通りは不正な `#cgo` 行を lister が見ないもの。
+- **鍵の残差**: `go list` に任せる構成では、サブディレクトリから `...` を渡したときの cwd の外と、go.work の別モジュールを import path で指すパターン（`example.com/y/...`）が鍵に入らず、足したパッケージが出ない（この変更の前から）。`ignore` されたディレクトリに、`require` したモジュールと同じ import path のパッケージを後から作った場合も気付かない（`go` では曖昧な import のエラー）。build 制約で全ファイルが外れたディレクトリは native の一覧に載らないので、制約を消しても、ファイルの増減があるまで気付かない。`go list` に任せた一覧は、エラーが無ければ import を足しても古いまま（`run a.go` など）。`replace => ../x` の先の import の編集も同じ（どれもこの変更の前から。セルフレビューでコードを読んで見つけた）。
+- **その他の残差**: root でない依存先の、壊れたテストファイルのヘッダーは見ない（`go list` は依存先のエラーにする）。
+
+### 2026-12-27 — cgo パッケージを編集しても、2 回目以降の実行が編集前のコードを解析していた
+- **症状**: `import "C"` のあるパッケージは、一度 lint すると、次からは編集が反映されなかった。足した指摘が出ず、直した指摘が残り、cgo の失敗を直しても `typecheck` が出続ける。`GUFF_CACHE` を消すまで直らない。
+- **原因**: cgo パッケージの `CompiledGoFiles` は 2 本目の `go list -compiled -test` で取り、答えをキャッシュする。その照合は「載っているファイルが存在するか」だけだった。cgo が古いソースから作ったファイルは編集後も GOCACHE に残るので、必ず一致する。
+- **修正**: 答えと一緒に、パッケージのディレクトリにある `go/build` の対象ファイル（`.go`・`.c`・`.h`・`.s`・`.swig` など）の大きさ・時刻・内容のハッシュを記録して照合する。時刻だけが動いたファイルは内容で比べる。記録は `go list` を起動する前に取るので、取得中の編集も次の実行で気付く。module cache と GOROOT は issue cache と同じ述語（`immutable.rs`）で省く。
+- **鍵**: import path とディレクトリの組を入れた（`replace`・go.work・`vendor/` の付け替え）。`CC`・`CGO_*`・`PKG_CONFIG*` と `go env -w` のファイルも入れた。
+- **失敗した答えは保存しない**: cgo が失敗したパッケージ（自分のものは test variant も）と、それを import するパッケージは、`CompiledGoFiles` が空で返る。直るきっかけは C ライブラリのインストールのように記録の外にあり得る。上流も毎回 `go list` を呼ぶ。
+- **測定**: 編集の形 20 種 × native／`GUFF_NATIVE_LIST=off` の 40 通りで、編集後の warm・その次の warm・空のキャッシュの cold を比べた。食い違いは 25 → 0。無編集と時刻だけの変更は hit のまま。
+- **測定（OSS）**: cgo を使う OSS 19 repo を、変更前後のバイナリで cold・warm・warm と走らせた（errcheck・staticcheck）。指摘は全 repo で前後同じ。16 repo は hit のままで、warm の時間は揺れの範囲。答えが保存されなくなったのは、手元で cgo が失敗する kubevirt（libvirt が無い）・milvus・datadog-agent（ビルドで作るヘッダーがまだ無い）の 3 つで、warm が 0.4〜0.9 秒ほど伸びた。
+- **テスト**: `crates/guff-lint/tests/cache_cgo_edits_test.rs`（e2e）と `golist.rs` の単体テスト 3 本。golden は cold しか測らないので case は無い。
+- **残差**: ディレクトリの外のヘッダー（`-I${SRCDIR}/../include`、システムのヘッダー）の変更には気付かない。`go build` 自身のキャッシュも追跡しないので、上流も同じ。C コンパイラを同じ `CC` のまま入れ替えた場合も気付かない（こちらは `go` は気付く）。`GUFF_NATIVE_LIST=off` で、cgo パッケージの依存先に解決できない import を足した場合は、`go list` の答えのキャッシュが古いままなので文言が違う（鍵の残差、前の項）。
+- **別の欠陥（以前から）**: `//go:embed` の対象が無いパッケージの `typecheck` が 2 回目の実行で消える。次の項で修正。
+
+### 2026-12-27 — パッケージのエラーの `typecheck` が、2 回目以降の実行で消えていた
+- **症状**: `//go:embed` の対象が無い・本体の無い関数・不正な `//go:debug` のあるパッケージは、1 回目は上流と同じ `typecheck` だけが出るのに、2 回目からは消え、他の linter の指摘に変わる（指摘が無ければ exit 0）。OSS では alertmanager・argo-workflows など、UI をビルドしていない checkout で起きる。
+- **原因**: native lister の一覧キャッシュ（`native_cache.rs`）にエラーの置き場が無く、保存するときに捨てていた。
+- **修正**: エラーのあるパッケージを含む一覧は保存しない。エラーごと保存すると、対象のファイルを作っても古いエラーが残る（`go list` の答えのキャッシュと同じ扱い）。
+- **後からエラーになる場合**: 照合していたのは `.go` のヘッダーだけなので、エラーの無い一覧を保存したあとの変化を見落としていた。足した照合は 3 つ。(1) `//go:embed` のパターンごとに、解決できるか（できなければその理由）。(2) 本体の無い関数を含むパッケージは、全 `.go` の内容と、`.s`・`.c` などのファイル名（`.s` か別ファイルの `//go:linkname` があれば合法になる）。(3) 鍵に「export data を使う load か」。構文だけの linter で作った一覧は、本体の無い関数を調べていない。
+- **測定**: 16 種の木と編集・引数・linter の組を native／`GUFF_NATIVE_LIST=off` の両方で走らせた 378 通りで、編集後の warm と空キャッシュの cold を比べた。食い違いは 65 → 26 で、native は 0。cold は上流 2.16.0（毎回空のキャッシュ）と 126 通り中 124 が一致し、残る 2 は依存先の本体の無い関数（`could not import`、既知の未移植）。
+- **上流の warm**: 上流も、エラーが無い状態でキャッシュしたあとに embed の対象を消すと `typecheck` を出さない。guff は cold の結果に合わせた。
+- **測定（OSS）**: 125 repo を misspell だけで cold・warm・warm と走らせた。cold の出力は全 repo で変更前と同じ。変更前は alertmanager・argo-workflows・gotify・ollama・woodpecker の 5 つで 2 回目に `typecheck` が消えていて、すべて直った。この 5 つは毎回一覧を作るので、warm が 0.01〜0.25 秒延びる。ほかの repo の hit は変わらず、warm の時間の差は交互測定で 0〜2%（prometheus・gitea は 0%、loki は 1.8%）。embed の対象が 1 万ファイルある合成の木では 10 → 30 ms（対象を毎回歩くため）。
+- **テスト**: `crates/guff-lint/tests/cache_load_errors_test.rs`（e2e 5 本）。golden は cold しか測らないので case は無い。
+- **残差**: `GUFF_NATIVE_LIST=off` と、native lister が `go list` に任せる構成では、エラーの無い答えを保存したあとに embed の対象を消しても気付かない（上の 26 通りのうち 24。残る 2 は import を足す形で、前からある鍵の残差）。`go list` の答えも native と同じように、載ったファイルを検証し直すのが本筋。
+
+### 2026-12-27 — goimports・gci・gofumpt の整形回数を上流に揃え、gofumpt の移植の食い違いを直す
+- **症状**: go/printer は 1 回では固定点にならない形があり（`[ // c` の改行など）、上流が 2 回整形する formatter でも guff は 1 回だった。`fmt` と `run --fix` が書くバイトが違う。
+- **上流の回数**: goimports は常に 2 回（`formatFile` の印字と `format.Source`）。gci は import が 1 個以下なら 1 回、2 個以上なら並べ替えの有無によらず 2 回。gofumpt は `format.Node` なので、括弧付きの `import (` があれば 2 回、無ければ 1 回。2 回目の再パースに失敗したファイルは上流もエラーにする（`run` は exit 3、`fmt` は警告して次へ）。
+- **2 回目を省く条件**: goimports と gci は 1 回目が入力と同じなら省ける。gofumpt はそれだけでは足りない（gofumpt の規則が行の表を変えた、import が未整列、import の中にコメントがある、のどれかで 2 回目が変わる。整列だけをずらした 4,545 本中 769 本で実際に違った）。
+- **比較で見つけた gofumpt の食い違い**: (1) 規則の前に import を整列していた。共有パースの経路でも、先に走る gofmt が木を整列させていたので、入力が gofmt 済みのときだけ共有する。(2) `var x = y` を `x := y` にした文へ代入の規則を掛けていた（`astutil.Apply` は置き換えたノードを歩かない）。(3) 複数行の条件の例外が `else` のブロックに効いていなかった。(4) `balance-calls` が `go` と `defer` の呼び出しに効いていなかった。(5) import の整列は宣言ごとに行う。(6) 代入の改行の規則を、右辺の括弧を外した後に掛けていた（`a := (改行 b)`）。
+- **パーサ**: 括弧の無い `import` の spec に宣言の doc を付けていた。gci が `import` の文字ごと切り出し、`// doc` の付いた単独の import が 2 つ以上あると run 全体が exit 3 になっていた。`ImportSpec.end_pos` も go/parser は設定しない（`import "C"` の直後の `import (` の前に空行が入らない原因）。goimports は、この doc のせいで組み直した文字列の再パースに失敗し、結果としてシステムの `goimports` に任せて正しい答えになっていた。セルフレビューの指摘で、コメント付きの単独の import を動かすときは明示的に任せるようにした。
+- **測定**: 上流の関数を go1.27.5 で直接呼び、出力のバイトを比べた。トークンの間にコメントや改行を挿した 28,228 本、その gofmt・gofumpt の出力、import をずらした 4,545 本、import 宣言を乱数で作った 12,000 本、GOROOT と OSS の 38,595 本。gofumpt（`extra-rules` の有無）は差 0、gci は下の残差の 91 本だけ、共有経路も単独と同じ。例外は types2 の testdata 2 本で、gofmt でも違う（以前から）。
+- **速度**: formatter だけの run（prometheus・loki・syncthing）で命令数 +1.5〜7.1%、wall の差は 0.02 秒以内。3 repo × 3 構成の指摘は前後同じ。
+- **テスト**: `compat/fmt` に 22 case（`twice-*` は回数ごとの対照付き）、共有経路は `shared_answers_match_each_formatter_alone`。format cache の版を v4 に上げた。
+- **goimports の無い環境（`format_only`、レビューの指摘）**: 上の「明示的に任せる」が cgo の前文まで「移せないコメント」とみなし、PATH に `goimports` が無いと cgo ファイル 1 つで run 全体が exit 3 になっていた。移せるかどうかの判定は `can_reconstruct` にまとめた。動かす import が無ければ gofmt だけにし、移せない形はエラーにせず import を書かれたまま残す（import の指摘は落ちるが run は続く）。宣言の間のコメントは、消さずにシステムの `goimports` に任せる。空の `import ()` は上流どおり消す。cgo を混ぜた乱数の 12,000 本を `imports.Process`（`FormatOnly`）と比べ、一致は 3,714（main）→ 7,446、エラーは 1,197（main）→ 0、main で一致していて外れたものは 0。残る 4,554 本の多くは、並べ替えや結合を見送ったもの。
+- **残差**: (1) goimports は import を文字列で組み直しているので、整列や追加のときに `import ( // c` のようなコメントが**消える**。変異 26,882 本で 2,106 本（変更前は 2,585 本）、使う import を複数の宣言に分けた乱数の 12,000 本で 2,489 本（変更前は 4,520 本）が違う（ほかに 5,469 本はシステムの `goimports` に任せる。変更前は 3,438 本）。`sortimports.go` と `astutil` の移植が要る（→ 同日の次の項で移植）。(2) gci で 13 個以上の import に名前もパスも同じものがあると順序が違う（Go の `sort.Sort` は安定ではない）。(3) `var`・`const`・`type` の単独の spec には、パーサが今も宣言の doc を付ける。
+
+### 2026-12-27 — goimports の import の並べ替え・結合・追加・削除を、上流と同じ構文木の操作にする
+- **症状**: `run --fix` と `fmt` が、import を動かすときにコメントを消したり別の import に付けたりしていた。`import ( // c`、宣言の間のコメント、削除する import の行末コメントなど。import の文字列を切り貼りして組み直していたため。
+- **修正**: `native/goimports/apply.rs` に `apply`・`AddNamedImport`・`DeleteNamedImport`・`mergeImports`・`sortImports`・`addImportSpaces`（x/tools v0.53.0）を移植した。上流は import の位置と行の表を書き換えて go/printer に置き場所を決めさせるので、結果は位置の計算どおりになる（`goimports-add-to-none` の `)        // F doc` のような見た目も上流のまま）。文字列での組み直しと `can_reconstruct` は削除した。
+- **外部の `goimports` に任せる範囲が減った**: コメント付きの import と cgo のファイルは自前で答える。残るのは、第三者の import が未解決のとき（`C.CString` のような大文字の C の名前も、上流は同じ探し方をする）と、下の「別のモジュール」。
+- **追加と削除が同時に出るとき**: 上流は `!hasDeleteFix(fixes)` で最初の結果を捨て、実際のパッケージ名を読んで計算し直す。使われていないように見える import が、探している import そのもの（`".../log/def"` が package `log`）のことがあり、そのときは名前を書き足すだけになる。guff はこの段を持っていなかった。datadog-agent の 2 ファイルがこの形で、変更前は文字列の組み直しが偶然正しい行を指していた。同じモジュールと、その中の入れ子モジュールは自前で名前を読む。別のモジュールは外部に任せる。開発機の `goimports` は v0.48.0 でこの規則が無く、任せると古い答えが返った。
+- **「することが無い」の判定**: 整列済みの並びでも、上流は 1 行目に畳むので、直後の行のコメントとの間に空行が入る。`)` の後ろのコメント（`"os") // foo`）も動く。`imports_need_work` はこれらを「仕事あり」にする。
+- **測定**（上流の関数を go1.27.5 で直接呼び、バイトを比較）: 違うものは、`//line` で上流が止まらないか落ちる入力を除いて 0。
+
+| 入力 | 本数 | 変更前に一致 | 変更後に一致 |
+|---|---|---|---|
+| 複数の宣言・cgo・第三者（`imports.Process`） | 12,000 | 1,543 | 12,000 |
+| 使う import を宣言に分けた乱数（同） | 12,000 | 4,042 | 12,000 |
+| 実ファイルにコメント・改行を挿した変異で、自前で答えるもの（同） | 21,433 | 19,459 | 21,433 |
+| 同じ変異（`FormatOnly`） | 22,420 | — | 22,420 |
+| 詰まった括弧・コメントの乱数（`FormatOnly`） | 12,000 | 3,944 | 12,000 |
+| GOROOT と OSS の抽出（`FormatOnly`） | 30,000 | 29,978 | 29,999（残る 1 本は types2 の testdata、パーサの寛容さ） |
+| 追加と削除の組（同じモジュール内） | 自前で答える 150 | 86 | 150 |
+
+- **corpus**: goimports だけの設定で 127 repo の出力は変更前後で同じ。命令数は loki +0.2%、cilium +0.1%。
+- **テスト**: `compat/fmt` に 14 case、`native::goimports` の単体テスト。整形キャッシュの版を v6 に上げた。
+- **`//line`**: 上流は import の前や中に大きい行番号の `//line` があると、`sortSpecs` が無限にログを出し続けるか、`MergeLine` で落ちる。guff は行を畳むのをやめて答えを返す。
+- **残差**: (1) 別のモジュールの import が絡む追加と削除は、外部の `goimports` の版に左右される。無ければ、読めない名前をパスから推測して答える（変更前と同じ答え）。別モジュールでパスと違う名前のパッケージ（`.../odd` が package `strange`）を使っていると推測では解けず、import の指摘は落ちる（変更前も同じ）。(2) 兄弟ファイルが使う別モジュールの実際の名前は読まず、パスから推測した名前で候補を選ぶ。
+- **`goimports` の無い環境（レビューと CI の指摘）**: 初版は、別モジュールの無名の import が 1 つあるか `go.mod` が無いだけで、追加と削除の両方があるファイルを外部に任せた。PATH に `goimports` が無いと `format_only` に落ち、変更前は出ていた `"os"` → `"fmt"` のような指摘まで消えていた。外部が無いときは `format_alone` が答え、標準ライブラリだけなら `go.mod` が無くても自前で答える。あわせて、推測名で解けない名前が残ったときも上流と同じく実名の段に進める（同じモジュールの `api/v1` が package `v1` のとき、名前を書き足せず指摘ごと落ちていた。main も同じ）。開発機には `goimports` があって `compat/fmt` が緑だったので、`run.sh` は必ず失敗する `goimports` を PATH の先頭に置くようにした。
+  追加・削除・未解決を混ぜた 748 ファイル（標準・同じモジュール・別モジュール・見つからないパッケージ、兄弟ファイルあり）を、`goimports` の無い PATH で golangci-lint 2.16.0 の `fmt` と比べた: 一致は 457（main）→ 617、main で一致していて外れたものは 0。残る 131 本はどれもモジュールの探索が要る。`run` が指摘するファイルと `fmt` が書き換えるファイルは 563 本で同じ。
+
+### 2026-12-27 — パッケージ一覧のキャッシュを、編集のたびに実際のファイルと照合する
+
+一覧のキャッシュ（native lister の `native_list/` と `go list` の `golist/`）が、編集前の一覧を返す形をまとめて塞いだ。
+指摘が黙って欠けるか、`undefined: b` のような偽の `typecheck` が出ていた。上流は一覧をキャッシュしないので、正解は「空のキャッシュでの出力」。
+
+- **native**: 全ファイルが build 制約で外れたディレクトリは一覧に無く、照合の対象にも無かった。制約を外しても指摘が出なかった。パターンの下で `.go` のあるディレクトリはすべて照合する。
+- **native**: 照合の範囲を「go.work か go.mod の下」から「変わりうる全ディレクトリ」（`immutable_dir` が保証しないもの）に広げた。`replace => ../x`、go.work の `use ../x`、`go.work` だけの場所からの実行が対象になった。その `go.mod` も照合する。
+- **`go list`**: 照合が何も無かった。`guff run a.go` の後に import を足すと必ず壊れた。native と同じ照合を項目の先頭 1 行に持つ（`ListedFiles`、`golist-v4`）。`-export`・`-compiled` の答えはファイルの本体まで見る。
+- **`go list`**: 無かったパッケージを後から作る形、途中のディレクトリに `go.mod` を足す形、`GOWORK=<ファイル>` の中身、`vendor/modules.txt` も見る。
+- 一覧を作っている間に編集されたら保存しない（ファイルとディレクトリの時刻で判定）。`nats.go/` のような名前のディレクトリや `.#a.go` のリンクがあっても保存できる。
+
+テストは `crates/guff-lint/tests/cache_list_edits_test.rs`（9 本。両方の lister で「編集後の warm ＝ 空キャッシュの cold」と「変えていなければ hit」を見る）。最初の 6 本は修正前のバイナリで全部落ちることを確認した。
+corpus 127 repo は、出力が修正前と同じ。「2 回目に hit するか」も、上の docker-cli・pulumi を除いて同じ。warm の wall は prometheus 32.1 → 30.6 ms、kubernetes（`go list` 経路）483.9 → 486.9 ms。後者は照合に約 1.4G 命令増えた分を、`-export` でない答えの 2 度目の JSON パースを省いて相殺した。
+
+保存しない答え: 自分のパッケージのエラー、ダウンロードの失敗や go.sum の欠け（次は直っているかもしれない）。「どのモジュールにも無い」import は、文書用のコードにずっと残っている repo（dagger・milvus）があるので保存し、現れるはずの場所を照合する。`go.mod` の無い場所での実行（docker-cli・pulumi）は保存しなくなったが、`go list` が即座に失敗するだけなので遅くならない。
+
+残り (1): native lister は、import 先のディレクトリに別の `go.mod` があっても同じモジュールのパッケージとして通す。上流は `no required module provides package` を出す。→ 2026-12-28 に解消。
+残り (2): native lister は依存モジュールの `go_version` を空で返す。`replace` 先の go 1.21 のモジュールが `for range 3` を使うと、上流は `could not import` を出すが guff は出さない。
+
+### 2026-12-27 — gocritic: `badRegexp` の文字範囲と `rangeAppendAll` の `[]T(nil)`（issue #430）
+- **症状**（外部からの報告）: `[ぁ-ん]`・`[а-я]`・`[à-ü]` を `suspicious char range` とし、ループの中の `append([]int(nil), held...)` を `append all` としていた。上流はどちらも黙る。
+- **原因**: `badRegexp` は範囲の下端を ASCII の英字だけで判定していた。上流は `unicode.IsLetter`（カテゴリ L）か `0`–`9`。Rust の `is_alphabetic` は `Ⅰ`・`Ⓐ` も含み、上流が報告する `[Ⅰ-Ⅹ]` を落とすので使えない。`rangeAppendAll` の `isSliceLiteral` には複合リテラルのほかに `[]T(nil)` の枝がある。通るのはこの綴りだけで、`([]int)(nil)`・名前付きの型・`nil` という名の変数は通らない。
+- **測定**（2.16.0）: 正規表現 14 種と `append` 15 種で、指摘が全件一致。
+- **golden**: `gocritic` に `issue430.go`（指摘しない形と、近いが指摘する形）を追加。
+
+### 2026-12-27 — 整形キャッシュの鍵に、答えを左右するファイル・設定・外部ツールを入れる
+
+`run` の整形キャッシュ（`fmt_check/`）の鍵は「formatter・設定・ソースの内容」だけだった。ソース以外を読む formatter では、それが変わっても古い答えが返っていた。
+正解は「空のキャッシュでの出力」。修正前は、下の形がすべて食い違った。
+
+- **goimports**: 同じパッケージの変数（`bytes.Buffer` の `bytes` を宣言したファイル）を消しても、import の不足が出なかった。import 先の package 名の変更、`go.mod` の module 名の変更、`goimports` の導入も同じ。
+- **gci の `localmodule`**: `go.mod` の module 名を変えても、前の名前で並べた答えが返っていた。
+- **golines**: 設定が鍵に 1 つも入っておらず、`max-len` を変えても結果が変わらなかった。`golines`・`swag` の入れ替えも鍵に入れた。
+
+鍵は 3 段にした（`crates/guff-fmt/src/context.rs`）。ソースの内容、同じディレクトリの他の `.go`、モジュール（`go.mod`・`go.work`・ツリー内の import 先・外部ツール・Go の環境）。ツリー内とは、同じモジュール、`replace => ../x`、go.work の `use`、`vendor` のこと。formatter は答えに何を使ったか（`Basis`）を返し、足りない段の記録には「次の段にある」とだけ書く。corpus では、2 段目以降が要るファイルは全体の 4% ほど。
+
+**挙動の変更（gci の `localmodule`）**: モジュールは、作業ディレクトリから上に見て最も近い `go.mod` のものを 1 回だけ読む（2.16.0 で実測）。guff はファイルごとに探していて、サブディレクトリから実行すると exit 3 で落ちた。環境変数 `GOMOD` は見ない。`go.work` しか無い場所では、上流と同じくエラーで終わる。
+
+測定: corpus 127 repo（gci・gofumpt・goimports、`goimports` の無い環境）で 51,222 件が修正前と同じ、2 回目に hit する数も同じ。差は `go.mod` の無い場所で走る docker-cli・pulumi だけで、上流と同じエラーになった。`goimports` のある環境では途中（約 80 repo）まで比べ、差は docker-cli だけ。
+warm の wall は prometheus 20 → 20 ms、cluster-api 30 → 30 ms、gitea 120 → 120 ms、cilium 150 → 155 ms。命令数は +0.5〜2.3%。
+
+テスト: `an_answer_does_not_outlive_the_files_it_was_made_from`・`every_basis_is_cached_until_what_it_covers_changes`（guff-fmt）、`crates/guff-lint/tests/cache_format_test.rs`。
+
+**swaggo**: `swag fmt` は `_test.go` を飛ばすので、guff はテストファイルを報告していなかった。上流はメモリ上で整形するので報告する（2.16.0 で実測）。一時ファイルの名前を固定して揃えた。
+
+残り (1): 外部の `goimports` が module cache や、まだ誰も import していないパッケージから import を見つける場合、そこだけが変わっても古い答えが返る。そのファイルはもともとコンパイルできない。
+残り (2): 手元の `swag` では swaggo の指摘が上流より 1 行下に出る形がある（`// F does.` の直後の `@Summary`）。原因は調べていない。
+
+### 2026-12-28 — native lister: import がどのモジュールのものかを、上流と同じ手順で決める
+
+native lister は、パスが最も長く一致するモジュールを 1 つ選び、ディレクトリがあればそれで決めていた。
+上流（`modload` の `importFromModules`）は、持っている可能性のあるモジュールをすべて調べ、2 つ以上が持っていればエラーにする。同じ手順に書き直した（`crates/guff-golist/src/resolve.rs`）。
+
+**症状**（モジュール `x` の中に `api/go.mod` がある構成。モノレポで普通の形）:
+
+| 形 | 上流 | 修正前の guff |
+|---|---|---|
+| `require x/api v1.0.0` だけ | 公開版を読む | 手元の `./api` を読む。公開版と型が違うと誤った指摘が出る |
+| `require` が無い | `no required module provides package` | 通す |
+| `replace` だけで `require` が無い | `is replaced but not required` | 通す |
+| 両方が持つ | `ambiguous import` | 片方を選ぶ |
+| 長い方のモジュールが持っていない | 短い方を読む | `go list` に落ちる（遅い） |
+| go.work で、別のモジュールの `replace`・正式版とプレリリース | build list は 1 つ | `replace` を見落とす・rc を選ぶ |
+| import 先の全ファイルが build 制約で外れている | `could not import … build constraints exclude all Go files` | `undefined: p` を並べる |
+| `golang.org/x/net` 自身を lint する | `net/http` は GOROOT の写しを使う | 手元の `http/httpguts` を使う |
+
+**キャッシュの混同**: モジュールごとのメタデータ（`modmeta/`）の鍵が「パス@版」だった。`replace m => fork v1.0.0` と本物の `m v1.0.0`、各 repo の `vendor/` にある写しが同じ項目を共有し、別の repo のファイル一覧が返っていた。鍵にディレクトリを入れ、`vendor/` は保存しない（v6）。
+
+**`go list` に任せるもの**: エラーになる形はどれも `go list` が文言を決める。上の表のエラーのほか、誰も import していないパッケージの曖昧さ、go.work の `replace` の矛盾、`go work vendor` の `vendor/`、`modules.txt` に無い `vendor/` のパッケージ（go 1.22 以前）、`CheckImportPath` が断りそうなパス。
+
+**一覧のキャッシュ**: import を探して外れた場所（`Rejected`）も記録し、そこにパッケージが現れたら一覧を作り直す（native-list-v16）。`go list` の答えは、「build 制約で全ファイルが外れている」エラーだけのときは保存するようにした。ファイルの名前とヘッダだけで決まるので、照合で足りる。
+
+**測定**:
+- 41 通りの木のうち 39 で 2.16.0 と指摘が一致し、`go list` とも食い違わない。残る 2 つは go.mod が古くて両者ともエラーで終わる木で、終了コードだけが違う（上流 5、guff 3。以前から）。
+- corpus 127 repo の一覧を main と比べた。`lnd`・`vault` は公開版でなく手元を読んでいた。`mimir`・`traefik` は上のキャッシュの混同で、依存のファイルが欠けるか別の版になっていた。変化のあった 20 repo のうち 19 で、新しい一覧は `go list` と一致（残る `kubernetes` は変更前から `go list` に回る）。
+- 変化のあった 18 repo の errcheck・govet の指摘は、14 で main と同じ。違った 4 つ（`buildah`・`dapr`・`inspektor-gadget`・`tetragon`）は build 制約の形で、うち 3 つを 1 パッケージずつ 2.16.0 と比べて一致した（`inspektor-gadget` は未確認）。
+- `loki`・`tempo`・`thanos`・`signoz`・`weaviate`・`grafana` は `go list` に落ちなくなった。
+- wall は prometheus・vault・teleport・cilium・loki で main と同じ（cold・warm とも）。
+- **遅くなるもの**: `buildah`・`cri-o`・`dapr`・`datadog-agent`・`inspektor-gadget`・`k3s`・`tetragon` は、macOS では `go list` に回る。Linux 専用のパッケージを import していて、エラーを出す必要があるから。`datadog-agent` は cold 6.3 → 6.6 秒、warm 0.74 → 1.4 秒。`tetragon` は warm 0.03 → 0.16 秒。
+
+`GUFF_NATIVE_LIST=verify` は、モジュールのディレクトリも比べるようにした（パスが同じで中身の違う写しが見えなかった）。
+テスト: `crates/guff-golist/tests/module_lookup.rs`、`cache_list_edits_test.rs` に 2 本。
+
+**go.work の `replace` の選び方**（独立レビューの指摘で追加）: 複数のモジュールが同じモジュールを `replace` していたら、`use` の順で**最後**のものを使う（`replacementFrom`）。版つきの `replace` が後から来て、前のモジュールのものと食い違うときはエラーなので `go list` に任せる。同じファイルの中で食い違う `replace` も同じ。版なしと版つきの組・順序・go.work での上書きなど 11 形を `go list` と 2.16.0 で測り、指摘の件数とエラーの有無が一致した（エラーの終了コードは、上の go.mod が古い木と同じく 5 と 3 で違うものがある）。
+
+残り (1): go.work では、`use` したモジュールの `require` だけから版を選ぶ。上流は依存の `go.mod` の `require` まで含めるので、上流の方が高い版になることがある（以前から）。
+残り (2): `go list` の答えのキャッシュは、解決できた import の「外れた場所」を記録していない。native が `go list` に任せる構成で、後から同じパスのパッケージを手元に作っても、曖昧さに気付かない（以前から）。
+残り (3): 依存モジュールの `go_version` は今も空（2026-12-27 の残り (2)）。→ 手元のモジュールは 2026-12-28 の「依存モジュールの `go` 行」で解消。
+残り (4): 大文字小文字だけが違う import（`case-insensitive import collision`）は、macOS で見逃す（以前から）。
+
+### 2026-12-28 — goimports: cgo のファイルと、依存モジュールの package 名を自前で答える（V9-133）
+
+速度のための変更（`docs/PERF_TASKS_V9.md` §V9-133）だが、`goimports` の無い環境（CI など）では指摘も変わる。
+これまでは、`C.CString` のような大文字の C の名前を使うファイルと、別モジュールの package 名が絡むファイルは外部に任せ、外部が無ければ import の過不足を見ずに整列だけしていた。パスから名前の分からない import（`k8s.io/api/apps/v1` は `v1`、`dchapes-mode` は `mode`）に名前を書き足せという指摘が、上流では出て guff では落ちていた。
+
+- **測定**: corpus で自前になった 128 本は、全部 2.16.0 の `fmt --diff` と一致。依存の置き方 8 通り × 225 形の表で、main で一致していて外れたものは 0。
+- **独立レビューで見つけて直した形**: 初版は go.mod を信じすぎて、`GOWORK=off`・`go 1.27rc1` と `vendor/`・古い go.mod・go.sum の不足・`modules.txt` の不一致などで上流と違う答えを出した。どれも外部に任せる。整形キャッシュの鍵には、go.sum・`modules.txt`・依存のディレクトリの有無・作業ディレクトリが同じモジュールか、を足した。
+- **テスト**: golden `goimports-cgo-names`・`goimports-cgo-names-vendor`、fmt `goimports-cgo-exported`、`names.rs` の単体テスト、`crates/guff-lint/tests/goimports_names_test.rs`。
+
+残り: 作業ディレクトリと違うモジュールのファイルで、追加と削除が両方あると、自分のモジュールの package 名を読んで答える。上流は知らないものとして扱う（以前から。`fmt` で入れ子のモジュールを整形するときだけ）。
+
+### 2026-12-28 — swaggo を自前で整形し、`run` が報告する行を上流に揃える。formatter の適用順を固定にする
+
+swaggo は外部の `swag fmt` を呼んでいた。`swag` が無いと `run` が exit 3 で終わり、あっても報告する行が上流とずれていた。
+上流の fork（`github.com/golangci/swaggoswag`）の整形を移植した（`crates/guff-fmt/src/native/swaggo.rs`。コメントの整列のあとは goimports をそのまま使う）。
+
+**行がずれていた原因は上流のバグ**: `edits.apply` の `append(contents[:begin], …)` は、渡されたバッファをその場で書き換える。`run` は書き換わった後のバッファを「元のファイル」として結果と比べる。そのため
+
+- コメントの長さが変わらないファイルは、整形が必要でも**報告されない**（`// @Summary s` → `//\t@Summary\ts`）。
+- 短くなるファイルは、後ろに古い末尾が残り、報告は注釈の下の関数の行などになる。
+- 長くなってバッファの容量（`max(サイズ+1, 512)`）を超えると、それ以降の置換は比較に現れない。
+
+guff も同じバッファを作って比べる（`overwritten`）。`fmt` と `--fix` は複製を渡すので影響が無く、出力は素直な整形結果のまま。
+
+**適用順**: `fmt` と `--fix` は `enable` に書かれた順に formatter を掛けていた。上流は並びによらず gofmt → gofumpt → goimports → swaggo → gci → golines。`enable: [gci, gofumpt]` で gci に独自の順を指定すると、guff は gofumpt の結果で終わっていた。
+
+**`local-prefixes`**: 上流ではグローバル変数なので、goimports も有効なときだけ swaggo にも効く。同じにした。
+
+**測定**:
+- 注釈・括弧・引用符・空白・CR・改ページなどを乱数で組んだ 30,000 ファイルを、上流の `Format` と golangci-lint の差分の読み取りに直接かけて比べ、整形結果・行（1 ファイル 1 件に絞る前の全部）・エラーの有無が全部一致。
+- corpus の注釈のある 721 ファイルのうち、外部の `goimports` に任せる 1 本を除く 720 本で一致（401 本が指摘あり）。
+- 2.16.0 の `run`・`fmt --diff`・`run --fix` と 20 ファイルの表で一致。main は 13 ファイルで行か有無が違った。
+- `swag` は最後に gofmt しか掛けないので、import の過不足や一部の字下げも見落としていた。`woodpecker` と `loki` の `fmt --diff` は 2.16.0 と一致する（main は woodpecker の 1 ファイルを落としていた）。
+- 1 ファイルごとのプロセス起動が無くなり、swaggo だけを有効にした `woodpecker` は `run --no-cache` が約 26 → 0.95 秒、`fmt` が約 37 → 0.15 秒（開発機、各 3 回）。
+
+テスト: golden `swaggo`（12 ファイル追加）、fmt `swaggo-shapes`・`chain-order`、`native/swaggo.rs` の単体テスト。CI は `swag` を入れない。
+
+残り: 改ページ（`\f`）を含む注釈は、上流では壊れた Go になり、`run` はエラーで終わる（guff も同じ）。`fmt` では、上流は壊れた途中のバッファをファイルに書き込む。guff は元のまま残す（意図的に揃えない）。
+
+### 2026-12-28 — 依存モジュールの `go` 行より新しい構文を、importer の `typecheck` として報告する
+
+`replace => ./x` の `x/go.mod` が `go 1.20` で、中に `for range 10` があると、上流は `go list -export` のコンパイルに失敗し、import した側に `could not import … requires go1.22 or later (-lang was set to go1.20; check go.mod)` を出す。guff は何も言わず、他の linter の指摘を出していた。コンパイルの検査自体は #351 からあり、native lister が版を空にしていたので、いつも toolchain の版で検査していた。
+
+- **版**: 手元のディレクトリに `replace` したモジュールの `go` 行を読む（`resolve.rs` の `local_go_version`）。`go.mod` が無い・版の書き方が不正・main モジュール（go.work では toolchain）より高い go1.21 以上の版は、`go list` がエラーにする形なので任せる。
+- **`go` 行の無いモジュール**: cmd/go は go1.16 としてコンパイルし、golangci-lint の型検査は toolchain の版で読む。先に go1.16 で検査し、通ったときだけ従来どおりに進む。go.work の `use` 先（root）にも効く。
+- **版の検査の不足**（guff-types）: go1.20 の `interface{}` による `comparable`、go1.18 の `any`・`comparable`・型と関数の実体化・型引数・制約の埋め込み、go1.13 の数値リテラル、go1.9 と go1.23 の型の別名、go1.21 の関数値の推論が未移植だった。main モジュールが古い版のときにも効く。
+- **キャッシュ**: パッケージの版を issue・コンパイル結果の鍵に入れた。一覧は v17。
+
+**測定**（golangci-lint 2.16.0・go1.27.5）:
+- 木の形 77 通り（`replace`・go.work・vendor・2 段・test だけの import・版の書き方）で、一致は 36 → 71。
+- 構文 32 種 × 版 7 通り（224 形）をコンパイラの報告と文字単位で比べ、一致は 119 → 223。
+- Go 本体の型検査テスト 1,770 パッケージ（独立レビュー）で、コンパイルできるものへの誤報は 0。
+- corpus 127 repo（errcheck、cold と warm）は main と同じ出力で、一覧が 2 回目に hit する repo も同じ。
+
+`module_lookup.rs` の fixture は置き換え先に `go.mod` が無かった。`go list` が必ず拒否する形なので `go.mod` を足し、無い形は退避することを 1 行加えた。
+
+テスト: golden `typecheck-dep-go-version`、`go_line_features.rs`（24 形）、`cache_list_edits_test.rs` の `the_go_line_of_a_local_module`。
+
+残り (1): `vendor/` と module cache のパッケージは、従来どおりコンパイルできるものとして検査しない（毎回の本体検査が要るため）。`modules.txt` の版より新しい構文を使う形は見逃す。
+残り (2): go1.14 未満の埋め込みメソッドの重複と、go1.13 未満で暗黙に繰り返される定数式の 2 行目以降は報告しない。go1.18 未満の `interface{ (int) | string }` は列が 1 つ左にずれる。go1.18 未満で map のキーに `comparable` でない型引数を使う形は、続けて出る `invalid map key type` を落とす。
+残り (3): 型エラーの文言の関数リテラルが `(func() literal)` になる（コンパイラは `func() {}`。以前から）。
+
+### 2026-12-28 — goimports: 見つからない package をツリーの中で探す（V9-134）
+
+速度のための変更（`docs/PERF_TASKS_V9.md` §V9-134）だが、`goimports` の無い環境では指摘も変わる。どのモジュールにも無い import パス（`dagger/my-module/internal/dagger`）を持つファイルと、未解決の参照が残るファイルは、これまで外部に任せ、外部が無ければ足りない import を足さなかった。上流は module cache・GOROOT・ツリーを走査して足す。
+
+- **自前で答える範囲**: ツリー内の候補が、module cache と GOROOT のどの候補よりも厳密に近く、ツリー内で他に前に立ちうる候補が無いときだけ。それ以外（入れ子のモジュール・名前の違う近い候補・symlink・`example.com/m` に対する `example.com/mx` が module cache にある、など）は外部に任せる。
+- **測定**: dagger で自前になった 152 本は、x/tools v0.53.0 の `imports.Process` と全部バイト一致。corpus の他の 126 repo は main と同じ出力。
+- **独立レビューで見つけて直した形**: `findPackage` の文字列の前方一致で、module cache の `example.com/mx/y` がツリーの `/m/x/y` に付け替えられ、同じ距離でより短い import パスになる。module cache にそういうモジュールがあれば外部に任せる。2 回目のレビューで残りも塞いだ: 親モジュールの `@版` の中のディレクトリ（`example.com/repo@v1/sdkgo` と `example.com/repo/sdk`）、ツリー内のモジュール同士の同じ付け替え、同じディレクトリを指す 2 つの `replace`（上流は `go list -m` の順で選ぶ）。
+- **テスト**: `crates/guff-fmt/src/native/goimports/search.rs` の単体テスト（上流で測った 11 形、`matchesPath`・`CanUse`・前方一致の判定）。
+
+残り: 入れ子のモジュール（build list に無い）の package と、ツリー外の候補が要る形（argo-cd の dot import など）は外部に任せたまま。build 制約の release タグは PATH の `go` から取る（上流は golangci-lint を建てた Go）。
+
+### 2026-12-28 — golines を自前にした（外部バイナリが必須の formatter は無くなった）
+
+golines は外部の `golines` を 1 ファイルごとに起動していた。バイナリが無いと `run` は exit 3 で終わる。上流の `Shortener.Process`（v0.16.1）を `crates/guff-fmt/src/native/golines/` に移植した。
+
+- **`dave/dst` の往復ごと移植した**: 上流は長い行に印のコメントを付け、dst でコメントと改行を node に結び付け、改行の指定を変えてから元に戻して印字する。往復だけでもコメントや空行が動くので、省くと差になる。decorator（`decorate.rs`）と restorer（`restore.rs`）は上流では同じ表から生成されている。guff では 1 本の走査（`visit.rs`）を共有し、前者は位置を読み、後者は位置を書く。木は作り直さない。
+- **上流の癖もそのまま**: decorator は `File.Imports` も辿るので、import の spec を 2 回訪ねる。タグの値は `%q` で書き直す（`\x60` があると壊れた Go になり、エラーで終わる）。コメントの折り返しは、行の長さを文字数、語の長さをバイト数で数える。
+
+**測定**（上流の `Process` を直接呼んで、ファイル全体のハッシュとエラーの有無を比べた）:
+- corpus から無作為に選んだ 6,000 ファイル × 設定 2 通りで差 0。
+- 別の約 9,000 ファイルに、コメント・改行・CRLF・`//line` を無作為に挿したもの × 設定 3 通り（26,385 件）で差 0。
+- 乱数のタグを持つ struct 20,000 ファイル × 設定 2 通りで差 0（エラーになる 4,680 件も同じ）。
+- 2.16.0 の `fmt --diff` は `celestia-node` と `woodpecker` で変更行が全部一致。
+- golines だけの `run --no-cache`: `celestia-node` 1.07 → 0.52 秒、`woodpecker` 1.31 → 0.33 秒（開発機、main と交互に各 2 回の速い方）。
+
+**共有の `unquote_char` のパニックも直した**（セルフレビューが発見）: `\é` のように、バックスラッシュの次が非 ASCII の文字だと文字の途中で切って落ちていた。上流は構文エラー。revive の `struct-tag` と errchkjson も同じ関数を使う。
+
+テスト: fmt `golines-shapes`・`golines-options`・`golines-default`、`native/golines/` の単体テスト。CI は `golines` を入れない。
+
+残り: 型の無い引数や制約の無い型引数（`missing parameter type`・`missing type constraint`）を guff のパーサが受け入れるファイルは、上流がエラーにするところで整形結果を返す（パーサの寛容さで、どの formatter も同じ。コンパイルできないファイルだけ）。
+
+### 2026-12-28 — go.work の版選択で、依存の `go.mod` も読む
+
+go.work では、guff は `use` したモジュールの `require` の最大値だけで依存の版を決めていた。`go list` は依存の `go.mod` も読むので、より高い版を選ぶことがある。そのとき guff は古い版のソースを読み、指摘の誤りや欠けになっていた（`resolve.rs` に DEFERRED と書いてあった穴）。
+
+`modload` の `readModGraph` を `crates/guff-golist/src/graph.rs` に移植した。
+
+- **どこまで辿るか**: `use` したモジュールの `require` 先は `go.mod` を読み、その `require` も数える。その先は、読んだ `go.mod` が go1.17 未満（`go` 行が無いものを含む）のときだけ、末端まで辿る。要求より高い版が選ばれたモジュールは、選ばれた版の `go.mod` を起点と同じ深さで読み直す。
+- **`replace` と `exclude`**: `replace` は読む `go.mod` にも効く。`exclude` は、どの `use` 先に書いてあっても全体に効く（これまで guff は `exclude` を無視していた）。
+- **`go list` に任せる形**: `go.mod` が module cache に無い、宣言した path が違う、`go` 行が toolchain より新しい、`go.work` の `go` 行が `use` 先より古い、`use` 先が「間接的にしか要求されていないモジュール」を直接 import している、1 つの置き換え先を 2 つのモジュールが使っている。後ろの 3 つは、これまでエラーにせず lint していた。最後の 1 つは単一モジュールでも見る。
+- **キャッシュ**: `replace` 先のディレクトリの `go.mod` を一覧の鍵に入れた（パッケージが 1 つも一覧に載らないモジュールでも版を動かすため）。一覧は v18。
+
+**測定**（go1.27.5 の `go list -deps`、golangci-lint 2.16.0）:
+- 無作為な go.work の木 9,300 本（`use` 1〜4・依存 3〜9・`replace`・`exclude`・`go` 行）で、パッケージごとのディレクトリと版を比べた。違う答えは 0。guff だけが `go list` に回したのは 5 本（`replace` の衝突を広めに見る既存の検査）。うち 6,300 本で main と比べると、main には、答えが違うかエラーを見落とす木と、不要に `go list` に回す木が合わせて約 2,400 本あった。
+- build list 全体を `go list -m all` と比べ、avalanchego（663）・datadog-agent（2,218）・grafana（1,467）・prometheus（546）で全部一致。
+- corpus 127 repo の一覧は main と同じ。実在の go.work は `go work sync` で揃えてあることが多く、差は見えない。
+- 時間（一覧だけ、cold）: `go.mod` を読む分、grafana は +0.02〜0.05 秒、datadog-agent（190 モジュール）は +0.1 秒。warm の一覧はキャッシュから返る。
+
+**セルフレビューで見つけて直した形**（乱数の木は `go.mod` の書き方を揺らしていなかった）: `use` 先の `go.mod` にマージの衝突が残っているとパニックする、`go 1.21rc1` を go1.17 未満と読む、タブや引用符つきの `exclude` を読み落とす、path の合わない `go.mod`・path と合わないメジャー版・閉じていない括弧を見逃す。`use` 先の `go.mod` も `graph.rs` の厳密なパーサで読み直し、はっきり読めない行は `go list` に任せる。
+
+既存の `gowork.rs` と `module_lookup.rs` の fixture は、module cache に `.mod` が無かった。`go list` は必ず読むので、ファイルを足した。
+
+テスト: golden `gowork-selected-versions`（7 形）、`module_lookup.rs` の 3 本、`cache_list_edits_test.rs` の `the_requirements_of_a_module_without_a_listed_package`、`graph.rs` の単体テスト。
+
+残り: `go work vendor` した木（kubernetes・kubevirt）は `go list` に任せたまま（2026-12-30 に対応。PERF_TASKS_V9 の V9-145）。
+
+### 2026-12-28 — 一覧と設定のコマンドを揃える（`linters --json`・`formatters`・`help linters`・`config path`）、`fmt` のフラグ
+
+golangci-lint 用のスクリプトが `linters --json`・`formatters`・`config path` を呼ぶと、guff は使い方のエラー（exit 3）で終わっていた。`linters` の文面も guff 独自の説明文で、`[fast, auto-fix]` が無かった。
+
+- **一覧**: 上流の `help linters --json`・`help formatters --json` を 1 行 1 件で埋め込み、文面と JSON の両方をそこから作る（`crates/guff-lint/src/listing.rs`）。guff の linter 名・`standard`・`fast`・非推奨の表がこの JSON と一致することを単体テストで確かめる。pin を上げたら `golangci-lint help linters --json | jq -c '.[]'` で取り直す。
+- **上流の癖もそのまま**: JSON の並びは名前順ではなく登録順（`err113` は `godox` の次、`nolintlint` は最後）。空の一覧は `[]` ではなく `null`。`config path` はパスを stderr に出し、設定が無ければ exit 6。`config path --json` は stdout で、設定が無くても exit 0。`--diff-colored` は `--color never` でも色を付ける。
+- **`fmt`**: `-E a,b`、`-E ""`（設定の `formatters.enable` も使わず gofmt になる）、`--diff-colored`、`--diff=false` の形、同じフラグの繰り返しを受け付ける。`--no-config=false` の形は `run`・`linters` でも通る。色は chroma の `diff`・`terminal`・`native` の組と同じ（`crates/guff-fmt/src/highlight.rs`）。端末での `--diff` の色（guff 独自）もこれに変えた。
+
+**測定**（2.16.0）: 設定 24 通り × 引数 77 通りの 1,848 組で、終了コード・stdout・書き換わったファイル（`config path` は stderr も）を比べた。違いは 48 で、全部 v1 の設定（上流は拒否、guff は動かす）。エラー文は比べていない。`config path` はディレクトリ・symlink・`$PWD`・`$HOME` の 352 組で違い 32、全部が下の残差。端末・`NO_COLOR`・`TERM` の 32 組は一致。修正前の main は、最初の 1,474 組のうち 684 が違っていた。
+
+テスト: `crates/guff-lint/tests/listing_test.rs`、`listing.rs` と `highlight.rs` の単体テスト。
+
+残り: (1) `config verify`（JSON schema での検証）は無い。(2) TOML の設定は読めない（以前から）。空の設定ファイルを上流は拒み、guff は受け付ける（以前から）。(3) `linters`・`formatters` で出る gofumpt の `extra-rules` の警告は出さない。(4) `run.go: "1.99"` は `run` を含めどのコマンドも拒まない（以前から。同じ日の次の項で対応）。(5) `-E=` を上流は `=` という名前として拒み、guff は空として受け付ける。(6) ~~設定に書いた module plugin を、上流は `standard` の一員として既定で有効にする。guff は `run` と同じく、`enable` に書かれるまで無効として並べる（以前から）~~（同じ日の「module plugin」の項で解消）。
+
+### 2026-12-28 — `run.go` の検査（`goutil.CheckGoVersion`）
+
+上流は `run.go`（未指定なら go.mod の `toolchain`／`go` 行）が版として読めないとき、またはビルドに使った Go（2.16.0 は go1.27）より新しいときに exit 3 で止まる。guff は何も言わずに走り、`run.go: abc` と gofumpt の組み合わせでは panic していた。
+
+- **検査**: `crates/guff-lint/src/go_version.rs`。`TrimGoVersion` と hashicorp/go-version の正規表現を写した。ビルドの版は `UPSTREAM_BUILD_GO` から取るので、pin を上げれば追従する。
+- **順序**: `typecheck` の検査の後、base path と `Config.Validate` の前。`run`・`linters`・`formatters`・`fmt`・`config`・`config path` で行う。
+- **go.mod からの検出**: 上流は `modfile.Parse` が失敗すると `go` 自身の版を使う。guff の読み取りは壊れた行を飛ばしていたので、`go`・`toolchain` 行の形、重複、未知のディレクティブを見るようにした。拒む値になったときだけ `go env` に聞き直す（`go` が無い環境では、上流と同じく 1.22 になって通る）。拒まれない go.mod では `go` の起動は増えない。
+- v1 の設定にも同じ検査をする。guff は v1 を `migrate` した形で走らせるので、移行後と同じ結果になる。
+
+**測定**（2.16.0、go1.27.5）: `run.go` の値 62 通りと、go.mod・設定・環境（`GOTOOLCHAIN=local`／`auto`、`GOFLAGS`、`go` なし）の組を 8 通りのコマンドで比べた 2,098 組。終了コードの違いは 694 から 130 に減った。残りは全部 `run` で、`go` が無いか go.mod を読めず、上流が package の読み込みで止まる形（以前から）。この表に、上流が通して guff が拒む組は無い（残り (2) の形は入れていない）。
+
+テスト: `compat/reject` の 9 case、`crates/guff-lint/tests/run_go_test.rs`、`go_version.rs` と `cli.rs` の単体テスト。
+
+残り: (1) `run.go: 1_000` は YAML の数の読み方が違い、理由の文言が変わる（どちらも exit 3）。(2) go.mod の検査は `require` などの引数の誤りまでは見ない。そこが壊れていて `go` 行も 1.28 以上だと、上流は `go` 自身の版を使って通し、guff は拒む。
+
+### 2026-12-28 — 設定に宣言した module plugin を、上流と同じ条件で有効にする
+
+`guff custom` のバイナリで plugin を `linters.settings.custom` に書いただけだと、上流では走り、guff では何も言わずに走らなかった。`PluginModuleBuilder` は宣言された plugin を `standard` に入れるためである。
+
+直したこと:
+
+- 宣言された plugin は `standard` と `all` に入る。`LoadMode::Syntax` の plugin は `fast` にも入り、`fast-only` でも残る。そのために `guff_plugin::LinterPlugin::load_mode()` を足した（既定は `TypesInfo`。既存の plugin はそのままビルドできる）。syntax の plugin だけの run は、型エラーを報告しない。
+- バイナリに入っていても、宣言していない plugin は存在しない（`enable` に書くと unknown linters、`default: all` にも入らない）。
+- 宣言された plugin は、有効かどうかに関係なく設定の読み込み中に組み立てる。失敗すると `build linters: plugin(x): newPlugin …`／`BuildAnalyzers …` で exit 3。以前は、有効な plugin の失敗が unknown linters になっていた。
+- 組み込みの linter と同名の plugin は、組み込みを置き換える。`vet` のような古い別名の plugin も、`enable` と `//nolint` でその名前のまま扱う。
+- `type` が空か `goplugin` なら Go の `.so` plugin として扱い、exit 3 で拒む。公式の golangci-lint は cgo 無しのビルドなので、同じ文言（`plugin: not implemented`）で必ず拒む。guff は空を `module` と読み、`goplugin` は警告だけで続けていた。それ以外の `type`（`Module` など）は、上流と同じく何も宣言しない。
+- `path` 付きの `type: module` は上流も受け付ける。`CustomLinterSettings.Validate` は拒むように書いてあるが、2.16.0 では呼ばれていない（実測）。
+
+**測定**: 同じ plugin 11 個を入れた golangci-lint 2.16.0（`golangci-lint custom`）と guff を、設定 72 通り × コマンド 11 通りの 792 組で比べた。違いは 42 組で、内訳は残り (1) が 33、(2) と (3) が 7、上流が map の順に並べる一覧が 2。
+
+テスト: `crates/guff-lint/tests/module_plugins_test.rs`（自分自身を plugin 入りの guff として起動する）と、`compat/reject` の 4 case。
+
+残り: (1) ~~`custom` の値の型が合わないとき（`custom: [a]`、`x: 3`、`type: [module]`）、上流は設定の読み込みで止まり、guff は警告するか黙って、その項目を無視する（ほかの linter の設定と同じ、以前から）~~（次の項で解消）。(2) formatter と同名の plugin を `formatters.enable` で有効にすると、上流は plugin を走らせる。guff は formatter だけを走らせる。(3) `errcheck` のように `WithIssuesReporter` で報告する linter と同名の plugin は、同じ行にほかの指摘があるとき、`uniq-by-line` で残る側が上流と違う。(4) `default: fast` で、fast の組み込み linter と同名の `TypesInfo` の plugin を宣言すると、上流は組み込みを、guff は plugin を走らせる（コードを読んだだけで、測っていない）。
+
+### 2026-12-29 — 設定値の型が合わないとき、上流と同じ文言で止まる
+
+viper は設定全体を `config.Config` に decode してから動き出すので、型の合わない値が 1 つでもあれば、上流はどのコマンドでも exit 3 で止まる。その linter が無効でも同じである。guff は linter ごとに、知っているキーだけを読むので、`lll.line-length: abc` は警告して既定値で続け、`gofmt.simplify: maybe` は何も言わなかった。
+
+- **型の表**: `compat/config-types/`（Go の reflect）が、pin した golangci-lint の `config.Config` から全キーの型を書き出す。結果は `crates/guff-lint/src/golangci-config-types.txt`（738 行）。**pin を上げたら `./compat/config-types/run.sh > crates/guff-lint/src/golangci-config-types.txt` で取り直す**（忘れると単体テストが落ちる）。guff が移植していないキーも検査でき、guff の構造体の型が上流と違っていても、正しい設定を拒む原因にはならない。
+- **検査**: `config_types.rs`。`parse_config` で viper の正規化の直後に 1 回だけ行う（v2 の設定だけ）。規則と文言は mapstructure v1.5.0 のもの。合わない値を全部集め、並べ替えて出す。
+- **フラグとの関係**: 指定されたフラグは、ファイルの値を検査の前に置き換える（`--timeout` と `--output.*` が漏れていた）。フラグに結び付いたキーだけは、値が `{}` でもエラーになる。どのキーかはコマンドで違う（`run` は 36 個、`linters` は 2 個）。ほかのキーの `{}` は消える。
+- yaml.v3 だけが数と読む書き方（`0644`、`1_000.5`）を、数・bool の欄で受け付けるようにした。以前は `run.tests: 0644` などが exit 3 だった。
+- リストの中の map にある文字列でないキー（`rules: [{1: x, path: a}]`）で exit 3 になっていたのを直した。上流は無視する。
+- `version: [2]` のような、スカラーでない版も拒む。
+- `compat/reject` は理由の 1 行目しか比べていなかった。decode のエラーは `* …` の行も全部比べる。
+- `v2_values_are_decoded_weakly` の `forbidigo.forbid: '^a{1,2}$'` は、上流では拒まれる（実測）。受け付けられる `{pattern: …}` の形に直した。
+
+**測定**（2.16.0）: 値 36 通りを全キーに深さごとに入れた 504 組と、無作為な設定 2,500 組を、`run`・`linters`・`formatters`・`fmt`・`config path` で比べた。3,004 組のうち、型のエラーが出る 2,109 組は文言まで全部一致し、上流だけ・guff だけがエラーにした組は無い。型の検査を通った後の違いが 2 組ある（gci の `sections` の値の検査、下の `0x_1`）。 実在の設定と golden の設定 893 個で、新しく拒むようになったものは無い。
+
+テスト: `config_types.rs` の単体テスト、`crates/guff-lint/tests/config_types_test.rs`、`compat/reject` の 6 case。
+
+残り: (1) 引用符の無い日付（`2024-01-01`）を、上流は `time.Time` と読んで文字列の欄では拒む。serde_yaml では引用符の有無が分からないので、guff は通す。同じ理由で、引用符付きの `"0644"` を bool の欄に書くと、上流は拒み、guff は通す。文字列の欄の `0x_1` は、上流では `1` になり、guff では字面のまま。(2) v1 の設定は検査しない（上流は v1 を拒む）。(3) gocritic の `sizeThreshold: abc` のように、値の型が `any` で、上流が実行時に止まるものは別の話で、変えていない。(4) `run: 5` に `--timeout` を付けるように、フラグの親が map でないとき、上流は実行ごとに通ったり拒んだりする。guff は必ず拒む。
+
+### 2026-12-29 — `dupl`: 長い繰り返しで落ちる、相手先が違う、長い literal の後を見失う
+
+`dupl` を有効にすると、vitess では run ごと落ちていた（exit 134、スタックオーバーフロー）。上流のソースと並べて読むと、ほかに 2 つの食い違いがあった。
+
+- **落ちる**: 接尾辞木の `walkTrans` は再帰で、木は一番長い繰り返しの分だけ深くなる。Go のスタックは伸びるので上流は落ちない。`find_dupl_over` は自前のスタックで回し、一致は 1 件ずつ渡す（位置の一覧の合計が、繰り返しの数の 2 乗になるため）。
+- **相手先が違う**: 上流の `FindSyntaxUnits` がハッシュに入れるのは `firstSeq[first : last+Owns]` で、最後の node が抜ける。最後の node だけが違う重複（`return total` と `return 1`）は同じグループになり、輪になって報告される。guff は最後の node も入れていた。
+- **長い literal の後**: 上流は、子が 10,001 個を超えた分を列に入れない。guff は、列では捨てて node の表には残していたので、それより後の node を全部ずれた位置で読んでいた。列と表を 1 つにした。
+- 同じ行から始まる重複の並びも、Go の `sort.Sort` に合わせた。
+
+**測定**: 上流の `lib.Run` と `guff_dupl::run` に、corpus の全 package（ディレクトリ × package 名、59,453 組）を同じファイル一覧で渡した。しきい値 150 で 122,645 行が、順序も含めて全部一致した。外したのは、上流が 7 分待っても終わらなかった分の原因と見られる vendor の `modernc.org/sqlite` と `libc` の 2 組。しきい値 50 では、1/10 の標本と vitess で一致した。修正前の main は、大きいスタックで走らせても、1/10 の標本（しきい値 50）で上流の 422 行が無く、34 行が余分だった。
+
+vitess の `./go/...` は、`dupl` だけでも `--preset all` でも最後まで走る（main はどちらも exit 134）。`dupl` だけの結果は上流 859 件、guff 853 件で、6 件の差は下の残り。
+
+テスト: golden `dupl-hash-last-node`・`dupl-long-literal`（どちらも main で不一致）、`guff-dupl` の単体テスト（上流の `TestFindingDupl`、再帰版との乱数比較、256 KiB のスタックでの 1 万回の繰り返し）。
+
+残り: 開始位置の違う 2 つの重複が同じ行範囲になると、上流は同じ文言を 2 件出す。guff の runner は同じ位置・同じ文言の診断を 1 件に畳むので、1 件になる（以前から）。`uniq-by-line: false` のときだけ見える。上流で畳まれないのは `WithIssuesReporter` で報告する linter なので、`dupl` だけの話ではないかもしれない（ほかの linter は未確認）。
+
+### 2026-12-29 — SA5009: 引数の型と `*` の検査を移植する
+
+guff の SA5009 は引数の個数だけを数えていて、`fmt.Printf("%d", "x")` では黙っていた。上流 `checkImpl` の残り半分を移植した。
+
+- **型**: 動詞ごとの表と `checkType`。struct・map・slice・array は中まで見る。`Stringer`・`error`・`Format` メソッドを持つ型は対象外。`Dereference` の後の上流は、`T.Underlying()` ではなく `T` そのもので分岐する。そのため `*any` に `%s` は報告され、`*interface{}` では報告されない。この癖も同じにした。
+- **`*`**: 整数でない値を幅・精度に渡すと報告し、そのまま検査を続ける（1 つの呼び出しに複数件出うる）。
+- **`args...`**: 今までは必ず黙っていた。上流は `[]any{}...`・`nil...`・`make([]any, 3)...`・`arr[:]...`・`[]any{2: "x"}...` の中身を読み（`irutil.Vararg`）、`[]any{"x"}...` は読めない（go/ir では 1 つの値として格納されるため）。
+- 変数の値は go/ir の view（`guff_ssa::irview`）で見る。オペランドが変数の load か φ、または `args...` のときだけ作る（その先に何が流れ込むかは条件にしない。φ の φ、load の代入、代入の無い変数を取りこぼす）。書式文字列の `string(v)` は、上流と同じく定数とみなさない。
+- `golang.org/x/xerrors.Errorf` も対象に加えた。
+- **shared IR**: 既存の変数への `x = []T{2: v}` で、配列を 0 で埋める store を出すようにした（go/ir と同じ。空の `x = []T{}` では以前から出していた）。
+
+**測定**（2.16.0）: 上流の testdata と自作の形で 332 件（golden `staticcheck-sa5009`）。乱数で作った型 × 動詞の 120 package で 19,687 件、差 0。乱数で作った制御の流れ（代入・ループ・クロージャ・`args...`）の 16,000 関数で 27,346 件、差 0。実コードの動詞を無作為に書き換えた gin・cobra・restic・nats-server・traefik・helm・k9s で 2,852 件、差 0。元の corpus では、読めた repo のどこでも SA5009 は 0 件（`go vet` の printf が同じ誤りを先に止めるためと見られる）。
+
+`cgo-dependency-api` の `-SA5009` を外し、`dotimport` に SA5009 を足した。
+
+残り: (1) 上流は `fmt.Printf("%[2]d %[1]s", 1, 2)` で panic し、golangci-lint は何も報告せずに exit 3 になる（型は添字の引数で調べ、文言は「次の引数」で作るため、次の引数が無いと範囲外になる）。guff はその呼び出しだけ黙る。(2) `switch y := x.(type)` の、型が 1 つでない節の `y` は、go/ir では中身の分からない値、guff では `x` そのもの。`x` が決まった値を包んでいると分かるとき（`var x any = "s"`）だけ、guff が余分に報告する。(3) `x := [2]any{}; x[0] = v` と、名前付きの配列型の `x := Pair{}` では、`x[:]...` の中身が guff には分からず黙る。
+
+### 2026-12-29 — `go` が読まない go.mod／go.work と環境では、上流と同じく止まる
+
+go.mod に知らないディレクティブがある、`go` 行が 2 つある、`GOFLAGS` や `GOTOOLCHAIN` が不正、といった環境では、`go list` は package を見る前に失敗し、golangci-lint は exit 3 で終わる。guff は native lister が自分のパーサで読み飛ばし、何も言わずに lint していた。CI の設定が壊れていても緑になる。
+
+直したこと:
+
+- **go.mod／go.work の検査**（`crates/guff-golist/src/modcheck.rs`）: native lister が使うファイルを、`x/mod` の字句解析と `(*File).add` の規則でもう一度読む。拒まれる行と、確実には読めない行があれば `go list` に任せる。文言はこちらでは作らない。module path の検査、`require` の重複、`toolchain default` と `go` 行と同じ版の `toolchain`（3 つとも `updates to go.mod needed`）、`use` の重複も見る。
+- **環境の検査**（`goenv.rs`）: `GO111MODULE`・`GOFLAGS`・`GOWORK`・`GOTOOLCHAIN`・`GOEXPERIMENT`・`GOPATH` を、`cmd/go` と同じ順（環境変数、`go env -w` のファイル、`$GOROOT/go.env`）で読む。一覧に関わらない `GOFLAGS`（`-trimpath`、`-buildvcs`、`-modcacherw`、`-v`、`-count`）と、既定と同じ意味の `-mod` は native のまま。以前は `GOFLAGS` を見ていなかったので、`GOFLAGS=-tags=x` のタグも、`GOWORK=off` も効いていなかった。
+- **toolchain**: `toolchain.Select` を写し、手元の Go でも module cache にある toolchain でも足りないときは `go list` に任せる。
+- **失敗の分類**（`golist::answer_to_failure`）: stderr の接頭辞 5 つで見分けるのをやめ、go/packages の `goListDriver` と同じ順にした。型の要る構成では `getSizesForArgs`（`go list -- unsafe`）の失敗が勝つ。次に `invokeGo` の特例、最後は export data を使う構成なら stdout を使って続け、そうでなければ失敗。`go list -- unsafe` は `go list` が失敗したときだけ走る。
+- `require ()` の後ろの行を、行単位のパーサが `require` の中身と読んでいたのも直した。
+
+**測定**（2.16.0、go1.27.5）: go.mod・go.work・環境の 150 通り × 構成 3 通り（構文だけ、型あり、formatter あり）× `./...` と `.` の 900 組で、guff は cold・warm・`--no-cache` の 3 回とも比べた。終了コードが同じなのは 849 組。先に作った 636 組では 336 → 588。corpus の 125 repo で、この検査が理由で `go list` に回ったものは無い。
+
+テスト: cli_test `cli_run_fails_when_go_does_not_load_the_module`（21 形、stderr まで一致）、`modcheck.rs`・`goenv.rs` の単体テスト。
+
+残り 51 組: (1) `go` が PATH に無いとき、上流は exit 3、guff は lint する（go-less は意図した機能、PERF_TASKS_V2 C-3d）。(2) 存在しない `GOOS`／`GOARCH` の組と、`GOCACHE` が `off` か相対パスのとき。上流は `-export` 付きの `go list` で失敗する（exit 3 か 5）。guff の `go list` は build をしないので通る。(3) `GOFLAGS=-modfile=<無いファイル>` を型の要らない構成で使うと、上流は 3、guff は 7。(4) module path が標準ライブラリや `work`・`all` と同じとき、`./...` で上流は 7、guff は 1 になることがある（ほかの package の指摘を上流は出さない）。(5) go.mod が手元より新しい Go を求め、その toolchain が module cache にあるとき、上流は切り替わった先の Go で読むが、guff は手元の GOROOT で読む（`//go:build go1.27` のファイルなどで差が出る。以前から）。(6) `go env -w` で設定した `GOOS`・`GOARCH`・`CGO_ENABLED` は見ない（以前から）。ほかに、上流は `go env` の失敗を `[formatter] gci`・`[gomod_salt]` の警告としても出すが、guff は出さない。
+
+### 2026-12-29 — `.golangci.json` と `.golangci.toml` を読む
+
+上流は設定を json → toml → yaml → yml の順に探す。guff は YAML しか探さず、JSON や TOML だけのリポジトリでは何も言わずに既定の設定で走っていた。`.golangci.toml` と `.golangci.yml` の両方があれば、上流は前者、guff は後者を使っていた。
+
+- **形式**は拡張子で決まり、大文字小文字を区別する。拡張子が無ければ YAML。知らない拡張子は `Unsupported Config Type "txt"` で exit 3（`-c .golangci` も、全体が拡張子なので拒む）。以前の guff は何でも YAML として読んでいた。
+- **値の型**は、構文解析の後で Go の decoder に合わせる（`config_format.rs`）。JSON の数は全部 `float64`、TOML の整数は `int64`、TOML の日付は専用の型。型エラーの文言に出るほか、gosec のファイルのモードにも効く。gosec は `int64` だけを受け取るので、`G301 = 493` は TOML でだけ有効で、YAML と JSON では無視される。
+- `<<` は YAML でだけ特別なキー。JSON の重複キーは後勝ち、TOML の重複は拒む。
+- `migrate` は元の形式のまま書き戻す。
+- ハーネス: `compat/golden`・`compat/fix`・`compat/reject` の case は、`config.yml` の代わりに `config.toml` か `config.json` を持てる。
+
+**測定**（2.16.0）: 探索と `-c` の 39 通り、構文・型・linter 設定の 206 通り、日付・コマンドなどの 33 通りを、両方で走らせて終了コードと指摘を比べた。残った違いは下のとおり。
+
+テスト: golden `config-format-toml`・`config-format-json`、reject `config-type-toml`・`config-type-json`、`crates/guff-lint/tests/config_format_test.rs`。
+
+残り: (1) viper が読むほかの形式（`properties`・`hcl`・`tfvars`・`dotenv`・`env`・`ini` など）は読まない。見つけたら、既定の設定で走らずに exit 3 で断る。(2) JSON で書いた gocritic の数値の設定では、上流は起動しない（go-critic が panic する）。guff は書かれた整数を使う。revive の引数の型は、次の項で検査するようにした。(3) `version` が無いか `"2"` でない設定は、YAML と同じく v1 として読む（上流は拒む）。(4) 構文エラーの文言は、接頭辞の後が上流と違う。(5) JSON の片方だけのサロゲートと、128 段を超える入れ子と、不正な UTF-8 は、上流では通り、guff は拒む。TOML の先頭の BOM は逆に、上流が拒む。(6) TOML の日付を map の欄（`depguard.rules`）やリストの欄（`exclusions.rules`）に書くと、上流は拒み、guff は無視する。
+
+### 2026-12-29 — revive の設定が不正なとき、上流と同じく revive だけを止める
+
+上流は、revive のルールが引数を受け付けないと `level=error msg="[linters_context] setup revive: …"` を出し、revive は何も報告しない。他の linter はそのまま動き、指摘が 1 件も無ければ exit 7 になる。guff は何も言わずに既定値で続け、利用者の書いた設定と違う条件で revive の指摘を出していた。
+
+- **検査**（`crates/guff-lint/src/revive_config.rs`）: `getConfig` の TOML の往復（整数は `int64`、JSON の数は `float64` のまま、null の要素と文字列でないキーは拒む、map だけのリストは `[]map[string]any` になる）、`exclude` の検査、知らないルール名、`Configure` を持つ 40 ルールの引数の検査。文言まで上流と同じにした。`disabled: true` のルールは、引数は見ないが、名前と `exclude` と null は見る。
+- **ログと終了コード**: 名前順で先に来る `exhaustive`・`nilnil` の事前設定が失敗すると、revive の行は出ない。
+- 一緒に直した、設定の読み方の違い: 同じ名前のルールが 2 つあれば後のものが勝つ（前のものを使っていた）。古い名前 `imports-blacklist` が効く（無視していた。隣に書いた `severity` と `exclude` は、上流では効かない）。`filename-format` の引数を読む（既定の形しか見ていなかった）。`allowRegex: ~` は未設定（空の正規表現として全部を許していた）。`name` の無いルールは拒む（設定全体を捨てて既定のルールで走っていた）。
+
+**測定**（2.16.0）: ルール × 値の型 × オプションの 1,549 通り（うち 1,171 通りを上流が拒む）で、終了コード・エラー・指摘の一致は 1,542 通り。ほかに JSON・TOML・linter の組み合わせの 32 通り。golden と corpus の revive の設定 145 個のうち、revive を止めたものは両側とも 0。
+
+テスト: `revive_config.rs` の単体テスト（上流の答え 926 行 `tests/testdata/revive-config-errors.txt` と照合）、cli_test `cli_run_goes_on_without_a_misconfigured_revive`、reject `revive-*` 7 件、golden `revive-config-entries`・`revive-config-blacklist`。
+
+残り: (1) 不正な箇所が 2 つ以上あると、上流は map の順なので実行ごとに文言が変わる。guff は設定に書いた順（map の中はキーの順）の最初を出す。`allowRegex` と知らないキーを一緒に書くと、上流は拒むかどうかも変わる。guff は拒まない。(2) `1_000` や `0644` は `serde_yaml` が文字列として読むので、拒まないが、値も効かず既定値になる。(3) `int64` に収まらない整数の文言に、TOML の行番号が無い。(4) `file-header` の指摘で、text 出力のソース表示が上流はファイル全体、guff は 1 行（以前から）。(5) 引用符の無い日付（`arguments: [2024-01-01]`）を、上流は時刻として拒むはずだが、guff は文字列として通す（未測定）。
+
+### 2026-12-29 — revive の引数の読み方: `string-format`、`imports-blocklist`、`file-header`、Go の正規表現
+
+前の項で引数の検査を移したあとに残っていた、検査は通るのに照合が上流と違う形を直した。
+
+- **`string-format`**: 文言の無い 2 要素の引数を捨てていた（既定の文言は `string literal doesn't match user defined regex /RE/`、否定は `… matches …`）。4 要素以上も既定の文言になる。`,` で並べた scope を 1 つの関数名として読んでいたので、何にも当たらなかった（telegraf の設定がこの形）。否定は `!/re/` で、`/!re/` は `!re` という普通の正規表現。先頭と末尾の 1 バイトは `/` でなくても剥がす。
+- **`imports-blocklist`**: `/?\*\*/?` のどの形も「何でもよい」になる。`/**/` しか見ていなかったので、`crypto/**` は何も止めなかった。
+- **`file-header`**: ファイルの最初のコメントを読む。package の doc を先に見ていたので、著作権表示の下に package の doc がある普通のファイルを誤って報告していた。`package` より後にある最初のコメントも見ていなかった。
+- **`filename-format`**: ASCII でない文字の書式は `U+00E9`（`0xe9` と出していた）。
+- **設定の正規表現**: `guff_gostd::regexp::to_rust` が、Go の構文木から `regex` crate の書式を書き出す。`\w`・`\d`・`\s`・`\b` は ASCII だけになり、`\Q…\E`・`[[]`・`a{,2}`・`[a&&b]` も Go の意味で読む。revive の設定の正規表現は、ルールの引数も `exclude` の `~…` も全部これを通す（`util::go_regex`）。パーサは `guff-staticcheck` から `guff-gostd` に移した。文言には書かれたままの正規表現が出る。
+
+**測定**: 2.16.0 と、ルール × 引数の 328 通りで比べ、324 通りが一致。`to_rust` は Go の `regexp` と、コーパス 2,740 パターン × 99 個の文字列（`compat/oracles/regen.sh goregexp-match`、テストに入れた）と、乱数 25 万パターン × 同じ文字列で比べ、差は 0。乱数の半分は一致した位置も比べた。
+
+テスト: golden `revive-string-format`（29 件。直す前は 3 件だけ一致）、`revive-imports-blocklist-glob`（11 件。前は 5 件）、`revive-file-header`（7 件。前は 6 件一致、余分 6 件）、`gostd_regexp.rs` の `to_rust_*`。
+
+残り: (1) 同じ scope を 2 回書くと（`f, f`）、上流は `uniq-by-line: false` で同じ指摘を 2 件出す。guff は 1 件。(2) `string-format` の 2 文字のパターン `!a` で上流は panic して exit 3 になる。guff はその引数を無視する。(3) `regex` crate の上限（大きさ 10 MiB、入れ子 250）を超えるパターンは、何も言わずに無視する。`to_rust` の出力は元より括弧が多いので、入れ子は 60 段あたりで超える。
+
+### 2026-12-29 — 設定の正規表現を全部 Go の意味で読む（`exclusions`・各 linter・importas・forbidigo・mnd）
+
+revive だけだった前の項の続き。設定に書く正規表現は、Go と `regex` crate で意味の違う形がある（`\w`・`\d`・`\s`・`\b` の範囲、`\<`、`\Q…\E`、`a{,2}`、`\141`、`[[]`、`[a&&b]`）。Go だけの書き方だと、guff は警告を出して除外ルールを捨てていた。
+
+- **共通**: `guff_analysis::regex_cache::cached_go_regex`。受け付ける形・意味・エラー文言が Go のもの。`linters.exclusions`・`severity.rules`・`formatters.exclusions.paths`・v1 の `issues.exclude*` と、asasalint・exhaustive・exhaustruct（v4・v5）・forbidigo・goconst・godot・goheader・gosec（G101・G111・G117）・ireturn・reassign・spancheck・testifylint・testpackage・unqueryvet・wrapcheck が通る。変換後が入れ子の上限（元のパターンで 60 段あたり）を超えたときは、元のパターンを `regex` crate で読む。`as_str()` は変換後の文字列なので、文言には元の文字列を出す。
+- **mnd**: `ignored-functions` と `ignored-files` を正規表現として読んでいなかった（末尾の一致と部分一致）。golangci-lint のリファレンスにある `^math\.`・`^http\.StatusText$`・`magic1_.+\.go$` が、どれも効いていなかった。ファイルは名前だけでなく絶対パスで照合し、`//line` の後は書き換え後の名前になる。リストは `,` で繋いで渡るので、`,` を含むパターンは 2 つに割れる。既定の `_test.go`・`time.Date` なども部分一致。`checks: []` は既定に戻る（全部止めていた）。
+- **importas**: 別名の展開を `Regexp.ReplaceAllString` に合わせた（`guff_gostd::regexp::Template`）。`$1pkg` は `1pkg` という名前のグループで、空になる。guff は `${1}pkg` と読み替えていた（コメントの前提が逆だった）。パターンは `^pkg$` なので `fmt|net/http` は全体を囲まない。`(?P<1a>…)` と、同じ名前の 2 つのグループも扱う。
+- **forbidigo**: パターンに書いた理由 `(# use log)?` を、構文木から上流と同じ手順で取り出す（`Regexp.String` を移植）。`$` が後ろにある形（`^fmt\.Println(# use log)?$`）を読めていなかった。理由は `msg` より優先し、`.` のような文字でない所で切れる（`(# use log.Print)?` は `use log`）。`package` 句の名前も照合する。
+- **Windows**: パターンの `/` を `[/\\]` に書き換えるのをやめた。照合するパスは Windows でも `/` 区切りにしてあるので不要で、`[^/]+` の中に入ると Go の読み方では壊れる。
+
+**測定**: 2.16.0 と、パターン 54 通り × 設定の場所 10 通り（540 組、上流の指摘は延べ 12,833 件）で比べた。直す前は 398 組、直した後は 535 組が一致。残り 5 組は、上流が設定を拒む形。importas の別名は 81 通りで 50 → 81、forbidigo の理由は 18 通りで 5 → 18。`Regexp.String` と別名の展開は、乱数 25 万件で Go と比べて差は同名グループの 1 件だけで、それを直してから別の乱数 14 万件で差 0。corpus 125 repo を repo の設定で main と比べ、124 が一致（23 は両側 0 件）。残る grafana の 1 件は gosec の G602 で、main でも実行ごとに列が変わる。
+
+テスト: golden `config-regex-linters`・`config-regex-exclusions`・`importas-templates`・`mnd-ignored`・`forbidigo-comment`（main では 5 件とも赤）、`gostd_regexp.rs` の `patterns_and_templates_print_as_in_go`（`compat/oracles/regen.sh goregexp-string`）。
+
+残り: (1) Go が拒むパターンで、上流は exit 3 になる（使っていない linter の設定でも、asasalint などは止まる）。guff はそのパターンを無視して続ける。`exclusions`・`severity` は以前から拒む。(2) forbidigo は、ラベル（`goto end`・`break loop`）と、左が識別子でないセレクタの右の名前（`s.Builder.Len` の `Len`）を照合しない。`(*S).Meth` は `*S.Meth` と出す（どれも以前から）。(3) ~~gomodguard の `match-type: regex`~~、~~gomoddirectives の `toolchain-pattern`・`go-version-pattern`~~（どちらも後の項で対応）、unqueryvet の `ignored-functions` は未実装。(4) gosec の G602 は、同じ行に候補が 2 つあると、guff がどちらを出すかが実行ごとに変わる（grafana の `cipher_aesgcm.go:110`）。
+
+### 2026-12-29 — gomoddirectives: `retract` の理由、ローカルの `replace`、未実装だった 3 設定
+
+go.mod を行ごとに読む近似をやめ、`x/mod/modfile` の字句解析・構文・コメントの割り当てを移植した（`guff-import/src/gomod.rs`）。gomodguard も同じものを読む。
+
+- **`retract` の理由**: 同じ行の `//` しか見ていなかったので、上の行に理由を書いた `retract` を誤報していた（既定の設定で出る。corpus では opa の 1 件）。上流は、すぐ上の行・同じ行、どちらも無ければブロックのコメントを使う。間に空行があると理由にならない。ブロックの中では、2 行目以降の上に空行があると「コメントがある」扱いになり、ブロックのコメントは使われない。`retract ( // …` のコメントは括弧に付くので理由にならない。
+- **`replace`**: `replace-allow-list` は別モジュールへの置き換えだけに効く。ローカルの `replace` を黙らせていた。引用符は外してから照合・表示する。`toolchain`・`exclude` などの後がタブの行も読む。空の `retract ()` は何も出さない。
+- **`toolchain-pattern`・`go-version-pattern`・`check-module-path`**: 追加した。`toolchain-forbidden` が pattern より先。`check-module-path` は `module.CheckPath` の移植（`module_path.rs`）。パターンが Go で不正なら、linter が無効でも `run`・`linters`・`formatters` が exit 3 になる。
+
+**測定**: 2.16.0 と 62 通りの go.mod・設定で比べ、30 → 61 が一致。乱数の go.mod 30 万本を `modfile.Parse` と比べ、上流が受け付けた 153,724 本は値も位置も全部一致。`CheckPath` は乱数のパス 100 万本で差 0（最初は `gopkg.in/a.v-unstable` を拒んでいた。上流は通す）。corpus 125 repo は既定の設定で上流と全部一致（指摘 202 件。直す前は 124）。
+
+テスト: golden `gomoddirectives-comments`・`-allow-list`・`-patterns`・`-patterns-forbidden`、reject `gomoddirectives-toolchain-pattern`・`-go-version-pattern`。
+
+残り: (1) `ignore ./vendor/vendor` のように同じ行に同じ文言が 2 つ出る形は、`uniq-by-line: false` で上流が 2 件、guff は 1 件（runner が畳む。全 linter 共通）。(2) go.work では、上流は最初に来たパッケージのモジュール 1 つだけを見る（実行ごとに変わりうる）。guff は全部見る。(3) モジュールの root 以外で実行すると、上流は初回だけ実行ディレクトリの `go.mod` を指し（そのファイルは無いので警告も出る）、キャッシュが効くと正しいパスになる。guff は初回の形。
+
+### 2026-12-30 — gomodguard・gomodguard_v2: 照合の規則、未実装だった設定、go.mod とキャッシュ
+
+上流の 2 つは別のライブラリ（v1.4.1 と v2.1.3）で、設定も規則も別。guff は設定を 1 つに混ぜ、1 つの analyzer で両方を兼ねていた。analyzer を分け、それぞれを移植した（`guff-import/src/gomodguard.rs`）。
+
+- **誤報**: rule `a/b` が require `a/b/sub` にも当たっていた（上流の既定は完全一致）。複数の rule に当たると全部出していた（v2 は完全一致 → 最長の prefix → アルファベット順で最初の regex の 1 つ、v1 は先に書いた 1 つ）。自分の module が `recommendations` にあれば報告しない。v2 の `local-replace-directives` は、置換先がその module 自身のディレクトリなら報告しない。
+- **読み落とし**: v1 のキーは `local-replace-directives`。guff は下線の綴りを読み、正しい綴りを黙って無視していた（v2 の設定で上流は下線を無視する。v1 の設定では下線が正しいので、読むときに直す）。
+- **追加**: v2 の `allowed`・`match-type`・`version`、v1 の `allowed.modules`・`allowed.domains`・`blocked.versions`。版の制約は Masterminds/semver v3.5.0 の移植（`semver.rs`）。v2 は制約を解釈し直した形で、v1 は書いたまま表示する。v2 の不正な `version` は、linter が無効でも exit 3。不正な regex と未知の `match-type` は警告だけで、その linter は何も出さない。
+- **go.mod**: どのパッケージでも、実行ディレクトリの go.mod（`go env GOMOD`）を見る。go.work の根に go.mod が無ければ、警告して何も出さない。
+- **キャッシュ**: go.mod だけを変えた再実行が、前の結果を返していた（gomoddirectives も同じ）。上流の `computeGoModSalt` と同じく、go.mod の中身を鍵に入れた。
+- 文言の 2 回目の `Sprintf` は、フラグ・幅・`%[1]s` も Go と同じに読む（`100% sure` は `100%!s(MISSING)ure`）。
+
+**測定**: 2.16.0 と 139 通りの設定・go.mod で比べて全部一致（最初の 134 通りでは、修正前は 115 が不一致）。semver は乱数の制約 4 万本 × 版 12 個で差 0。corpus 125 repo を同じ設定（`allowed`・`version`・`local-replace-directives` を全部使う）で比べ、113 repo・17 万件超が一致。残る 12 は規則の差ではない: 入れ子の module で文言だけが違う 4（beats・grafana・loki・telegraf）、型検査をしない構成で guff だけが `//go:embed` の不一致を typecheck に出す 5（alertmanager・argo-workflows・gotify・ollama・woodpecker。以前から）、cgo のコンパイル失敗を上流だけが出す 2（datadog-agent・milvus）、壊れた package のせいで上流の件数が実行ごとに変わる 1（kubevirt。package を絞ると 631 件で一致）。
+
+テスト: golden `gomodguard_v2-match`・`-allowed`・`-local-replace`・`-version`、`gomodguard-allowed`・`gomodguard-both`、reject `gomodguard_v2-version`、`cli_run_gomodguard_sees_go_mod_change_and_warns`。
+
+残り: (0) ~~型検査をしない構成での `//go:embed` の typecheck（上の 5 repo）~~（次の項で対応）。(1) blocked の module が入れ子（`x/a` と `x/a/b`）だと、上流は map の順で片方を選ぶので実行ごとに変わる。guff はその package が属する方。(2) v1 で出る `Suggested new configuration` は出さない（以前から）。(3) 置換先の go.mod に `module` 行が無いと上流は panic する。guff は別の module として報告する。
+
+### 2026-12-30 — 構文だけの構成で、`//go:embed` の対象が無くても typecheck を出さない
+
+`fast` の linter と revive だけの構成では、対象の無い `//go:embed dist/*` が 1 つあるだけで、guff は `no matching files found (typecheck)` だけを出し、ほかの指摘を全部消していた。フロントエンドをビルドする前に lint する repo で普通に起きる形。
+
+- **上流の規則**: `go list` がテスト以外のファイルの embed を解決するのは、`-export` を付けたときと、`-json=` で `EmbedFiles` などを求めたときだけ（cmd/go の `SuppressEmbedFiles`）。golangci-lint は export data の要る linter があるときだけ `-export` を付ける。`_test.go`（外部テストも）の embed はいつも解決され、エラーも出る。`//go:debug` の検査もいつも走り、embed がエラーでなくなった package ではそちらが出る。
+- **native lister**: export data の要らない load では、テスト以外の embed のファイル一覧とエラーを落とす。一覧のキャッシュは v22。
+- **`go list` 経路**: 同じ load では `-json=` から `EmbedFiles` を外す。
+
+**測定**: 2.16.0 と、14 形 × 構成 6 種 × `tests` の有無（168 通り）で比べ、一致は 85 → 165。残る 3 通りは型の要る構成で、直す前から違う（下の「残り」）。2 回目の実行も同じ結果。corpus の 5 repo を godox + revive で上流と比べ、alertmanager 382・argo-workflows 1,957・gotify 139・woodpecker 978 件が全部一致（直す前はどれも 1 件）。ollama は 2,744 件が一致し、guff に 3 件多い。
+
+テスト: golden `typecheck-embed-syntaxonly`・`-testfile`・`-xtest`・`-godebug`、`guff-golist/tests/embed_load.rs`、`json_flag_leaves_embed_files_out_of_a_load_without_export_data`。
+
+残り: (1) ~~revive の `var-naming` は、`//export name` の付いた cgo の関数を報告しない。guff は報告する（ollama の 3 件）~~（次の項で対応）。(2) 型の要る構成で、本体と外部テストの embed が両方とも対象なしのとき、上流は本体の 1 件だけ、guff は 2 件。(3) `//go:embed "dist`（閉じない引用符）は、型の要る構成で上流がコンパイルエラーを出す。guff は出さない。
+
+### 2026-12-30 — revive の命名ルール: cgo の `//export`、ASCII 以外の名前、関数の中の型
+
+`var-naming`・`confusing-naming`・`unexported-naming` を v1.17.1 と突き合わせて、次を直した。
+
+- **`//export name`**（`astutils.IsCgoExported`）: 関数の doc コメントのどれかの行がちょうど `//export <関数名>` で、名前が Go として公開されていなければ、関数名を検査しない。引数と結果の名前は検査する。`confusing-naming` は、その関数を覚えもしない。`import "C"` の有無は関係ない。解析用の構文木にコメントは無いので、`//export ` を含むファイルだけ宣言を再パースする。
+- **ASCII 以外の名前**: `É_x` のように 2 バイト以上の文字で始まり `_` を含む名前で `var-naming` が panic し、**その package の revive の指摘が全部消えていた**。大文字・小文字・数字の判定と変換は Go の `unicode`（1 文字を 1 文字に写す）に合わせた。`ToUpper`・`ToLower`・`IsLower`・`IsUpper` は、go1.27.5 と全部の文字・数字 146,442 字で一致。
+- **`_cgo…`・`_Cfunc_…`・`runtime_throw`**: 手で書いた名前は上流では報告される。revive は元のソースを読む（`source_view`）ので、除外は要らなくなっていた。
+- **`confusing-naming` のフィールド**: 関数の中で宣言した struct も見る。
+- **`exported`**: package 名の繰り返しの検査も、名前の途中の文字を割って panic していた（package `k` の `Ωmega`）。照合は `strings.EqualFold` と `strings.ToLower` に合わせた（`EqualFold` は全 1,112,064 文字で確認）。`var a, B int` の `should have its own declaration` は、公開された名前ではなく宣言の先頭（`a`）の列に出す。この文言を踏む golden が無く、列のずれが見えていなかった。
+
+**測定**: golden `revive-naming-shapes` の 67 件が 2.16.0 と全部一致（直す前の版は、ASCII 以外の名前がある package で 0 件）。golden `revive-exported-unicode` の 15 件も一致。乱数で作った 3,000 個の名前（`//export` 付きを含む）は 1,148 件が全部一致。corpus 127 repo で命名の 3 ルールだけを動かし、変わったのは 5 件（ollama −3、datadog-agent −1／+1）。どちらも該当 package を 2.16.0 に渡して一致を確かめた。
+
+テスト: golden `revive-naming-shapes`・`revive-exported-unicode`、`revive_var_naming_leaves_cgo_exports_alone`、`letters_outside_ascii_have_case`・`equal_fold_is_simple_folding`。
+
+### 2026-12-30 — 同じコードなら、毎回同じ指摘を残す（報告順がハッシュの順だった 14 linter）
+
+`uniq-by-line` は 1 行のうち、`max-same-issues` は同じ文言のうち、**先に報告されたもの**を残す。guff には `HashMap`・`HashSet` を走査しながら報告する check があり、残る指摘が実行ごとに変わっていた。全 linter を有効にした既定の上限では、測った 12 repo が全部、4 回とも違う出力だった。件数の上限と `uniq-by-line` を外すと集合は毎回同じなので、corpus の比較（集合で比べる）にも golden（`uniq-by-line: false`）にも出なかった。
+
+**直したもの**: `varnamelen`、`testifylint`（`require-error`）、`modernize`（`atomictypes`）、`gosec`（G118・G123・G602）、`tagliatelle`、`iface`（`identical`・`unused`・`unusedmethod`）、`zerologlint`、`bidichk`、`clickhouselint`、`exhaustruct_v5`（重なった directive）、`contextcheck`、`staticcheck`（ST1019・SA5008）、`gocritic`（`dupImport`、同じ行に並んだときだけ）。上流もほとんどが map の走査で、実行ごとに変わる。guff は、上流が取りうる順序の 1 つに固定した。多くはソースの位置順。`bidichk` は文字の名前順、`contextcheck` は代入を全部出してから phi、SA5008 はオプションの名前順。
+
+**上流の順が決まっていた 3 つ**は、揺れではなく互換の差だった:
+- `unused` は `FxHashSet` の順（毎回同じだが任意）で出していた。上流は、対象に最初に出会った順（宣言か、それより前の参照）。`var a, b T` は `a`・`T`・`b`、関数の中の宣言はスコープごとに名前順（`scope.Names()`）、フィールドもほかと混ざる。`FirstMet` が上流の `read`・`write` と同じ順に歩く。指摘が 2 件以上あるときだけ動く。
+  - 書き込みは読みと違う。`late = 1`・`late++`・`for late = range xs` の `late` は、代入では出会わない（例外は `_test.go` で宣言されたパッケージ変数）。`late[i] = 1`・`*late = 1` は読む。`field-writes-are-uses: false` なら `p.mu = 1` の `mu` とリテラルのキーも出会わない。最初の版はここを読みと同じに扱っていて、レビューで見つかった。
+  - 名前が書かれていないフィールドにも順がある。`t.deep` は `deep` の後に途中の埋め込みフィールド、`T{1, 2}` は値より先に全フィールド、構造体どうしや `unsafe.Pointer` との変換は両側の全フィールド。`struct{ g[arg] }` は型引数 `arg` が型 `g` より先（型引数が 2 つ以上なら、上流は型引数を見ない）。
+- `varnamelen` は変数と定数 → 引数 → 名前付き戻り値 → 型引数の順に終える。`fn := func(q int) {` で残るのは `fn`。
+- `tagliatelle` は `extended-rules` を `rules` より先に見る。
+
+**ついでに見つかった差**: `varnamelen` の `check-receiver: true` で、レシーバの文言は上流では `parameter name 'z' …`。guff は `method receiver name 'z' …` と出していた。この設定を使う golden が無かった。
+
+**`structs.HostLayout` へのポインタ**も目印として扱っていた（`_ *structs.HostLayout`）。上流はポインタを外さないので、その構造体の使われないフィールドを見落としていた。
+
+**測定**: 直した版は、全 linter を有効にした既定の設定で 31 repo が 3 回とも同じ（ほかに型エラーで typecheck しか出ない 5 repo も回したが、順序の証拠にはならない）。gosec だけの設定でも、揺れていた k9s・loki・minio が 10 回とも同じ。上限を外した集合は 12 repo で main と同じ。`unused` だけの既定の設定を 16 repo で 2.16.0 と比べると、gitea（50 件）の食い違いが 62 行から 0 行になり、ほかは前から一致。
+
+`unused` の順は、65 の形と乱数の package でも `field-writes-are-uses`・`post-statements-are-reads` の 4 通りで 2.16.0 と比べた。1 行に指摘が 2 件以上あって集合が一致する行のうち、残る指摘が違ったのは 0 行（乱数 500 package。最初の版では、そのうち 250 package で 102 行）。乱数では、順ではなく集合の差が 3 つ見つかった（どれも guff の誤報で、前からある。次の項で直した）: `T{deep: 1}`（Go 1.27 の昇格フィールドのキー）で途中の埋め込みフィールドを使用に数えない（その型ごと未使用と誤ると、上流が出すフィールドの指摘のほうは消える）。`unsafe.Pointer` との変換で、入れ子の構造体のフィールドまで使用に数えない（上流は `useAllFieldsRecursively`）。`[]*T{{f: 1}}` の内側は上流では構造体のリテラルとして扱われず、キーは読みになる（`field-writes-are-uses: false` で差が出る）。
+
+テスト: golden `varnamelen-order`・`tagliatelle-order`・`unused-order`（どれも `uniq-by-line` は既定のまま）・`unused-order-limits`（`max-same-issues: 3`）・`unused-order-field-writes`（`field-writes-are-uses: false`）。2.16.0 は 6〜10 回とも同じ結果。上流も揺れる check は golden にできないので、単体テスト `findings_come_in_source_order` ほか 5 本が順序を見る。`src` だけ main に戻すと、見ている check は全部落ちる。
+
+**新しい check を書くとき**: ハッシュの map や set を走査しながら `report` しない。上流が map を走査していても、並べ替えてから報告する。
+
+### 2026-12-30 — `unused`: 名前の書かれていないフィールドの使用を、式の型から決める
+
+`unused` は、リテラルや変換で使われるフィールドを「その named type が宣言したフィールドの表」から引いていた。上流は named type を見ない。式の型の core type が構造体なら、その構造体のフィールドのオブジェクトをそのまま使う。guff も同じにした（`Shapes`。報告順を決める `FirstMet` と同じ関数を使う）。
+
+**直った差**（既定の設定。どれも 2.16.0 で測った）:
+- **昇格キー**（Go 1.27 の `T{deep: 1}`）: 途中の埋め込みフィールドも使用になる。これまでは埋め込みフィールドとその型を未使用と誤報していた。
+- **`unsafe.Pointer` との変換**: 値で持つ構造体と配列の中まで使用になる（ポインタ・スライス・map の先は見ない）。無名の構造体、`*T` の別名、型パラメータでも同じ。`structs.HostLayout` を持つ構造体も同じ関数で中まで見る。
+- **構造体どうしの変換**: 片側が無名の構造体、`type B A`、型パラメータでも、フィールドどうしが結び付く。
+- **`[]*T{{1, 2}}`**: 内側のリテラルの型は `*T` で、上流はこれを構造体と見なさない。フィールドは使用にならない（guff の見落とし）。`field-writes-are-uses: false` の `[]*T{{f: 1}}` は、同じ理由でキーが読みになる（guff の誤報）。
+- **`type S = struct{…}`**: エイリアスもフィールドを所有する。読まれないフィールドは指摘になる（guff の見落とし）。
+- **パッケージ変数の初期化子の中（関数リテラル）で宣言した構造体**: フィールドの型は、変数ではなくフィールドが使う。これまでは、使われないフィールドだけが参照する型を見落としていた。
+- **`//lint:ignore U1000` を付けた `type B A`**: `A` が宣言したフィールドも無視の対象になる。逆に `type B *A` では対象にならない。
+
+型パラメータの制約が型 1 つ（`[P T]`）で、関数がどこからも呼ばれないと、型検査器は制約をインタフェースで包んでいない（`cached_typeset()` を引く前に、制約そのものがインタフェースかを見る）。手で書いた形では関数を呼んでいて気付かず、乱数で見つかった。
+
+**測定**: 手で書いた形 124 個 と、乱数の 1,400 package（構造体の入れ子・配列・無名・エイリアス・defined type・generic・昇格キー・変換）を `field-writes-are-uses` の 2 通りで 2.16.0 と比べ、下の「残り」(2) に当たる 2 形を除いて差は 0 件（直す前の版は、乱数のうち 400 package の既定の設定で 1,165 件）。corpus の 124 repo（consul・grafana・containerd を除く）を既定の設定で回し、2,593 件が main と全部一致。直した形は corpus には無い。
+
+テスト: golden `unused-field-paths`（154 件）・`unused-field-paths-nowrite`（193 件）、`unused_reports_the_fields_of_an_alias_of_a_struct` ほか 3 本。
+
+残り: (1) golangci-lint は、同じ行に同じ名前の使われているオブジェクトがあると指摘を捨てる（`pkg/golinters/unused` の `used[key]`、キーはファイル・行・名前）。guff には無い。`type t0 struct{ a int }; type t1 struct{ t0 }` のように 1 行に並べたときだけ差が出る。(2) パッケージ変数の初期化子の中で宣言した型と定数は、使われていなくても guff は報告しない（`FuncDecl` の中だけを候補にしている）。
+
+### 2026-12-30 — unqueryvet: 文字列の連結、format 文字列、エスケープ、`ignored-functions`
+
+guff の unqueryvet は、リテラル 1 個ずつしか見ていなかった。上流 v1.5.4 が既定で行う 2 つの検査（`+` の連結と format 文字列）が無く、リテラルの読み方と文言も違っていた。
+
+**直った差**（どれも 2.16.0 で測った）:
+- **連結**（`check-string-concat`）: `"select * from " + table` を「in concatenated query」の文言で出す。部品はリテラル・括弧・定数の名前。変数や呼び出しは飛ばして、残りをつなげる。
+- **format 文字列**（`check-format-strings`）: `fmt.Sprintf` など、上流の表にある名前の呼び出しを「in format string」の文言で、呼び出しの位置に出す。名前は綴りだけで照合する（自作の `Errorf` は当たり、`q.Printf` は当たらない）。当たった呼び出しでは、ほかの引数を見ない。
+- **エスケープ**: `"select\t*\tfrom t"`・`"\x53ELECT …"`・`"\n"` の後の `--` コメントを、解いてから読む。連結では、つないだ後に解く。解けなければ書かれたまま読む。
+- **`SELECT t.*`**: 上流の文言は `SELECT *` と同じ。guff は別の文言（上流のソースにあるが使われていない）を出していた。
+- **`ignored-functions`**: 未実装だった。`allowed-patterns` を含めてどれか 1 つでも正規表現として不正なら、上流は無視する関数の指定を全部捨てる。それも同じにした。
+- 空白は Go の `\s`（`\v` を含まない）、大文字化は 1 文字を 1 文字に（`ß` を `SS` にしない）。
+
+**定数の名前**は go/parser の `ident.Obj` で引く。上流は構文だけの load で動くので、型情報は使えない。guff の lint 用の AST は `Obj` を持たないため、必要になったファイルだけ複製して解決する（`parser_resolver::resolved_copy`）。必要になるのは、連結か format に出てくる名前が、そのファイルの文字列定数の名前と一致し、部品のどれかに `*` がありうるときだけ。別のファイルの定数は、上流でも解決されない。`const a, b = "x", "y"` の `a` は、連結では両方の値になる（上流の仕様）。
+
+**篩い分け**（`may_select`）: 上流は `+` の連なりの段ごとに、部品を集めてつなぎ直す。protoc-gen-go の descriptor は 25,000 行（1.7 MB）の 1 つの連なりなので、そのまま移植すると guff でも 73 秒かかった（`cloud.google.com/go/compute` の `compute.pb.go`）。`SELECT` の後に空白・名前・ドット・コメントだけを挟んで `*` があるかを、つないだ全体で 1 回見る。無ければ、内側の連なりも当たらないので飛ばす（0.03 秒）。vitess と boundary での instructions の増加は約 1%。
+
+`resolve_file` は、`for m[k] = range xs`（`:=` でなく、左辺に識別子が 1 つも無い形）の `m` と `k` を解決していなかった。go/parser に合わせた。
+
+**測定**: 乱数の 2,400 package（定数のスコープ・連結・format・エスケープと、篩い分けの境目を狙った形）で、上流の 7,011 件と全部一致（直す前は 3,614 件しか出していなかった）。corpus 127 repo では上流 1,583 件に対し、直す前の 1,470 件が 1,586 件になった。差は datadog-agent だけで、上流は cgo のヘッダが無くて typecheck のエラー 1 件で止まる（直す前から同じ差）。
+
+テスト: golden `unqueryvet-concat-format`（85 件）・`unqueryvet-first-on-line`（既定の `uniq-by-line`＝報告順）・`unqueryvet-checks-off`・`unqueryvet-ignored`・`unqueryvet-ignored-invalid`、単体テスト `chains_and_formats_need_no_types` ほか。
+
+残り: ~~**SQL builder の検査**（`check-sql-builders`、既定で有効。squirrel・gorm・sqlx・ent・pgx・bun・sqlboiler・jet）が無い~~（同日に移植。下の「unqueryvet: SQL builder の検査」）。上流でも、unqueryvet だけの構成では型情報が無いので何も出ない。型の要る linter（errcheck など）を一緒に有効にすると出る（squirrel の `Select("*")` で確かめた）。N+1・SQL インジェクション・トランザクション漏れの検査は golangci-lint の既定で無効で、これも未移植。
+
+### 2026-12-30 — `unused`: パッケージ変数の初期化子の中で宣言した型と定数
+
+`var f = func() { type t int }` の `t` は、上流では関数の中で宣言したものと同じく指摘の候補になる。guff は `FuncDecl` の中しか候補にしていなかった。上流の `decl(by)` と同じく、宣言ごとに持ち主を持たせた（`spec_parts`・`local_decls`）。
+
+**直った差**（どれも 2.16.0 で測った）:
+- **初期化子の中の型と定数**: 変数が使われていれば、中の使われない宣言を 1 件ずつ出す。変数が未使用なら、変数だけを出す。定数式や型の中の関数リテラル（`unsafe.Sizeof(func() { type t int })`）も同じ。
+- **1 つの spec に名前が複数あるとき**: `var a, b = x, y` の `a` は `x` だけを読む。guff は spec 全体を全部の名前に読ませていて、`b` だけが使う関数を見落としていた。`var a, b = f(func() {…})` は両方が読み、中の宣言の持ち主も両方になる。持ち主のどれか 1 つが未使用なら、その下は（型が使われていても、そのフィールドまで）報告しない。
+- **関数の中の `_`**: `type _ leaf`・`const _ = c` は、パッケージではなく関数が使う。関数が未使用なら `leaf` も未使用になる。
+- **同じ行に同じ名前の使われているオブジェクトがあると指摘を捨てる**（golangci-lint のラッパーの `used[key]`）: `type cfg struct{ cfg int }` のフィールドは出ない。
+- **`//lint:ignore U1000` が覆う行**: 上流は `ast.NewCommentMap` がコメントを結び付けたノードの行を見る。guff は「下にある最初の宣言か文」で近似していて、構造体のフィールドや、関数の中の `type (…)` の spec に付けた指示が効かず、代わりに次の宣言の指摘を消していた。移植済みの `new_comment_map` に置き換えた。
+
+**測定**: 乱数の 1,200 package（入れ子の関数リテラル・複数の名前・`_`・定数グループ）を、`field-writes-are-uses` と `uniq-by-line` の 4 通りで 2.16.0 と比べて、指摘は全部一致（上限なしで 36,749 件。直す前は 16,766 件を見落とし、1,643 件を誤報していた）。corpus の 124 repo（consul・grafana・containerd を除く）は 2,593 件のうち、違いは 1 件だけ（tailscale の `derp/xdp`。`//lint:ignore U1000` を付けたフィールドの誤報が消えた。2.16.0 も出さない）。
+
+テスト: golden `unused-var-init-all`（133 件）・`unused-var-init`（既定の `uniq-by-line`＝報告順、118 件）、単体テスト `unused_pairs_the_names_of_a_spec_with_its_values` ほか 2 本。
+
+残り: (1) 上の同じ行の規則で、上流は関数の変数・引数・型引数も「使われているオブジェクト」に数える。guff はグラフに持っていないので、`type t[b any] struct{ b int }` の `b` を出す。(2) 型引数が 2 つ以上の generic の埋め込み（`struct{ pair[l1, l2] }`）で、上流は型引数を読まず `l1`・`l2` を未使用とする。guff は読む。(3) 未使用の関数や変数の中で、ローカル変数に `//lint:ignore U1000` を付けると、上流はその変数が読む関数まで使用とみなす。guff は未使用と出す。
+
+### 2026-12-30 — gosec の SSA を、上流と同じ `BuilderMode(0)` で組む
+
+速度の作業（PERF_TASKS_V9 の V9-143）で `DebugRef` をやめたところ、`_ = x` を含むコードで結果が変わると分かった。2.16.0 で測ると、直す前の guff のほうがずれていた。
+
+- **G115**: `if ok { _ = f }`（`f` は関数）や `if ok { _ = &t }` は、上流では何も命令を出さないので、ブロックごと消える。guff には `DebugRef` だけのブロックが残り、範囲の確認が無い経路と数えて誤報していた。`_ = x`（変数）は上流でもブロックが残り、どちらも報告する。
+- **G118**: ループの先頭の `_ = last` だけが読む φ は、上流では捨てられる。guff では `DebugRef` が φ を残し、ループの指摘が `var last` の行に出ていた。
+
+テスト: golden `gosec-blank-assign`（29 件。G107・G304・G407・G602・G703・G705・G119 の `_ =` を挟んだ形も入れた。直す前の版は 3 件を見落とし、5 件が余分）。corpus 127 repo の gosec の指摘は、直す前と全部同じ。
+
+### 2026-12-30 — unqueryvet: SQL builder の検査
+
+`check-sql-builders`（既定で有効）が丸ごと無かった。上流 v1.5.4 の `internal/analyzer/sqlbuilders` から、golangci-lint が有効にできる 8 つ（squirrel・gorm・sqlx・ent・pgx・bun・sqlboiler・jet）を `unqueryvet_builders.rs` に移植した。設定は `check-sql-builders` と `sql-builders.<名前>`。
+
+**2.16.0 で測った挙動**:
+- **型の有無**: 受け手の型でライブラリを見分ける。unqueryvet 自身は `LoadModeSyntax` なので、型の要る linter（errcheck など）が一緒に有効でないと 1 件も出ない。revive を足しても出ない。guff は常に型検査するので、`analyzers_type_check_roots` が偽の run では guff-lint が `check_sql_builders` を切る（`settings_for_load_mode`）。併用する linter は issues cache の鍵に入っている。
+- **見分け方**: 型のパッケージのパスの前方一致（`gorm.io/gormx` も gorm とみなす）。剥がすのはポインタだけで、エイリアスはそのままなので対象外。埋め込みで昇格したメソッドは、外側の型で見るので対象外。パッケージ関数は squirrel と sqlboiler だけ、名前だけの呼び出し（dot import）は jet だけが見る。
+- **連鎖**: 外側の呼び出しから内側へたどる。このため `db.Model(u).Find(u)` は出ず、`db.Find(u).Model(u)` が「Model() with Find/First」として出る（上流の仕様。squirrel の `Select().From()`、ent、bun も同じ向き）。括弧や変数で連鎖は切れる。
+- **1 件でも出た呼び出しでは、引数の文字列を見ない**。`db.Raw("select * from t")` は、位置が引数から呼び出しの先頭に変わり、文言も変わる。
+
+**測定**: 乱数の 240 package（全メソッド名を持つ stub で、受け手の形・連鎖・引数を組み合わせたもの）で、上流の 26,201 件と全部一致。corpus でこれらのライブラリを import する 24 repo のうち、grafana を除く 23 repo を main と比べると、変わったのは grype の 6 件（gorm の `Raw`）と teleport の 1 件（pgx の `Exec`）で、該当する package は上流と一致した。
+
+テスト: golden `unqueryvet-builders`（167 件）・`-first-on-line`（既定の `uniq-by-line`＝報告順）・`-no-types`・`-some`・`-others`・`-off`、単体テスト `unqueryvet_reports_sql_builders`・`sql_builders_need_a_linter_that_loads_types`。
+
+残り: N+1・SQL インジェクション・トランザクション漏れの検査（golangci-lint の既定で無効）は未移植。
+
+### 2026-12-30 — 戻らない関数の呼び出し: gosec と、generic な型のメソッド
+
+**gosec**: 上流の gosec は `ctrlflow` と `buildssa` を自分で回し、`panic` で終わる関数などの呼び出しの後でブロックを切る。guff は gosec の SSA にこの情報を渡しておらず、`if x < 0 || x > 255 { fail() }; uint8(x)` を G115 の誤報にしていた（既定の設定で出る）。G602・G118・G407 と taint の規則も同じ。
+
+2.16.0 で測った挙動:
+- **切れるのは、その package で宣言した関数とメソッドだけ**。gosec の `ImportObjectFact` は常に false なので、`os.Exit`・`log.Fatal`・`runtime.Goexit` も、それを包んだ関数も「戻る」扱いで、指摘は残る。共有の `ctrlflow` の結果には import 先の fact が混ざっているので使えない。`ctrlflow::package_no_return` を足した。
+- 判定は `go/cfg` の移植（`guff_analysis::cfg`）で行うので、`goto` を含む関数も分類できる。`for {}`・`select {}`・相互再帰・別ファイルの関数も一致。`(panic)("x")`、`defer` のある関数、interface のメソッド、関数値の呼び出しは「戻る」。
+
+**generic な型のメソッド**（`ctrlflow` を読む全 linter）: 上流は 2 か所で違う引き方をする。guff はどちらも片方しか合っていなかった。
+- `go/cfg` の側（lostcancel・spancheck と、関数が戻らないかの判定）は `StaticCallee` が `Func.Origin()` を返すので、`box[int]{}.die()` で切れる。guff は実体のコピーを引いて「戻る」としていた（lostcancel の誤報）。
+- go/ssa の側（nilness・unparam・wastedassign・gosec）は実体の `types.Func` で引くので、同じ呼び出しで切れない。guff は切っていた（nilness の誤報、unparam の見落とし）。generic 関数 `dieT[int](x)` と、generic でない型の generic メソッドは、go/ssa でも切れる。
+
+**戻らないかの判定そのもの**: 共有の `ctrlflow` は文の木をたどる近似で判定していた。これも `go/cfg` の移植に置き換えた。近似は `goto` のある関数を分類せず、到達しない `break`（`for { panic(n); break }`）を数え、到達しない文の呼び出し（相互再帰をどこで切るかが変わる）を見ず、括弧付きの呼び出し文 `(die())` を剥がしていた。セルフレビューが、generic のメソッドを正しく引くだけではこの誤りが表に出て lostcancel を見落とすことを見つけた。
+
+**測定**（乱数。`goto`・ラベル・`select`・相互再帰・generic を混ぜた関数の呼び出し）: gosec は 360 package、govet（nilness・lostcancel）・unparam・wastedassign は 240 package の 27,690 件が、2.16.0 と全部一致。直す前は、gosec が 40 package の 1,044 件に対して 355 件の余分、後者は 40 package あたり約 80 件の見落としと約 240 件の余分があった。corpus の 120 repo（consul・grafana・containerd・kubernetes・teleport を除く）で、gosec・govet・unparam・staticcheck・spancheck・wastedassign の 97,022 件は直す前と全部同じ＝実コードではまれな形。
+
+テスト: golden `gosec-noreturn`（54 件。直す前は 1 件の見落としと 46 件の余分）・`noreturn-generic-methods`（46 件。直す前は 10 件の見落としと 25 件の余分）、単体テスト `gosec_g115_ends_a_block_at_a_call_that_cannot_return`。
+
+残り: (1) `unparam` が使う `DeadCode` は、まだ文の木をたどる近似。(2) `for range seq {}` の `seq` が必ず panic するとき、上流の unparam は後の引数の使用を数えるが、guff は未使用と出す（直す前から）。
+
+### 2026-12-30 — ST1006・ST1016: 上流が数えるレシーバだけを見る
+
+ST1006 は既定の設定で有効で、`func (self *List[T]) Len()` のような generic な型のメソッドを誤報していた。上流は、型ごとに method set をたどり、`Dereference(recv.Type()) != T.Type()` をポインタの比較で判定する。guff は宣言を構文だけで見ていた。判定を `receivers.rs` の `counted_receiver` に置き、2 つの check で共有した。
+
+**2.16.0 で測った挙動**:
+- **数えない**: generic な型の全メソッド（レシーバは実体）、alias で書いたレシーバ（`type A = T` の `A`・`*A`、alias の連鎖も）、`_` という名前のメソッド（method set に無い）。
+- **数える**: ポインタの alias（`type P = *T` の `P`、`type PP = P`）。`Dereference` が `Underlying()` を通すため。ただし `type PA = *A` は要素が alias なので数えない。括弧（`(*(T))`）は影響しない。
+- ST1016 は、数えないメソッドを報告位置の候補にもしない。以前の guff は alias の名前を別の型として集計していて、`T` と `P` で名前が違う場合を見落とし、alias だけのメソッドを誤報していた。
+
+**測定**: corpus の 122 repo（consul・grafana・containerd・kubernetes・teleport を除く）から、影響しうる 267 package（`_` メソッド、alias のレシーバ、`self`・`this`・`_` の generic なレシーバ）を抜き出して main と比べた。消えたのは 67 件（lazygit の ST1006 が 66 件、opentofu の ST1016 が 1 件）で、増えたものは無い。この 2 つの repo の該当 package は、直した後は 2.16.0 と全部一致（lazygit は 1,405 件）。
+
+テスト: golden `staticcheck-st-receivers`（15 件）、単体テスト `st1006_counts_the_receivers_upstream_counts`・`st1016_counts_the_receivers_upstream_counts`。`staticcheck-st` に入れなかったのは、括弧付きのレシーバで上流の ST1020 が panic するため（run 全体が失敗する）。
+
+### 2026-12-30 — 使われない型引数の制約（`Checker.cleanup`）、SA6001 の型引数の map、unparam の `for range seq {}`
+
+**1. checker の `cleanup`。** go/types は package の検査の最後に、全部の型引数で `iface()` を呼ぶ。`[P int]` の制約はそこで暗黙のインタフェースに包まれ、type set も計算される。guff はこれを移植しておらず、包まれるのは型引数を最初に使ったときだった。誰も instantiate しない ``type Q[P int] struct { F P `json:",string"` }`` では制約が `int` のまま残り、SA5008（既定で有効）が誤報していた。`check_files` の `process_delayed` の直後で、その package が作った型引数を全部たどるようにした（`rename_tparams` とメソッドの置換が作る複製も含む）。
+
+**2. SA6001。** 構文で「`k := string(b)` の後の `k` が全部 map の添字か」を数える近似を捨て、上流と同じく変換命令の referrers を go/ir の view（`irview`）で見るようにした。直ったのは、見落とし（map の型が型引数のとき、`var k = string(b)` など）と、誤報（クロージャに捕捉された `k`、`(m[k]) = 1` と `for m[k] = range` の書き込み、`map[any]int`、到達しない読み取り）。`_ = k` を使用として数えるので、`buildir_global_debug` の一覧に SA6001 を足した。
+
+**3. unparam。** `boom` が必ず panic するとき、`for range boom {}` の後ろのコードを guff は死んでいるとみなし、そこで使う引数を未使用と報告していた。go/ssa の `rangeFunc` は呼び出しを直接 emit し、`emitCall` の `Panic` を付けない。普通の呼び出し `boom(nil)` と、`for range mk()` の `mk()` は従来どおり切れる。
+
+**測定**:
+- 制約 15 種 × 式の形を 1 つの package に並べ、呼ぶ版と呼ばない版で 32 linter を 2.16.0 と比べた。差は 2 の SA6001 だけだった。
+- SA6001 は、使い方 50 種 × map・変換元の 5 種を 2.16.0 と比べて全部一致（159 件。直す前は 110 行の差）。
+- corpus の 120 repo（consul・grafana・containerd・kubernetes・teleport を除く）で、1 と 3 は 23 linter の 1,438,742 件が main と全部同じ。SA6001 を含む最後の版は、SA5008・SA6001・unparam の 4,854 件が main と全部同じ。実コードにはまれな形ということになる。
+
+テスト: golden `staticcheck-typeparam-bounds`・`unparam-rangefunc`、単体テスト `unused_type_params_get_their_constraint_interface`・`sa5008_reads_single_type_constraints`・`sa6001_reads_the_core_type_of_the_map`・`unparam_keeps_code_after_a_range_over_a_panicking_iterator`。
+
+残り: `for m[k] = range 3 {}` で、guff の ineffassign は `k` への代入を無駄と報告していた（次の項で修正）。
+
+### 2026-12-30 — ineffassign: 歩き方と変数の同一性を上流に揃える
+
+ineffassign は既定で有効。上流（v0.2.0）は `ast.Visitor` で、case の無いノードは `ast.Walk` の既定どおり中を歩き、変数は go/parser の `Ident.Obj` で区別する。guff は手書きの腕にある文と式だけを歩き、変数を go/types の object で区別していた。`cfg.rs` を `builder.Visit` の移植に書き直した（残りのノードは `for_each_child`、変数の鍵は parser の `Object`）。型情報は読まなくなった。
+
+**直った誤報**:
+- `for m[k] = range xs`・`for s.f = range`・`for *p = range` の `k`・`s`・`p`（range の左辺は代入の左辺として歩く）。
+- 複合リテラルの型・型引数・型アサーションの型・`case` の型で読む変数（`[len(a)]int{}`）。
+- 名前付き戻り値と `defer` のある関数で、`go f()` と、リテラルの型の中の `pkg.T`・`*T` は panic しうる操作として扱う。tailscale の `res = reconcile.Result{}` の後に `return reconcile.Result{}, nil` が続く形がこれで、corpus の実コードで出ていた誤報。
+- type switch の `x` は全節で 1 つの object。ある節の `&x` やクロージャでの捕捉は、ほかの節の `x` にも効く。
+
+**直った見落とし**: 全節が先に上書きする `switch x := v.(type)` の `x`、`for (k) = range` の `k`、同じファイルで関数より後に宣言した package 変数への、続けて 2 回の代入。
+
+**歩かないもの**（上流も同じ）: 局所の `const`・`type` 宣言の中と、`var x [len(a)]int` の型。上流の `GenDecl` の case は VAR 以外でも nil を返す。`len(a)` にしか使わない `a` への代入は無駄と報告される。
+
+**測定**: 乱数の 57 package（4,560 関数。ラベル・goto・select・type switch・range の左辺・defer・クロージャを混ぜた）で、2.16.0 の 23,151 件と全部一致した。`check-escaping-errors: true` でも一致した。直す前は 4,293 行の差があった。corpus の 127 repo では、両方の設定で差は上の tailscale の 1 件だけ（消えた側で、上流も 0 件）。
+
+テスト: golden `ineffassign-walk`（35 件。直す前は 29 行の差）、単体テスト `ineffassign_walks_range_targets_as_expressions`・`ineffassign_tracks_one_type_switch_variable_for_all_clauses`・`ineffassign_walks_the_types_and_statements_upstream_walks`。
+
+残り: `+` が 25,000 段つながった式を、生成ファイルでない対象パッケージに置くと、guff はスタックを使い切って落ちる（直す前から。15,000 段は通る）。
+
+### 2026-12-30 — govet copylocks: ロックの判定・経路・文言を上流に揃える
+
+copylocks は govet の既定で有効。x/tools v0.53.0 の `copylock.go` と突き合わせ、`lockpath.rs` の判定を `lockPath` の移植に直した。
+
+**直った誤報**: struct でない型（`type spin uint32` に `Lock`・`Unlock` があるもの）と、`Lock`・`Unlock` が `func()` でない型（`Lock() error`、`Lock(exclusive bool)`）。上流は `types.Implements(*T, sync.Locker)` を struct にだけ聞く。guff は名前だけを見ていた。
+
+**直った見落とし**:
+- `m[k]`・`<-ch`・`x.(T)` の値。1 値の文脈でも報告していなかった。`v, ok :=` の文脈では、経路の先頭に tuple の型 `(S, bool)` が付く。
+- 型引数。制約の項を辿り、`~T` の項には `~` を付ける（`T contains ~struct{mu sync.Mutex} contains sync.Mutex`）。
+- `for _, s.f = range xs` のような、識別子でない range の左辺。
+- `(len)(arr)`。上流は呼び出し先の括弧を外さない。
+
+**直った文言**:
+- 式の描画。`a[i]`・`m["k"]`・`(*p)`・`f().g`・関数リテラルが `_` になっていた。go/printer は、宣言・フィールド・メソッドに付いたコメントを node 単体でも印字するので、その形だけファイルを読み直して描く（`ExprFormatter`）。
+- 配列の経路。`[3]S contains sync.Mutex` ではなく `S contains sync.Mutex`。
+- 同じロックを直接と alias 経由で 2 回埋め込んだ struct。`Lock` が曖昧なのでロックそのものではなく、経路は中の `sync.Mutex` まで続く。
+
+**直ったハング**: 不正な再帰の配列 `type G[P any] [2]G[P]` の instance は自分自身の配列になっていて、配列を剥がすループが終わらなかった。
+
+**測定**: 乱数の 240 package（配列・alias・埋め込み・generic・型引数・メソッドの有無とシグネチャを混ぜた型に、代入・comma-ok・range・select・リテラル・呼び出しの各形）で、2.16.0 の 31,216 件と全文が一致した。直す前は 33,051 行の差があった。corpus の 127 repo では vault だけが変わり、`call of _.Info` が `log.Default().Info` になる 6 件と、`Lock(exclusive bool)` を持つ `keysutil.Policy` の経路 1 件。どちらも上流と一致する。
+
+テスト: golden `govet-copylocks-shapes`（192 件。直す前は 184 行の差）・`govet-copylocks-upstream`、単体テスト `copylocks_finds_locks_the_way_upstream_does`。
+
+残り（どれも typecheck の文言で、直す前から。測ったのは 1 例ずつ）: 同名の宣言が重なるとき、上流には `other declaration of X` の行が続くが guff は出さない。generic の再帰型 `type G[P any] [2]G[P]` は、上流が `3:6` で `G[P] refers to itself`、guff は `3:18` で `G refers to itself`。
+
+### 2026-12-30 — cgo を使わない package の C ソース、go.mod と食い違う `vendor/`
+
+native lister が `go work vendor` の木を扱えるようにする作業（PERF_TASKS_V9 の V9-145）で、`go list` と比べて見つけた 2 つ。
+
+**C ソースのある package**: `import "C"` の無い package に `.c`・`.cc`・`.m`・`.h` 以外の C 系・Fortran・SWIG のファイルがあると、`go list` は `C source files not allowed when not using cgo or SWIG: x.c` をその package のエラーにし、上流は typecheck の指摘だけを出す。guff は何も言わずに linter の指摘を出していた。`load/pkg.go` の判定を移植した（1 つの package で報告する言語は最初の 1 つだけ。ビルド制約で外れたファイルは数えない。標準ライブラリは対象外）。`[P.test]` も同じエラーを引き継ぐ。一覧のキャッシュは、これらのファイルの大きさと時刻も照合する（鍵は v23）。
+
+**食い違う `vendor/`**: `modules.txt` が go.mod と合わないと、上流は exit 3 で終わる。guff は古い `vendor/` のまま指摘を出していた。`checkVendorConsistency` を移植し、合わない木は `go list` に任せる。`module_lookup.rs` の fixture 3 つは、`go list` が実際に断る木だったので、`modules.txt` を go.mod に合わせた。
+
+制約の読み方は、2 秒以上変わっていないディレクトリに `cmd/go` が使う `modindex` に合わせた（書いた直後だけは `go/build` が読み、答えが違うことがある）。先頭のコメントを読めないファイル（NUL、閉じないコメント、`//go:build` の重複）は制約なしとして数える。構文が壊れた `//go:build` は package のエラーなので `go list` に任せる。
+
+空の `vendor/` を後から作ったときも、一覧のキャッシュを使わない（`go list` は断る）。
+
+**測定**: ファイルの形 26 通り × cgo の有無を go 1.27.5 の `go list` と比べて全部一致。guff の出力は、1 package ずつ 2.16.0 と比べて一致（SWIG だけは手元に `swig` が無く、比べていない）。
+
+テスト: golden `gowork-vendor`・`typecheck-c-source`・`typecheck-dep-c-source`、`vendored_workspace.rs`、`misplaced_sources.rs`。
+
+残り（どちらも native lister が見ていない形で、`go list` はエラーにする）: `.s`・`.h`・`.sx` にある構文の壊れた `//go:build`。`import "ex.com/a/vendor/ex.com/d"` のように `vendor/` を含む import パス（`must be imported as ex.com/d`）。
+
+### 2026-12-30（続き）— govet assign・atomic・sigchanyzer・unreachable と、文を消す fix（`refactor.DeleteStmt`）
+
+x/tools v0.53.0 と 1 行ずつ突き合わせた。4 つとも govet の既定で有効。
+
+**`DeleteStmt` を移植した**（`guff_analysis::refactor::delete_stmt`）。近似の `delete_with_line` は廃止。上流は親ノードを見て、同じ行に親の構文（`{`・`case x:`・`if`・`for`）があれば文とその間のコメントだけを、同じ行に隣の文があればその側のコメントを残して消す。ラベル付きの文・`else`・`select` の `case x = <-ch:` には edit を付けない。使うのは assign・unreachable と、modernize の forvar・waitgroupgo・errorsastype・testingcontext・bloop。
+
+**assign**
+- 誤報（fix が意味のある文を消していた）: 名前付きの map 型 `type M map[K]V` の `m[k] = m[k]`、`arr[S{1}.i] = arr[S{2}.i]`（複合リテラルは要素の数しか比べていなかった）、`a[(i)] = a[i]`。
+- 見落とし: `s[i:j][0]`・`x.(*T).f`・関数リテラルや struct 型を含む添字。
+- `x, y, z = x, b, z` の fix。同じ組だけを、間のコンマごと消す。
+
+**atomic**: assign と同じ比較に直した（go/printer の文字列）。`(&x)` の括弧は外さない。
+
+**sigchanyzer**
+- 別のファイルで宣言した channel は報告しない（go/parser の `Obj` はファイル内だけ）。`(signal.Notify)(c)` と `c := (make(chan os.Signal))` も同じ。
+- `f := signal.Notify; f(c)` を報告する。
+- fix は呼び出し全体を空の FileSet で印字する（`mks(ns, 1...)`・`mk(0xAB, 1)`）。
+
+**unreachable**: `(panic)(1)` と、同じファイルで宣言した `panic` は終端ではない。
+
+**modernize**: forvar の `for … { if x := x; cond { … } }`（ループ本体がその if だけのとき）と、testingcontext の `Test_foo`・`Test1`（上流の `testKind` が除くのは小文字だけ）を報告する。bloop も `DeleteStmt` に替えたが、golangci の Suite には入っていないので上流とは比べていない。
+
+測定: 乱数の Go プログラム 360 package の 337,746 件が、edit の範囲まで 2.16.0 と全件一致（main は 412,355 行の差）。corpus 127 repo では main と差が出ない。golden `govet-assign-shapes`・`govet-delete-stmt`・`modernize-delete-stmt` と、同名の fix の期待値。
+
+### 2026-12-30（続き 2）— 複数行に渡る式・コメントを含む式の、文言と fix
+
+上流は、指摘に引用する式を go/printer で印字する。guff には自前の描画が残っていて、式が 1 行に収まりコメントも無いときだけ一致していた。golden の fixture はほとんどが 1 行の式なので、どのゲートにも出なかった。
+
+**測り方**: golden の 719 ケースの fixture を、式の中で改行する・コメントを挟む・括弧で包む変異に掛け、2.16.0 と guff の json を、文言・`SuggestedFixes`・`LineRange`・`SourceLines` まで比べた。改行 3 種・コメント 2 種の変異で、直したあとに残るのは、以前からの既知の差（goconst のパス、`compat/fix/divergent` の fix、formatter の `SuggestedFixes` など）と、下の「残り」だけ。
+
+**印字を go/printer に替えた**
+- 渡された FileSet で印字する（改行が残る）: gocritic の 15 checker、forbidigo、err113、nestif（`tabwidth` は 0）、revive `errorf`・`increment-decrement`、S1038、fatcontext の変数名、testifylint `suite-thelper` の比較、modernize の fix、govet `inline` の定数名。
+- 空の FileSet で印字する（1 行になる）: durationcheck、gocritic `exitAfterDefer` の defer。
+- err113 の `%q` は、Go の `strconv.Quote` と同じにした。
+
+**見落とし**
+- forbidigo: `a.b.C` は `C` という名前としても照合される（左辺が識別子でないときだけ）。ラベルの名前も照合する。`(*p).M` の括弧が消えていて、括弧を含む pattern が当たらなかった。
+- gocritic `underef`: 配列へのポインタの `(*a)[0]`。
+- gocritic `boolExprSimplify`: 式の写しを書き換える形で移植し直した。
+
+**誤報**
+- gocritic `nilValReturn`: `if f() == nil { return f() }` と `<-ch`。上流は副作用の無い式だけを見る。
+- gocritic `badCond`: ループの中で上限や変数を書き換えるとき・上限が呼び出しのとき・関数の外の関数リテラル。定数の比較は、リテラルだけでなく定数全般に広げた。上流の `CouldBeMutated` は、変数の隠蔽のせいで識別子以外の書き換えを見落とすので、それも合わせた。
+- gocritic `boolExprSimplify`: 呼び出しや関数リテラルの中に小数の式があるとき。
+
+**fix がコメントを消していた**: modernize `mapsloop` のループ内のコメントと、wsl_v5 が `var` をまとめるときの、struct の field に付いたコメント。
+
+**`LineRange`**（既定の text 出力に出る行数も変わる）: revive `file-header`・`package-comments`・`if-return`・`increment-decrement`・`confusing-results`・`time-naming`、gosec G402 の値。`time-naming` は、2 つ目以降の名前でも宣言の先頭を指す。
+
+実リポジトリの package でも比べた（cobra・gin・gorm・restic・gitea・grype の一部。上の linter だけの設定）。13,278 件で、上流との差は 2,060 行から 5 行になった。
+
+テスト: golden `multiline-messages`・`multiline-messages-forbidigo-types` と fix の期待値、`line_range_test.rs` の `whole_file_doc_and_spec_spans_match_golangci`。
+
+残り
+- 式を括弧で包む変異の差は、直していない。testifylint・perfsprint・prealloc などに数百件ある（上流の多くは括弧を外さず、guff は外す）。
+- revive `range` の、複数行に渡る `for` の fix。上流の fix は構文の壊れたコードを書くので、guff は出さない。
+- SA1013 の fix の範囲（適用した結果は同じ）、depguard の文言だけの `SuggestedFixes`、`//line` のあるファイルの、離れた package コメントの `LineRange`。
+- wsl（v4）の `findLeadingAndTrailingWhitespaces` はコメントを見る部分が未移植で、fix がブロック末尾のコメントを消すことがある（2026-12-31 に対応）。
+- gocritic: `dupOption` は中身の同じ関数リテラルを、`sqlQuery` は 2 値代入の片方を捨てない形を見落とす。`badRegexp` の文字クラスの重複（誤報）と `commentedOutCode`（見落とし）が 1 件ずつ。
+- QF1003 の式の書き方は、上流が map を回して選ぶので実行ごとに変わる。
+
+### 2026-12-31 — wsl（v4.7.0）を上流の関数ごとの移植に書き直した
+
+deprecated だが、設定に残している repo がある。旧実装は主な cuddle の規則だけの近似で、golden は 1 ケース 7 件しか無かった。
+
+**`--fix` がコメントを消していた**: ブロックの先頭と末尾の空白の検査がコメントを見ていなかった。`{` の次の行のコメントを空白と数えて誤報し、fix はコメントごと置き換えていた。いまの edit は、gofmt 済みのコードでは空白しか置き換えない（単体テスト `wsl_edits_replace_only_blank_space`）。例外は上流と同じ 1 つで、`case` 節の最初の文に空白なしで付いた `/* c */stmt` のコメントは、上流の fix も消す。
+
+**直したこと**
+- 設定 14 個のうち 8 個が無かった（`force-case-trailing-whitespace`・`allow-trailing-comment`・`allow-separated-leading-comment`・`allow-cuddle-declarations`・`allow-cuddle-used-in-block`・`force-err-cuddling`・`error-variable-names`・`force-short-decl-cuddling`）。`allow-assign-and-call` は読むだけで使っていなかった。
+- 規則: `go`・type switch・条件の無い `for`、`switch` の前の代入が 2 つある形、2 行上の変数を使う `defer`、`Example` 関数の末尾のコメント。
+- 歩く範囲: 呼び出しの引数・`return` の中の関数リテラル、裸のブロック、`case` 節の先頭。逆に、ラベルの下・`var` の値・複合リテラルの中は上流も見ない。
+- 名前の集め方（`findLHS` / `findRHS`）: 呼び出しは引数が先で関数が後（`append` かどうかは最後の名前で決まる）、`&x` は左辺に数えない、送信の右辺は `findLHS` で集める、など。
+- 同じ位置の 2 つ目の指摘は、edit だけが 1 つ目に足される。
+
+**上流と違う作り**: 上流はブロックごとに `ast.CommentMap` を作る。必要なのは最初と最後の文に付くコメントだけで、gofmt 済みのコードならそれは行の比較で決まるので、map は作らない。行だけで決まらない形（`{` や `}` の行にある、gofmt なら動かすコメントと、`//line` のあるファイル）でだけ、上流と同じ map を作って引く（`needs_map`）。末尾に複数のコメントがあるとき、上流は map の反復順で edit が実行ごとに変わりうる。guff はソース順にする。
+
+**リストの設定は既定値の上に重なる**: 2.16.0 で測ると、`allow-cuddle-with-calls: [Foo]` は `[Foo, RLock]`、`[]` は既定のまま、`[~, Foo]` は `[Lock, Foo]` になる（`list_over_default`）。既定値が空でないほかのリスト（decorder `dec-order`・exhaustive `check`・testpackage `allow-packages` など）が同じ規則かは確かめていない。
+
+測定（どれも json の edit の範囲まで 2.16.0 と比べた）
+- 乱数の Go プログラム 7 組を 11〜16 設定で測り、全件一致（1 組・1 設定あたり 4,000〜9,500 件）。main はほぼ全件に近い数がずれていた。
+- corpus の 32 repo では 31 で差 0（vitess 126,992 件・tailscale 39,097 件など）。kubevirt の 2,639 件は、macOS で読み込みに失敗する package を上流が落とすのに guff が見るためで、main のほかの構文 linter（wsl_v5・whitespace・nlreturn）にも同じ差がある。
+- golden と fix: `wsl-upstream`＋設定ごとの 11 ケース（上流 testdata の全ディレクトリと、コメントの形を集めた `shapes.go`）、`wsl-settings-lists`。
+
+**レビューで見つかった漏れ**: 本体が空の `default:` で終わる `switch` / `select` は、`default:` 自身が「最後に訪れたノード」なので、離れたコメントもそこに付く。guff は付けず、`allow-trailing-comment: true` で誤報し、fix が余分に空行を消していた。1 ファイルに多くの関数を並べた乱数では、後ろの関数のコメントが差を隠していた。1 ファイル 1 関数にし、改行を無作為に詰めた 2 組（4,689 関数 × 4 設定）と、`//line` を挟んだ 1 組（619 関数 × 4 設定）でも edit まで全件一致する。直したあとの corpus は 14 repo（loki 48,203 件など）で差 0。
+
+**CommentMap のキー**: guff の `CommentMap` はノードのアドレスだけをキーにしていた。値で埋め込まれた本体（`IfStmt::body` など）は外側の文と同じアドレスになりうるので、`if` と空の本体のコメントが混ざっていた。キーにノードの種別を足した。S1008・unused・gosec・ginkgolinter・revive も同じ map を使う。
+
+残り: 上の kubevirt の差。gofmt 前の `{ stmt // c` の形では、上流の edit は終わりが始まりより前になり、`--fix` は run 全体で何も書かずに 0 件と報告する。guff は同じ edit を出すが、適用せずに指摘を残し、ほかの fix は書く。
+
+### 2026-12-31（続き）— goimports: ほかのファイルを名前順に調べる
+
+速度の作業（PERF_TASKS_V9 の V9-146）で見つけた。同じディレクトリの 2 つのファイルが同じ名前の package を別々のパスから import していると、上流は名前順（バイト順。`B.go` は `a.go` より前）で先のほうを、足りない import に使う。guff はファイルシステムが返す順で調べていて、違う import を足すことがあった。指摘の行はどちらでも同じなので、run の比較では見えない。golden case `goimports-siblings` は fix tier で中身を比べる。
+
+残り 2 つ（main から）は V9-146 の「残り」に書いた。
+
+### 2026-12-31（続き 2）— cgo が失敗する package を `typecheck` として報告する
+
+ヘッダが無い・preamble の構文エラー・未知の `C.name`・`pkg-config` の失敗・許可されない `#cgo` フラグは、`go list -compiled` が cgo を実行して初めて分かる。guff は一覧とは別の 2 回目の `go list` でそれを聞いているが、返ってきた `Error` を読んでいなかった。
+
+- 構文だけの構成（whitespace・revive など）では何も報告せず、ほかの指摘だけを出すか exit 0 で通っていた。
+- 型の要る構成では、cgo 前のソースを型検査した `undefined: C` が代わりに出るか、何も出なかった。
+
+いまは上流と同じく package の `go list` のエラーになり、root なら `typecheck`、importer なら `could not import` になる。失敗した答えは従来どおりキャッシュしない（ライブラリを入れれば直るため）ので、2 回目の実行でも出る。
+
+**依存が失敗すると cgo は走らない**: 上流は、依存がビルドできない cgo の package に、その package 自身の cgo のエラーではなく `could not import C (cgo preprocessing failed)` を出す。cgo のコードが正しくても出る。
+
+**`.go` ファイルを引数にした cgo の package**: `go list` はこれを `command-line-arguments` と呼ぶが、その名前では聞けない。guff は聞いて失敗し、正しいコードにも `undefined: C` を報告して、ほかの指摘を消していた。元のファイル引数で聞くようにした。cgo が失敗したときは、上流がこの package のエラーを捨てるので `could not import C` になる（9 組 × 3 設定で全件一致。main は 27 通り中 18 がずれていた）。
+
+**`--watch`**: cgo のエラーは一覧に入るので、直しても残り続ける。cgo が失敗している間は、`.go` か C のソース・ヘッダが変わったら一覧から取り直す。
+
+**同じ package に `_test.go` があるとき**: 位置の無いエラーは package の最初のファイルに付く。`P [P.test]` の `GoFiles` は、テストを含む Go ファイルの後ろに cgo のファイルが来る。native lister はテストを最後に置いていたので、上流が `a_test.go:1` と書くところを `a.go:1` と書いていた（`go list` 経由では正しかった）。
+
+測定（2.16.0 と cold / warm）
+- 失敗の形 10 種 × 4 構成 × 7 通りの対象で 280 通り中 276 が一致（go1.26 のとき。go1.27 では下の「残り」の 14 通りもずれる）。残る 4 は `_test.go` のある package とその importer を両方 lint する形で、どちらが先に run を止めるかの競合（toy では 12 回とも importer 側が先だった。alertmanager では逆）。
+- 依存との組み合わせ 16 種 × 4 構成 × 3 通りの対象で 192 通り中 184 が一致。ずれは「残り」の上 2 つ。
+- corpus の cgo を使う 21 repo: errcheck＋whitespace で、もともと全件 `typecheck` だった 3 repo 以外は出力不変。whitespace だけの設定では datadog-agent が 340 件 → 上流と同じ 1 件、milvus が 0 件（exit 0）→ 上流と同じ 1 件。
+- golden: `typecheck-cgo`・`typecheck-cgo-syntaxonly`・`typecheck-dep-cgo`・`typecheck-dep-cgo-unrun`。文言は cmd/go 自身のものだけを使う（C コンパイラの文言は環境で違う）。
+
+残り
+- ユーザーの module の外にあり、API に C が出ない cgo の依存（`cgo_api`、V9-137・138）は `go list` に聞かないので、壊れていても報告しない（main から）。聞くと cold の速さを失う。
+- 依存が失敗した root に型エラーもあるとき、上流は両方を出すが、guff は import の失敗だけを出す（cgo と無関係、main から）。
+- cgo の package に型エラーがあるとき、go1.27 のコンパイラは `(C.f)() + "a" (mismatched types C.int and …)` と C の名前で書くが、guff は `_Cfunc_f`・`_Ctype_int` と書く（main から。go1.26 では上流もそう書いた）。
+
+### 2026-12-31（続き 3）— 既定値が空でないリスト設定を、既定値の上に読む
+
+golangci-lint は設定のリストを、既定値の入ったリストの上に要素ごとに書く（viper v1.12.0 が使う mapstructure v1.5.0 の `decodeSlice`。リストを短く切る v2 ではない）。`[]` と `""` は何も変えず、null の要素は同じ位置の既定値が残り、既定値より短いリストには既定値の残りが付く。wsl では移植済みで、ほかの既定値が空でないキーは指定されたリストをそのまま使っていた。
+
+| キー | 既定値 | 例 |
+|---|---|---|
+| decorder `dec-order` | type, const, var, func | `[func]` → func, const, var, func |
+| goconst `exclude-types` | Call | `[]` → Call（呼び出しの引数を数えない） |
+| gosmopolitan `watch-for-scripts` | Han | `[~, Hangul]` → Han, Hangul |
+| predeclared `mode` | shadow | `[~]` → shadow（指摘は元から同じ。`shadow` は flag 側で常に有効。guff だけが `unsupported mode ""` と警告していた） |
+| testpackage `allow-packages` | main | `[]` → main |
+| gci `sections` | standard, default | `[prefix(x)]` → prefix(x), default |
+
+いちばん影響があるのは gci で、`sections: [prefix(x)]` や `[localmodule]` だけの設定で guff は `no matching section` の exit 3 になっていた。
+
+一緒に直したもの
+- `sections` に空の要素が 1 つでもあると、gci は全体を既定の 2 つにする。guff は空の要素だけを捨てていた。
+- 未知の section は `fmt` でも exit 3。guff は警告して exit 0 だった。
+- goconst の未知の `exclude-types` と、gosmopolitan の `unicode.Scripts` に無い名前は、上流では run が失敗する（exit 3）。guff は黙って 0 件・exit 0 だった。gosmopolitan の照合は Rust の `\p{…}` をやめ、Go の表を直接引く（`han` や `Lu` は script ではない）。
+- decorder・testpackage・gosmopolitan のリストは `,` でつないで flag に渡り、linter の中でまた分割される。`["a,b"]` は 2 要素。
+
+**意図して上流と違う点**: 2 つの section が同じ強さで import に合うと、gci はエラーを返さず、ファイルの import を全部消す（`import ()`）。`[default]` は `[default, default]` なのでこれに当たる。guff は同じ位置に報告し `fmt --diff` でも同じ差分を出すが、`fmt`・`fmt --stdin`・`run --fix` では書かずに stderr で理由を言い、指摘を残す。golden には置けないので `cli_test.rs` で測る。
+
+測定（2.16.0 と、終了コードと指摘または `--diff` の中身）: 7 キー × 値の書き方約 25〜30 通りと、gci の section 11 種 × 書き方 × `custom-order`／`no-lex-order` × `run`／`fmt --diff` の計 1,139 通りで差 0（main は 618 通りで差。gci の `run` は `SuggestedFixes` を比べていない。guff は formatter の指摘に付けない）。golden `settings-list-over-default`、fmt `gci-sections-short`・`-null`・`-empty-element`、reject 2 件。
+
+### 2026-12-31（続き 4）— ブロックコメントの下の `//go:build` を読む
+
+速度の作業（PERF_TASKS_V9 の V9-147）で tetragon を `go list` と比べて見つけた。
+
+`/* license */` の後ろに `//go:build` がある `.go` を、guff は制約なしとして取り込んでいた。別の OS 用のファイルまで型検査に入り、`V redeclared in this block` のような偽の `typecheck` が出て、その run のほかの指摘も消える。native lister だけの誤りで、`go list` に任せた run では起きない。C などのソースの制約も同じ関数で読むので、除外された C ファイルを `C source files not allowed` と報告することもあった。
+
+原因は `parseFileHeader` の移植で、コメントで終わる行とその後の空行のところで読むのをやめていた（Go は `for len(line) > 0` を抜けて次の行へ進む）。
+
+測定: コメント・空行・`//go:build`・`// +build` を無作為に並べた 4,000 通りのヘッダで、`go/build` の `MatchFile`（go1.27.5）と全部一致。golden と fix に `build-line-below-block-comment`（main は偽の `typecheck` 1 件だけを出し、本来の 6 件を落とす）。古い答えを使わないよう、一覧と module のキャッシュの版を上げた（`native-list-v25`・`modmeta-v8`）。
+
+### 2026-12-31（続き 5）— `guff compare` に `--build-tags`
+
+#332 の報告者の提案。#510 でオーナーが「`--build-tags` だけ足す」と決めた（`--tests` などは要望が来てから）。値は書かれたまま 2 つのツールに渡し、`run.build-tags` との合成は各ツールに任せる。CSV として読めない値は、どちらも走らせる前に exit 3 で断る。
+
+測定（golangci-lint 2.16.0、タグ付き 2 ファイル＋`!integration` 1 ファイル）: 指定なし・1 つ・`=`・CSV・繰り返し・引用符・空・未知・`-x`・パターンの後ろ・設定だけ・設定＋フラグの 12 通りで両ツールの指摘が一致。
+
+残り: 空白区切りの `--build-tags "integration e2e"` は、go と同じく上流では 2 つのタグになるが、`guff run` は 1 つのタグとして読む（main から。`compare` は差として表示する）。→ 続き 6 で対応。
+
+### 2026-12-31（続き 6）— `run.build-tags`／`--build-tags` の値を cmd/go と同じに分ける
+
+上流（`makeBuildFlags`）は設定とフラグの値を空白でつないで 1 つの `-tags` 引数にし、cmd/go の `tagsFlag.Set` がそれを分ける。guff は値ごとに 1 つのタグと読んでいたので、`build-tags: ["integration e2e"]` ではタグ付きファイルの指摘が黙って消えていた。
+
+- つないだ文字列に空白か `'` があれば、空白・タブ・改行で分けて語頭の引用符を外す（このときカンマでは分けない）。どちらも無ければカンマで分ける。だから `["\tcustom"]` は一致しないタグ 1 つで、`["\tcustom", "x"]` は 2 つ。
+- 引用符が閉じていないと exit 3。空白で分けた語にカンマが残ると、型の要る構成では exit 5（`no go files to analyze`）、構文だけの構成では exit 3（`-tags space-separated list contains comma`）。以前の guff は `["custom,other", "x"]` を 3 つのタグとして読んでいた。
+
+go が拒否する値だけは上流と同じ綴り（`-tags`, `a b`）で `go list` に渡し、エラーは go のものをそのまま使う。ふつうの値は今までどおり native で一覧する。
+
+測定（golangci-lint 2.16.0、値の形 × 型あり／構文だけ／gofmt 併用／gofmt だけ、フラグ、設定＋フラグ、`GOFLAGS=-tags=…`）: 284 通りで終了コードと指摘の差が 0（main は 100 以上で差）。golden は `run-build-tags-space`・`run-build-tags-tab`、エラーは `run_flags_test`。`linux custom` のように OS 名を足す形は表に入れていない。
+
+### 2026-12-31（続き 7）— go が拒む go.work を native lister も拒む
+
+速度の作業（PERF_TASKS_V9 の V9-148）のセルフレビューで見つけた。cmd/go の `makeMainModules` は、次の 2 つの go.work を読んだ時点でエラーにする。上流は exit 3 で止まるが、guff は気づかずに指摘を出して exit 1 で終わっていた。
+
+- `use` した 2 つのモジュールの path が同じ（`module … appears multiple times in workspace`）。
+- workspace のモジュールを、go.work が版の指定なしで `replace` している（`workspace module … is replaced at all versions in the go.work file`）。版を指定した `replace` は通る。
+
+いまは `go list` に任せ、エラーは go のものをそのまま使う。2 つとも 2.16.0 と終了コード・文言が一致。テストは `crates/guff-golist/tests/gowork.rs`。
+
+goimports が go.work のある木で import の名前を自前で答えるようになった件は V9-148。golden と fix は `goimports-workspace`・`goimports-workspace-vendor`。
+
+### 2026-12-31（続き 8）— BOM の後ろ・字下げした build 制約を読む
+
+native lister と goimports が使う `match_file`（`go/build` の `shouldBuild` の移植）が、次の形を読み違えていた。除外されるはずのファイルが型検査に入り、`V redeclared` のような偽の `typecheck` が出て、その run のほかの指摘も消える。
+
+- BOM で始まるファイルの `//go:build` と `// +build` を読まない（Go は `newImportReader` で BOM を捨てる）。
+- 字下げした `// +build` を無視する（Go は行ごとに `TrimSpace`）。`\v`・`\f`・Unicode の空白も `TrimSpace` と同じに落とす。
+- 長すぎてパースできない `// +build` をエラーにする（Go はその行だけ飛ばす）。UTF-8 でないコメントもエラーにしていた。`// +build a,!!b` はエラーではなく、満たされない制約。
+
+一緒に直した差: build 制約で外れたファイルの package 句や import に誤りがあると、cmd/go の索引はそれを package のエラーにする（書いて 2 秒以上たった木）。同じ package にビルドできるファイルが残る形で、guff は黙って通していた。いまは `go list` に任せる。
+
+測定:
+- 乱数のヘッダ 60,000 通りで `go/build` の `MatchFile`（go1.27.5）と全部一致（main は 15,945 通りで差。制約エラーを含む）。
+- ヘッダ 31 種 × 置き場所 7（同じ package・テスト・import される側・単独・別モジュールなど）の 217 通りを golangci-lint 2.16.0 と比べ、差は 83 → 15。残る 15 は再宣言の `other declaration of V` の行が無い既知の差で、main も同じ。
+- corpus 127 repo（errorlint、上限なし）で指摘と、native／`go list` のどちらで一覧したかが main と同じ。
+
+golden と fix は `build-constraint-header`。一覧・module・整形のキャッシュの版を上げた（`native-list-v26`・`modmeta-v9`・fmt `v14`）。
+
+残り: ファイル名（`x_linux.go`）だけで外れるファイルは開かないので、そのヘッダの誤りは今も報告しない。
+
+### 2026-12-31（続き 9）— cmd/go が拒む import を黙って通していた（`internal`・`package main`・`vendor`）
+
+package は存在していても、cmd/go が import を拒むことがある（`load/pkg.go` の `loadImport`）。native lister はこの検査をしていなかったので、上流なら `typecheck` で落ちる木で、guff は何も言わずにほかの指摘だけを出していた。
+
+- `use of internal package p not allowed`（`disallowInternal`）。別モジュール・標準ライブラリ・同じモジュールの別の枝、テストからの import、依存の中の違反（`could not import` になる）。
+- `import "p" is a program, not an importable package`。
+- `use of vendored package not allowed` と `x/vendor/y must be imported as y`（`disallowVendor`）。
+
+直し方: `list.rs` の `refused_import` が一覧の import を全部見て、拒まれる辺が 1 つでもあれば `go list` に任せる。どのエラーがどの package に付くかは import の順番とほかのエラーで決まるので、文言は組み立てない。テストファイルだけの `internal` の package は、許される場所からの import なら native のまま一覧するようになった。一覧のキャッシュの版は `native-list-v27`。
+
+一緒に直した差: root 自身に `go list` のエラーがあり、import している別の root も失敗しているとき、上流は import される側だけを出す（先に解析されて run 全体を cancel する）。guff は両方出していた。自分のエラー 3 種 × 依存の失敗 5 種 × 直接／間接の 30 通りで、上流は全部この形だった。構文だけの構成では順番が決まらず、どちらも出うるので、今までどおり両方出す。
+
+もう 1 つ直した差: テストを通すと package は輪になれる（`a_test.go` が `b` を、`b_test.go` が `a` を import する）。輪の全員にエラーがあると、「import している root が失敗しているから黙る」が全員に当てはまり、型エラーや見つからない import では、何も出さずに終了コード 0 になっていた（main から）。輪の外の失敗だけを理由に黙るようにした（`FailingRoots`、強連結成分）。上流がどれを出すかは実行ごとに変わるが、0 件にはならない。2〜3 package の輪 × エラー 6 種と、テストの外にエラーのある輪 4 種で確かめた。同じ「0 件」は、不正な `//go:debug` のある root が壊れた依存を import する形（`guff run ./r`）でも起きていた。取り下げたビルドのエラーを「自分のエラーがある」と数えて `could not import` も省いていたためで、これも直した。
+
+測定（2.16.0、go1.27.5）:
+- 47 通りの木で、差は 32 → 1（残る 1 つはテストだけの package の import。V9-147 の「残り」）。構文だけの構成（misspell）では 29 → 0。2 回目の実行も同じ結果。
+- corpus 127 repo（errorlint、上限なし）で、指摘と `go list` に任せる理由が main と同じ（photoprism は、cgo のエラーの引用元が clang の出力順で実行ごとに変わる）。kubernetes と datadog-agent の一覧の instructions も main と同じ。
+
+golden と fix は `typecheck-internal-import{,-dep,-xtest}`・`typecheck-program-import`・`typecheck-vendor-path-import`・`typecheck-cancelled-importer`・`internal-import-allowed`（通る形）。
+
+残り: 失敗する root どうしが import でつながっていないとき、上流は実行ごとに出す組が変わる。guff は全部出す。
+
+### 2026-12-31（続き 10）— テストファイルしか無い package の import を黙って通していた
+
+`_test.go` しか無い package は、`go list` ではエラー無しで一覧される。失敗するのはビルドだけで（`work/exec.go` の `NoGoError`）、`go list -export` はグラフの全 package をビルドするので、上流では import する側が `could not import p (-: no non-test Go files in <dir>)` になる。guff は `-export` なしで一覧するため、ビルドできない木に「0 issues.」と答えていた（V9-147 の「残り」）。
+
+直し方: export data を使う構成で、import される package に Go ファイルもエラーも無ければ、その文言のエラーを補う（`typecheck::imported_without_go_files`）。native の一覧でも `go list` 経由でも同じに効く。
+
+- 制約で外れる `.go` があれば文言は `build constraints exclude all Go files in <dir>`（`NoGoError.Error` の順）。
+- その package 自身が root のとき: 内部テストがあると root は `t [t.test]` で、ビルドできるので何も言わず、import する側に行が出る。外部テスト（`u_test`）だけ、または `--tests=false` では素の `u` が root に残り、上流は import する側を cancel して `typechecking error: …` をログに出す（終了コード 7）。どこからも import されなければビルドされず、何も出ない。
+- 構文だけの構成ではビルドしないので何も出ない。`//go:debug` の誤りをこの理由で取り下げていたのも、export data を使う構成だけにした。
+
+一緒に直した差:
+- 構文エラーのある root に、import の `could not import` も並べていた（main から）。上流はパースできない root を型検査しない。
+- Go ファイルの無い root（制約で全部外れる package も）は、それを import する root 自身の構文エラーや embed のエラーも cancel する。guff は出していた。
+- 依存が構文エラーで、その import も壊れているとき、`could not import` の理由に import の方を書いていた。上流は構文エラー（go/parser の文言）を書く。
+- `t [t.test]` の失敗を理由に、素の `t` を import する root まで黙らせていた。`t` に Go ファイルが無いときは別物として扱う。
+
+測定（2.16.0、go1.27.5）:
+- 木 × 引数 × 2 構成の 186 通りで、上流が 5 回のうちに出した答えと 179 通りが一致（main は約 6 割）。2 回目の実行も同じ。残る 7 は、下の「残り」が 6 と、上流の競合（2 行のうちどちらか片方だけ出る輪）が 1。
+- corpus 127 repo（errorlint、上限なし）で差が出たのは datadog-agent・k3s・milvus・woodpecker（ほかに photoprism の既知の揺れ）。差の出た package だけを上流に渡すと、増えた行は全部上流にもあり、消えた行（`undefined: test` など、import できない package の名前を数えていたもの）は上流にも無い。woodpecker の `pipeline/backend/dummy` は終了コード 7 とログまで一致。
+
+SWIG の package は対象外（レビューで見つかった）: `(*Builder).build` は SWIG が作る Go ファイルを足してから「Go ファイルが無い」を調べるので、`.swig`／`.swigcxx` があればビルドできる。最初の版はこれに `could not import` を出し、`//go:debug` の誤りも取り下げていた（後者は main から）。native の一覧は `other_files` を持たないので、`uses_swig` を build → 一覧 → キャッシュ（`native-list-v28`）→ `Package` に通した。制約やファイル名で外れる `.swig` と `CGO_ENABLED=0` では、上流と同じく SWIG を使わない package になる。代用の swig で、10 本の木 × 引数 4 通りの errorlint は、cgo の有無とも 2.16.0 と全部一致した。
+
+golden と fix は `typecheck-import-test-only{,-syntaxonly,-testfile,-root}`。引数で変わる形は `cli_run_reports_an_import_of_a_package_with_tests_only`。
+
+残り（どれも main から）:
+- 壊れた import のある root に型エラーもあると、上流は `could not import` と並べて型エラーも出す（k3s の `pkg/agent/cridockerd` で 4 件対 7 件）。guff は前者だけ。
+- root ではない依存の構文エラーは、その import が全部通るとき、cmd/compile の文言（`syntax error: unexpected {, expected )`）になる。guff は go/parser の文言。
+- Go ファイルの無い root があると上流は run 全体を cancel し、ほかの指摘が 1 件も出ないことが多い。guff は残す（`logged_package_errors` の説明）。その root を import している root（`./v ./x` の `v`。上流では必ず cancel される側）の指摘も残る。
+- swig が PATH に無いとき、上流の理由は `exec: "swig": executable file not found in $PATH`。guff は swig を動かさないので 0 件。
+- `.swig` のある package が root のとき、godot だけの構成の上流は、生成された `_s_swig.go` を読めずに終了コード 3 になる。guff は 0。
+
+### 2026-12-31（続き 11）— goimports: 作業ディレクトリと別のモジュールのファイル、記号の無い同名の package
+
+速度の作業（PERF_TASKS_V9 の V9-149）だが、`goimports` が PATH に無い環境と、次の形では結果も変わる。
+
+- 入れ子のモジュールのファイルを `fmt` するとき、上流は作業ディレクトリの go.mod で名前を解決する。guff はファイル側の go.mod を見ていて、cosmos-sdk の 7 本で上流と違う出力だった。
+- 足りない名前と同じ名前の package があっても、要る記号を export していなければ、上流は何も足さない。これを自前で証明し、外部に任せなくなった。golden と fix は `goimports-lacking-symbol`。
+- go.sum にだけあるモジュールのパスで import パスが始まる形（`e.com/a` と `e.com/ab/go-k`）は、前者にその package が無ければ後者で引く。golden と fix は `goimports-go-sum-module`。
+- go.sum に zip の行が無いモジュールを、上流（`go list -m` の `Dir` が空）と同じく無いものとして扱う。
+
+`run` は作業ディレクトリのモジュールの package しか見ないので、別モジュールの形は golden では書けない。`crates/guff-fmt/tests/goimports_other_module.rs` が見る。残りは V9-149。
+
+### 2027-01-01 — modernize の stringsbuilder を、上流と同じ「宣言と使い方」の列で判定する
+
+V9-150 の書き換えで、手書きの walker が上流（`typeindex.Uses`）と違っていた所も直った。46 個の関数で 2.16.0 を測り、main は 10 行ずれていた。
+
+- 見逃し: package レベルの関数リテラルの中（kubernetes の e2e で 3 件）、`for s = range m`・`for _, s = range xs`（上流は読み出しに数える）、comm 節の `case s := <-c:`（上流は親が `CommClause` であることしか見ない）。
+- 過剰: `s, _ = …`・`_, s = …`・`s, n := …`（再利用）への代入、`for s = range m { s += … }`（読み出しの後の `+=`）、`(s) += x` しか無い変数（上流は候補にしない）。
+
+golden と fix は `modernize-stringsbuilder-uses` と `modernize-stringsbuilder-uses-range`。後者は上流の `--fix` 自体がビルドできないファイルを残す形で、guff も同じものを書く。
+
+### 2027-01-01（続き）— 同じ名前を 2 回宣言した package を黙って通していた
+
+コンパイルできない package に、guff は `0 issues.` と答えていた。上流は `typecheck` で落ちる。型チェッカに移植されていなかった検査は 3 つ:
+
+- レシーバ・引数・結果・型引数の間で名前が重なる（`func f(a int, a string)`）→ `a redeclared in this block`。関数型・リテラル・interface のメソッドも同じ。
+- struct のフィールドとメソッドが同名（`checkFieldUniqueness`）→ `field and method with the same name f`。エラーはメソッドの位置、`other declaration of` はフィールドの位置に出る。
+- interface が同じメソッドを 2 回持つ（`computeInterfaceTypeSet` の `addMethod`）→ `duplicate method M`。2 回の明示的な宣言か、埋め込みで来た型の違うメソッド。同じ型なら go1.14 から通る。どちらを「重複」と呼ぶかは Go の安定でない sort で決まるので、`gosort` を使う。
+
+文言も上流に揃えた。`other declaration of x` の行（`addAltDecl`。型チェッカは `\t` で始まる別のエラーとして積み、`compile_error` が 1 件に組む）、`method T.m already declared at <位置>`、`x already declared through import of package fmt ("fmt")`、`result parameter x not in scope at return` に続く `inner declaration of …`。dot-import の衝突の位置は `.`。`//line` で列が無くなった位置は列を書かない。型エラーと `missing function body` が両方ある package では、上流は型エラーだけを出す（guff は逆だった）。
+
+測定（go1.27.5 のコンパイラ、2.16.0）:
+- 手作りの 147 形で、差は 129 → 8。`go 1.13` のモジュールでは 138 → 8。
+- 上流の `internal/types/testdata` 373 本で、差は 117 → 102。新しくずれたファイルは無い。
+- corpus 127 repo（errorlint、上限なし）で、変わったのは dagger の 2 件に `other declaration of` の行が増えたことだけ。誤検出は無い。module cache の 624 モジュールでも、新しい文言が出たものは無い。
+
+golden と fix は `typecheck-redeclared-param`・`typecheck-duplicate-member`・`typecheck-redeclared`。型チェッカの単体テストは `crates/guff-types/tests/redeclared.rs`（期待値はコンパイラの出力）。
+
+残り:
+- 相手の宣言が別の package にあるときの `other declaration of` の行（dot-import、`type T ast.Ident` のフィールド）。輸入したオブジェクトに位置が無い。
+- `//line` の下の位置に上流が付ける `[元のファイル:行:列]`。
+- 循環の `X refers to Y` の行、`duplicate case` の `previous case` の行、`cannot infer T (declared at …)` の文言。
+- 重複のある generic な interface を実体化すると、上流は実体ごとに同じエラーを繰り返す（重複が 2 つ以上あると見える）。guff は 1 回だけ出す。cgo のファイルではエラーの並び順も違うことがある。
+- ラベルの重複。コンパイラは構文の段階で `label L already defined at …` と言う。
+- `go 1.16` 以前のモジュールで、`missing function body` だけの package を黙って通す（main から）。→ 次の節で修正。
+
+### 2027-01-01（続き 2）— `go list` に任せた一覧で、ビルドのエラーが消えていた
+
+`missing function body` と不正な `//go:debug` は、package を**ビルドして**初めて出るエラーで、上流は `go list -export`／`-compiled` から受け取る。guff はビルドしないので、native の一覧が自分で作っている。ところが、native が扱えずに `go list` へ任せた一覧（`go 1.16` 以前や `go` 行の無い go.mod、`-mod=mod`、`.go` ファイルの引数、`GUFF_NATIVE_LIST=off` など）には、誰も足していなかった。コンパイルできない木に `0 issues.` と答えていた。
+
+`go list` の応答を読んだ後に足すようにした（`guff-golist/src/build_errors.rs`、`golist.rs` の `attach_build_errors`）。
+
+- package のファイルは応答に書いてあるものだけを読む。build 制約を 2 度評価しないので、`GOFLAGS=-tags=…` でもずれない。`-complete` が外れる条件（`.s`・`.syso`・cgo など）も応答から決まる。
+- 対象は native と同じ: `//go:debug` は root とローカルの依存、`missing function body` は root だけ。エラーのある package を（推移的に）import する package はビルドされないので出さない。
+- キャッシュした応答にも毎回足す。`go list` キャッシュの中身は `go list` の答えのまま。
+- GOROOT は応答の標準ライブラリの場所から取る（`GOTOOLCHAIN` が別の版を動かしていることがある）。応答に標準ライブラリが無く、`//go:debug` があるときだけ `go env GOROOT` に聞く。
+- 標準ライブラリの package には `missing function body` を言わない（`time` などの前方宣言は runtime が実体を持つ。`work/gc.go`）。`-overlay` があるときは、手元のファイルがビルドされるものと違うので何も足さない。
+
+もう 1 つ、2 経路を突き合わせて見つかった差を直した。テストのために作り直される依存 `Q [P.test]` のエラーは、native では見出しが `# Q` だった。上流は `# Q [P.test]`。
+
+測定（2.16.0、go1.27.5）:
+- 28 形 × 6 通り（`go` 行なし・1.16・1.22・`GUFF_NATIVE_LIST=off`・構文だけの linter・go.work）の 168 組で、差は 78 → 0（cold と warm とも）。`Q [P.test]` を含む 1 形は上流の答えが実行ごとに変わるので、出た答えのどれかとの一致。
+- 引数・環境・cgo を変えた別の 34 組で、残る差は下の「残り」の形だけ。
+- corpus 125 repo を `GUFF_NATIVE_LIST=off` で回して、この 2 つの文言が出たものは無い。
+- 壊れた package が 2 つ以上ある木では、上流は実行ごとに一部を落とす（12 回中 2〜3 回）。guff は全部出す。
+
+golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-dep-godebug-go116`。`cache_load_errors_test` は 2 経路で回す。`compat/golden/materialize.sh` は、`env` の最終行が `GOARCH=` でないと何も言わずに終わっていたので直した。
+
+残り（どれも native の一覧でも同じ、main から）:
+- 本体の無い関数がある**依存**だけが壊れているとき（`guff run ./b`）、上流は `could not import p (-: # p … missing function body)`。guff は 0 件。→ 続き 4 で修正。
+- `GOARCH=wasm` の `missing function body`。`//go:wasmimport` を見分けていないので、何も出さない。
+- テストに不正な `//go:debug` があり、本体の無い関数を持つ依存も import するとき、上流は依存の `could not import`、guff は `//go:debug` の方を出す。→ 続き 4 で修正。
+- `go.mod` の `toolchain` 行で PATH と違う版の Go が動くとき、native の一覧は PATH の版の `//go:debug` の表を引く（`go list` 経路では直した）。
+- `vendor/` の中の依存の不正な `//go:debug`。
+- `misplaced compiler directive`、依存や root の構文エラーに並ぶ cmd/compile の `syntax error: …`。
+
+### 2027-01-01（続き 3）— go.sum に合計の無い依存を、黙って使っていた
+
+速度の作業（PERF_TASKS_V9 の V9-151）で `-mod=readonly` を native で一覧しようとして見つけた。cmd/go は、`vendor/` を使わない単独のモジュールでは、go.sum に合計の無いモジュールを module cache にあっても使わない（`mustHaveSums`）。native の一覧は go.sum を読んでいなかったので、上流が `typecheck` を出すか止まる木で、普通に解析した結果を出していた。
+
+- 合計が無い（モジュール本体、または `/go.mod` の行）: 上流は `could not import p (… missing go.sum entry …)`（typecheck）。
+- 合計が module cache と違う（本体か `/go.mod`）、go.sum の行が壊れている（マージの衝突など）: 上流は `Running error`（終了コード 5）。
+
+文言は `go list` のものなので、native は判定だけして任せる（`guff-golist/src/gosum.rs`、`BailReason::GoSum`）。go.sum を読むのは、最初に module cache の package を探すとき。何も import しない木では、壊れた go.sum も上流と同じく問題にならない。package がありうるモジュールは全部に合計が要り、`/go.mod` の合計は package のあったモジュールだけに要る。`replace` があれば置き換え先の版で引く。
+
+測定（go1.27.5）: 29 形を `GUFF_NATIVE_LIST=off` の出力と比べて 27 形が一致。残る 2 形は下の「残り」。golden は `go-sum-missing`（main で赤）と `modules-download-mode-readonly-vendor`。形の表は `crates/guff-golist/tests/gosum.rs`。
+
+残り（main から同じ）:
+- go.work のある木での、合計の食い違いと壊れた行（`go.work.sum` と全モジュールの go.sum を読む必要がある）。合計が無いだけなら、上流も workspace では問題にしない。`vendor/` のある workspace で `-mod=readonly` のときは、今までどおり `go list` に任せる。 → 食い違いと壊れた行は続き 6 で修正。
+
+### 2027-01-01（続き 4）— 本体の無い関数が、lint していない依存にあるとき
+
+`guff run ./b` で、`b` が import する `a` に本体の無い関数があると、guff は何も言わなかった（ほかの package の指摘だけ、または `0 issues.`）。上流の `go list -export` は依存もコンパイルするので、`could not import p (-: # p … missing function body)` になる。
+
+調べる範囲を root だけから、ローカルの依存（main module、workspace の module、ディレクトリへの `replace`）まで広げた。不正な `//go:debug` と同じ範囲で、native の一覧と `attach_build_errors` の両方。文言は既存の `issues_from_import_failures` が組む。
+
+範囲を広げただけでは悪くなる形があり、`with_dependency_compile_errors` で直した:
+- 依存に型エラーや構文エラーもある: コンパイラはそちらで止まるので、本体の無いことは言わない。
+- 依存の依存に型エラーがある: ビルドされないので、同じく言わない。
+- 依存が import する root に型エラーや構文エラーがある（`./a ./c`、`c`→`b`→`a`）: 上流は `a` のエラーだけを出す。`b` に型エラーや不正な `//go:debug` があるときは、main でも `c` の `could not import` を余分に出していた。
+
+依存のコンパイル結果のキャッシュには `missing function body` を入れない。`.s` を足したり消したりすると答えが変わるのに、キャッシュの鍵に `.s` は無いため。
+
+測定（2.16.0、go1.27.5。`go 1.22` と `go 1.16`、native と `GUFF_NATIVE_LIST=off`）: 141 組で、差は 86 → 24（`off` では 23）。残る差は下の「残り」の形と、構文エラーの文言（go/parser と cmd/compile の違い）。corpus 125 repo（`./cmd/...`、無ければ `./...`）の出力は main と同じ。main で合っていて悪くなった組は無い。golden は `funcbody-dep`・`-go116`・`-transitive`・`-testfile`・`-typeerror`（最後の 1 つは main でも緑で、上の退行を防ぐ）。壊れた root の先の形は、root が ill-typed なので golden ではなく `cli_test` の `cli_run_reports_a_failing_dependency_on_its_importer` に 3 つ（うち 2 つは main で赤）。`cache_load_errors_test` の本体の手順は、root と依存の両方で回す。
+
+残り:
+- **`could not import` やコンパイルのエラーの行に `//nolint`（`all`・名前なし・`typecheck`）があると、guff はそれを消して `0 issues.`・終了コード 0 になる。上流は消さない**（main から、依存の型エラーや見つからない import でも同じ）。`nolint_filter.go` を読む限りでは消えるはずなので、上流でなぜ残るかから調べる。 → 続き 5 で修正。
+- `vendor/` と module cache の依存。`replace` 先を vendor した依存は、`go list` 経路では出て native では出ない。
+- `could not import` と並んで出る、同じ root の型エラー。
+- テストのために作り直された依存 `P [Q.test]` は、型エラーを調べていない。そこに型エラーがあると、代わりに本体の無い関数の方を出すことがある。ディレクトリ名に `@` がある `replace` 先も同じ。
+- 行末が `}` の宣言（`func F() struct{ X int }`）は、本体が無くても見つけない。`//go:build ignore` の `.s` があると native の経路だけ何も言わない（どちらも root と同じ）。
+- `misplaced compiler directive`、`//line` の下、`generic function is missing function body`、依存の構文エラーの文言（root と同じ制限）。
+
+### 2027-01-01（続き 5）— `//nolint`・除外設定・generated の判定が、コンパイルのエラーまで消していた
+
+コンパイルできない package でも、エラーの付いた行に `//nolint` があるか、`exclusions` が当たるか、ファイルが generated だと、guff は `0 issues.`・終了コード 0 になった。上流は消さない。`Cgo`・`ExclusionPaths`・`GeneratedFileFilter`・`ExclusionRules`・`NolintFilter` が共通で使う `filterIssues`／`filterIssuesErr`（`pkg/result/processors/issues.go`）が、`typecheck` の指摘を条件にかけずに残すため。`nolint_filter.go` だけを読んでも、この例外は見えない。
+
+`typecheck` が 1 件でもある実行では他の指摘は `InvalidIssue` で消えているので、`Diff` より前の処理を丸ごと飛ばす（`exclude.rs` の `apply_exclusions`）。`uniq-by-line`・件数の上限・severity は、上流と同じく typecheck にも効く。`//nolint` の未知の linter 名の警告も、上流と同じく出なくなる。
+
+測定（2.16.0、go1.27.5）: 木 27 形 × 設定 16 通りの 432 組で、差は 267 → 48。残る 48 組は 3 つの木（構文エラー 2 つ、cgo 1 つ）で、どれもフィルタではなくエラーの文言の差（下の「残り」）。corpus 127 repo では、argo-workflows・nomad・syncthing・datadog-agent で typecheck の行が 1 件ずつ増え、4 件とも 2.16.0 が同じ行を出す（argo-workflows と nomad は `0 issues.` だった）。 golden は `typecheck-nolint`・`-nolint-import`・`-generated`・`-exclusions`（4 つとも main で赤）。上限は、上流が残す指摘が実行ごとに揺れるので、golden ではなく単体テストで見る。
+
+残り（main から同じ）:
+- 構文エラーの root で、cmd/compile の `syntax error: …` の行を出さない（2027-01-02 に対応）。
+- cgo のファイルの型エラーで、`C.one`・`C.int` を `_Cfunc_one`・`_Ctype_int` と書く。
+
+### 2027-01-02 — 壊れた package を import する root 自身の型エラーを出していなかった
+
+lint していない依存がコンパイルできないとき、上流はその root を最後まで型検査する。失敗した import には
+中身の無い偽の package（go/types の `imp.fake`）を当て、`pkg.Errors` を全部 issue にする。guff は
+`could not import` しか出していなかった。
+
+- **guff-types**: `Checker::broken_imports`。失敗する path を渡すと `importPackage` の `err != nil` の枝と同じに
+  なる（名前は path から推測、selector の失敗と「使っていない」は黙る、以後の `invalid type` を含むエラーは落ちる）。
+- **guff-lint**: `own_errors_of_importers`。どの import が失敗するかは型検査の後で分かるので、該当する root だけを
+  もう一度検査する。壊れた木でしか走らない。issue cache に hit した root でも毎回検査する。
+- **位置**: この経路のエラーは go/types のもので、コンパイラ（types2）の位置ではない。
+  `Config.go_types_positions` を足した（`s[1:]` は先頭、引数不足は `)`、`...`、`<-`、`cannot index` など）。
+- **`extractErrors` の移植**: 同じ原因を包むエラーは、一番短い 1 件だけ残る（`one_per_cause`）。k3s の `pkg/etcd` は
+  8 個の import が 1 つの package のせいで失敗し、上流は 2 件、guff は 8 件を出していた。
+- 測定で見つけて直した型検査の差（通常のコンパイルエラーの文面にも効く）: `switch` の重複の `previous case` 行、
+  無効なキーの後で map の値を見ない、型が無効な変数・結果への `nil`、無効な引数があるときの型推論、
+  文字列の 3-index slice の位置、`import init "x"`。
+
+測定（2.16.0、go1.27.5）: 手作りの 47 形を上限あり・なしの 2 設定、cold と warm で比べ、残る差は 2 形
+（下の残り）。k3s の 68 package を 1 つずつ lint し、61 で出力がバイト単位で一致。残る 7 つは、module cache に
+ある依存が macOS でコンパイルできない形で、guff は module cache の依存をコンパイルしない（既知の制限）。
+
+- **引数にエラーがある呼び出しの結果の型**（レビューで見つかった）: go/types の `arguments` は、どのエラーでも
+  `rsig = sig` のまま返る。`var s string = f(1)`（引数不足）も `f(missing, 1)` も、代入のエラーが並んで出る。
+  結果が無効になるのは、推論できなかった型パラメータを含むときだけ。個数・`...`・無効な引数・推論の失敗の全部を
+  揃えた（`tests/call_error_result.rs`）。main も個数と `...` と推論の失敗では黙っていた。
+- **同じ行に 2 件載るとき**: `extractErrors` は包むエラーを最後に足す。既定の `uniq-by-line` では、連鎖で失敗した
+  import の行に `\tother declaration of b` が残り、直接失敗した import の行には `could not import` が残る。
+
+- **無効な型の埋め込み**（2 回目のレビュー）: `hasAllMethods` は、埋め込みフィールドの型が無効なら「メソッドがある
+  かもしれない」とみなして黙る。guff の `implements` はこれを見ておらず、`type S struct{ a.T }` を interface に渡す
+  箇所の数だけ `does not implement` を出していた（代入・引数・return・変換・型引数の制約・型 assertion）。
+- **推論の失敗の文言**: step 1 で食い違った引数は `in call to f, type T of x does not match …` と名指しする。
+  固定文言だと、失敗した import の型を含むとき（`invalid type`）に上流が落とすものを落とせなかった。
+- `func init`／`func main` の引数・結果・型パラメータ、`complex`／`real`／`imag` の文言。`func init() ()` は go/types
+  だけが怒り、コンパイラは通す。
+
+golden: `typecheck-dep-own-errors`（119 件）、`-line`（`uniq-by-line` は既定値）、`-dot`、`-cgo`。
+
+上流は最初に失敗した root で全体を cancel するので、失敗する root が 2 つあると、件数の上限でどちらが残るかは
+上流でも実行ごとに変わる（同じ深さの 2 root を 6 回測って両方出た）。guff は root の順に出す。
+
+残り: 循環の `\tA refers to B` 行（上流は 1 行ずつ issue）、どの引数からも決まらない
+型引数の文言（`in call to f, cannot infer T (declared at …)`）、
+コンパイラが `func() {…}` と書く関数リテラル（guff は go/types の `(func() literal)`）、`comparable` でない型引数を
+map のキーにしたときの `invalid map key type`（main から出していない）。
+
+### 2027-01-02 — gci と併用した gofumpt が、行末にコメントのある import を読み違えていた
+
+速度の作業（PERF_TASKS_V9 の V9-153）のレビューで見つけた。guff は gci と gofumpt を 1 つの構文木で整形する。先に gofmt で印字すると、import の並べ替えが行末のコメントを path の直後（1 桁左）へ動かす。gofumpt が `//x` を `// x` に直すと、上流ではコメントが次の行まで届いて次のグループが同じグループに見えるが、動いた木では届かない。標準ライブラリに見える path（ドット無し）が次のグループにあると、報告の行が 1 行上になっていた。
+
+**直し方**: 印字でコメントが動いた木は gofumpt に渡さず、単独で整形する。golden と fix の `gofumpt-gci-comment`（上流 2.16.0 で記録。main は 3 件中 2 件が違う行）。
+
+### 2027-01-02 — 構文エラーの root と依存に、コンパイラの行（`syntax error: …`）を出していなかった
+
+linter が export data を要る構成では、上流は go/parser のエラーに加えて `go list -export` が返すコンパイラの報告
+（`# P⏎a/a.go:4:5: syntax error: missing condition in if statement`）を 1 件出す。依存の構文エラーは
+`could not import P (-: # P⏎…)` の中にこの文言で入る。guff は前者を出さず、後者は go/parser の文言だった。
+
+- **`compiler_syntax_errors`**（guff-packages）: 文言も回復の仕方もコンパイラのパーサのものなので、コンパイラに聞く。
+  `go tool compile` を、壊れた package につき 1 回呼ぶ。たいていの構文エラーでは、コンパイラは import を引く前に
+  止まるので、依存のビルドは要らない。構文エラーの無い run では何も起動しない。
+  - 字句だけのエラー（閉じていないコメント、`089`）では止まらず、型検査まで進む。依存も cgo の出力も無いので、
+    そのまま使うと `undefined: A` のような偽の行が混ざる（レビューで見つかった）。最後に存在しないファイルを渡すと、
+    そこまで読み進んだかどうかで区別できる。進んだときだけ `go list -export` に聞く（依存をビルドする）。
+  - 出力先に `/dev/null` を渡さない。`base.ErrorExit` は出力ファイルを消すので、root で動く CI では `/dev/null` が消える。
+  - cgo が書いたファイルは渡さない（`//go:cgo_ldflag` は `_cgo_gotypes.go` という名前でしか許されない）。
+  - コンパイラに聞けなかったときの代わりの文言（go/parser のもの）は、キャッシュに入れない。
+- 報告は package のエラーの先頭に置く。`uniq-by-line` は同じ行の 1 件目を残す。
+- **guff-ast**: 名前か型の欠けた引数・型引数の並びを黙って通していた（`func F(a, b int, string)`、`func F[P, Q]()`）。
+  コンパイルできない package に 0 件・終了コード 0 を返していた。`parseParameterList` の 4 つの文言を移植。
+
+測定（2.16.0、go1.27.5）: 200 形（68 種を root・依存・`./...` で、ほかに vendor・go.work・replace・ファイル引数・
+build tag）で、main と一致しなかった 158 が 5 に減った。go/parser の `short_test.go` の invalids などから作った 119 形では
+残り 6。字句エラーの 34 形は全部一致。native と `go list` の両経路、cold と warm で同じ。gofmt の差分は corpus 254 本と GOROOT で main と同じ。
+
+golden: `typecheck-syntax`・`-testfile`・`-line`・`-cgo`・`-lexical`、`typecheck-params`、`typecheck-dep-syntax`。
+
+残り: go/parser が通してコンパイラのパーサだけが拒む形（`switch t = t.(type)`、`<-chan<- int` の変換、
+`break` のラベル）、受け手の数が違うメソッドと本体の無い generic メソッド（型エラー側の位置と件数）、`vendor/` と module cache の依存、ファイル引数での型エラー（上流は `# command-line-arguments` を捨てて
+go/types の行を出す。guff は捨てない）、`a [a.test]` と、`a` を import する `b` の両方が root のときにどちらが残るか。
+依存の報告はキャッシュに cwd からの相対パスで入るので、別のディレクトリから 2 回目を実行すると前のパスのまま出る（main から）。
+
+### 2027-01-02（続き）— `run` の整数フラグを Go の int として読む
+
+`--issues-exit-code`・`--max-issues-per-linter`・`--max-same-issues` は上流では pflag の int（`strconv.ParseInt(s, 0, 64)`）。
+guff は 10 進の i32 で読んでいたので、`--issues-exit-code=010` は 8 でなく 10 で終わり、`08` を通し、`0x2`・`1_000`・
+int32 を超える値・空白区切りの負の数（`--max-same-issues -1`）は終了コード 3 で断っていた。
+
+- 終了コードは下位 8 bit だけが残る（4294967298 → 2）。設定の `run.issues-exit-code` も i32 に丸めていて 255 になっていたので、i64 で読む。
+- 大きい `-j`／`run.concurrency`: `-j 100000` は panic（スレッドを作れない）、設定の `2147483648` はスレッドを作り続けて
+  終わらなかった。worker 数は 256（CPU がそれより多ければ CPU の数）で切る。
+
+測定（2.16.0）: フラグと設定の 287 形で、一致しなかったのが 118 から 11 に減った（118 のうち 15 は大きい並列数で、
+main の guff では危険なので走らせていない）。残る 11 は、上流がスレッドを作れずに落ちる、`procresize` で fatal になる、
+または 20 秒で終わらない並列数で、guff は普通に走る。
+
+e2e は `run_flags_test.rs`（golden はフラグを渡せない）。

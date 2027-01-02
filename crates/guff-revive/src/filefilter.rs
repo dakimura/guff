@@ -23,13 +23,16 @@
 //! | contains `*` | a glob, expanded below |
 //! | anything else | a whole-file mask: `\` → `/`, dots escaped, anchored |
 
-use regex::Regex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+use crate::util::{go_regex, GoRegex};
 
 /// One parsed entry of a rule's `exclude` list.
 #[derive(Debug, Clone)]
 pub struct FileFilter {
     raw: String,
-    rx: Option<Regex>,
+    rx: Option<GoRegex>,
     matches_all: bool,
     matches_nothing: bool,
 }
@@ -73,8 +76,25 @@ impl FileFilter {
     }
 }
 
+/// [`FileFilter::parse`], remembered for the life of the process: the filters
+/// come out of the settings, so there are few, and a clone of a `Regex` would
+/// start its matching state from nothing in every package.
+pub fn cached(raw: &str) -> Arc<FileFilter> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<FileFilter>>>> = OnceLock::new();
+    let mut map = CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(hit) = map.get(raw) {
+        return Arc::clone(hit);
+    }
+    let filter = Arc::new(FileFilter::parse(raw));
+    map.insert(raw.to_string(), Arc::clone(&filter));
+    filter
+}
+
 /// `[^/]\*\*[^/]` — a `**` that is not its own path segment is rejected.
-fn invalid_glob(src: &str) -> bool {
+pub fn invalid_glob(src: &str) -> bool {
     let b = src.as_bytes();
     for i in 0..b.len() {
         if b[i] == b'*' && i + 1 < b.len() && b[i + 1] == b'*' {
@@ -88,11 +108,11 @@ fn invalid_glob(src: &str) -> bool {
     false
 }
 
-fn prepare_regexp(raw: &str) -> Option<Regex> {
+fn prepare_regexp(raw: &str) -> Option<GoRegex> {
     let src = if raw == "TEST" { r"~_test\.go" } else { raw };
 
     if let Some(rest) = src.strip_prefix('~') {
-        return Regex::new(rest).ok();
+        return go_regex(rest);
     }
 
     // revive v1.17.1 normalizes separators before either form, and quotes
@@ -134,15 +154,15 @@ fn prepare_regexp(raw: &str) -> Option<Regex> {
             out.push_str("[^/]*");
         }
         out.push('$');
-        return Regex::new(&out).ok();
+        return go_regex(&out);
     }
 
     // Whole-file mask: matched literally.
-    Regex::new(&format!("^{}$", regex::escape(src))).ok()
+    go_regex(&format!("^{}$", regex::escape(src)))
 }
 
 /// `RuleConfig.MustExclude`.
-pub fn must_exclude(filters: &[FileFilter], name: &str) -> bool {
+pub fn must_exclude(filters: &[Arc<FileFilter>], name: &str) -> bool {
     filters.iter().any(|f| f.matches(name))
 }
 

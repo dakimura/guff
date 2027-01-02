@@ -163,7 +163,8 @@ fn append_bytes_special_case_leaves_arguments_untyped() {
 
 /// The type errors of the ill-typed append forms, `a.go:line:col: msg` (a
 /// multi-line message spans several lines) — what go1.27.1's go/types
-/// prints through `Config.Error`.
+/// prints through `Config.Error`, with the positions of go1.27.5's
+/// `go build -gcflags=-e`.
 #[test]
 fn append_bytes_special_case_errors_read_like_go_types() {
     let src = include_str!("testdata/types_builtin_append_errors.go");

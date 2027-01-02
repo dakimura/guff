@@ -60,8 +60,9 @@ const EXT_FILE_EXTENSIONS: &[&str] = &[
     "swigcxx",
 ];
 
-/// The scanned Go files of one directory: taken only for a pattern root, and
-/// only when some file may declare a function without a body.
+/// The scanned Go files of one directory: taken only for a pattern root or a
+/// dependency in a module without a version (`GodebugCheck::checks`), and only
+/// when some file may declare a function without a body.
 pub(crate) struct PackageScan {
     /// Base name → scan; `None` for a file that did not scan cleanly.
     files: FxHashMap<String, Option<FileFuncs>>,
@@ -70,19 +71,9 @@ pub(crate) struct PackageScan {
     ext_files: bool,
 }
 
-/// Bytes of `path`, from the listing's stash when it read the whole file.
-fn read(path: &Path) -> Option<Vec<u8>> {
-    guff_build::source_stash::peek(path, <[u8]>::to_vec).or_else(|| std::fs::read(path).ok())
-}
-
-fn may_have_bodyless(path: &Path) -> bool {
-    guff_build::source_stash::peek(path, func_bodies::may_have_bodyless_func)
-        .or_else(|| {
-            std::fs::read(path)
-                .ok()
-                .map(|b| func_bodies::may_have_bodyless_func(&b))
-        })
-        .unwrap_or(false)
+/// `f` of the bytes of `path`, from the stash when the whole file is there.
+pub(crate) fn with_source<R>(path: &Path, f: impl Fn(&[u8]) -> R) -> Option<R> {
+    guff_build::source_stash::peek(path, &f).or_else(|| std::fs::read(path).ok().map(|b| f(&b)))
 }
 
 /// Scan `pkg`'s Go files, or `None` when none of them can hold a body-less
@@ -96,25 +87,27 @@ pub(crate) fn scan_package(
     if ctxt.goarch == "wasm" {
         return None;
     }
-    let names = || {
-        pkg.go_files
-            .iter()
-            .chain(&pkg.test_go_files)
-            .chain(&pkg.xtest_go_files)
-    };
-    if !names().any(|n| may_have_bodyless(&pkg.dir.join(n))) {
+    let names: Vec<String> =
+        [&pkg.go_files, &pkg.test_go_files, &pkg.xtest_go_files].into_iter().flatten().cloned().collect();
+    scan_files(&pkg.dir, &names, || !pkg.cgo_files.is_empty() || has_ext_files(ctxt, &pkg.dir))
+}
+
+/// [`scan_package`] for the files called `names` in `dir`; `ext_files` tells
+/// [`PackageScan::ext_files`], and is asked only when it matters.
+pub(crate) fn scan_files(
+    dir: &Path,
+    names: &[String],
+    ext_files: impl FnOnce() -> bool,
+) -> Option<PackageScan> {
+    let suspect = |n: &String| with_source(&dir.join(n), func_bodies::may_have_bodyless_func);
+    if !names.iter().any(|n| suspect(n).unwrap_or(false)) {
         return None;
     }
-    let files = names()
-        .map(|n| {
-            let scan = read(&pkg.dir.join(n)).and_then(|b| func_bodies::scan(&b));
-            (n.clone(), scan)
-        })
+    let files = names
+        .iter()
+        .map(|n| (n.clone(), with_source(&dir.join(n), func_bodies::scan).flatten()))
         .collect();
-    Some(PackageScan {
-        files,
-        ext_files: !pkg.cgo_files.is_empty() || has_ext_files(ctxt, &pkg.dir),
-    })
+    Some(PackageScan { files, ext_files: ext_files() })
 }
 
 /// Whether `dir` holds a non-Go source file for this GOOS/GOARCH. Build
@@ -137,6 +130,24 @@ fn has_ext_files(ctxt: &guff_build::Context, dir: &Path) -> bool {
             && e.file_type().is_ok_and(|t| !t.is_dir())
             && ctxt.good_os_arch_file(name, &mut None)
     })
+}
+
+/// The names in `dir` with an extension [`has_ext_files`] looks at, sorted,
+/// whatever GOOS/GOARCH they are for: what a cached listing compares to know
+/// that its answer still holds.
+pub fn non_go_sources(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| {
+            n.rsplit_once('.').is_some_and(|(_, ext)| EXT_FILE_EXTENSIONS.contains(&ext))
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 /// Whether every key in `errors` (a function's name, a method's receiver

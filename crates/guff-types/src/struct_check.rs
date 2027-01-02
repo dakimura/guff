@@ -206,11 +206,12 @@ impl Checker {
 
         // spec: "Within a struct, non-blank field names must be unique."
         if name != "_" {
-            if fset.insert(&self.objects, &self.packages, fld).is_some() {
-                self.error(
+            if let Some(alt) = fset.insert(&self.objects, &self.packages, fld) {
+                self.error_with_alt_decl(
                     fld.pos(&self.objects),
                     Code::DuplicateDecl,
                     format!("{} redeclared", name),
+                    alt,
                 );
                 return None;
             }

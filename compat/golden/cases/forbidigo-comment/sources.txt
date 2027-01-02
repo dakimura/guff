@@ -1,0 +1,1 @@
+forbid.go  crates/guff-lint/tests/testdata/configregex/forbid/forbid.go

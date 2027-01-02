@@ -1,0 +1,23 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-params
+# Produced by running golangci-lint on compat/golden/cases/typecheck-params/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+a.go:1:0:typecheck::: # github.com/dakimura/guff/compat/golden/cases/typecheck-params\n./a.go:5:31: syntax error: missing parameter type\n./a.go:7:23: syntax error: missing parameter type\n./a.go:9:23: syntax error: missing parameter name\n./a.go:11:22: syntax error: missing parameter name\n./a.go:13:30: syntax error: missing parameter type\n./a.go:15:32: syntax error: missing parameter type\n./a.go:17:13: syntax error: missing parameter type\n./a.go:17:15: method has multiple receivers\n./a.go:19:22: syntax error: missing parameter name\n./b.go:3:29: syntax error: missing type constraint\n./b.go:3:29: too many errors
+a.go:5:31:typecheck::missing parameter type
+a.go:7:23:typecheck::missing parameter type
+a.go:9:23:typecheck::missing parameter name
+a.go:11:22:typecheck::missing parameter name
+a.go:13:30:typecheck::missing parameter type
+a.go:15:32:typecheck::missing parameter type
+a.go:17:13:typecheck::missing parameter type
+a.go:19:22:typecheck::missing parameter name
+b.go:3:29:typecheck::missing type constraint
+b.go:5:23:typecheck::missing type constraint
+b.go:7:13:typecheck::missing type parameter name or invalid array length
+b.go:9:22:typecheck::missing type parameter name
+b.go:11:15:typecheck::missing type constraint
+b.go:13:19:typecheck::missing type parameter name

@@ -1,0 +1,3 @@
+# <dest>  <repo-relative-source-path>
+length/length.go   crates/guff-revive/tests/testdata/revive/visitors/length/length.go
+length/short.go    crates/guff-revive/tests/testdata/revive/visitors/length/short.go

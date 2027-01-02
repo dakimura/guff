@@ -166,14 +166,15 @@ impl<'a> Operand<'a> {
         Self::default()
     }
 
-    /// Position of the expression corresponding to this operand: the
+    /// Where an error about this operand is reported, the compiler's
+    /// position of its expression ([`crate::util::start_pos`]): the
     /// dummy's position when the operand stands for one value of a
     /// multi-valued expression, and `0` (= nopos) when there is neither.
     ///
     /// Equivalent to `operand.Pos`.
     pub fn pos(&self) -> i64 {
         match (self.expr, self.dummy) {
-            (Some(e), _) => e.pos().0,
+            (Some(e), _) => crate::util::start_pos(e).0,
             (None, Some(d)) => d.pos,
             (None, None) => 0,
         }

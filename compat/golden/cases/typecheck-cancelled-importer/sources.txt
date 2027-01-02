@@ -1,0 +1,6 @@
+# <dest>  <repo-relative source>
+b/b.go  compat/golden/cases/typecheck-cancelled-importer/b_b.go.txt
+mid/mid.go  compat/golden/cases/typecheck-cancelled-importer/mid_mid.go.txt
+a/internal/x/x.go  compat/golden/cases/typecheck-cancelled-importer/a_internal_x_x.go.txt
+r/r.go  compat/golden/cases/typecheck-cancelled-importer/r_r.go.txt
+other/other.go  compat/golden/cases/typecheck-cancelled-importer/other_other.go.txt

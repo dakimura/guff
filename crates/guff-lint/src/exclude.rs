@@ -5,6 +5,9 @@
 //! exclude-rules (+ default excludes) →
 //! nolint → generated → diff (new-from-*) → uniq-by-line → max-per-linter → max-same →
 //! severity (+ unused nolintlint).
+//!
+//! A run with a typecheck issue skips everything from there up to `diff`: those
+//! filters never drop one.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -19,7 +22,9 @@ use guff_runner::{default_go_cache_dir, is_under_go_cache, unadjusted_position};
 use guff_runner::package_keyword_offset;
 use regex::Regex;
 
-use crate::config::{ExcludeRule, IssuesConfig, SeverityConfig};
+use guff_analysis::regex_cache::cached_go_regex;
+
+use crate::config::{go_regexp_error, ExcludeRule, IssuesConfig, LinterExclusions, SeverityConfig};
 use crate::diff::{build_diff_state, DiffFilterSpec};
 use crate::nolint::NolintIndex;
 use crate::registry::linter_name_for_analyzer;
@@ -147,6 +152,9 @@ pub struct Issue {
     /// from [`Self::diagnostic`], because a cache hit rebuilds the issue
     /// without a whole diagnostic.
     pub line_range: Option<guff_analysis::LineRange>,
+    /// `HunkPos`: the line's position in the patch the `new*` options select,
+    /// from its file's first `@@`; 0 without one.
+    pub hunk_pos: i64,
     pub diagnostic: Diagnostic,
     /// `Issue.SuggestedFixes`: the diagnostic's fixes resolved to byte
     /// offsets in a file, as `goanalysis.buildIssues` leaves them. This, not
@@ -273,12 +281,12 @@ impl IssueFilter {
             push_re(&mut filter.exclude_dir_res, p, "exclude-dirs");
         }
         for p in &issues.exclude_files {
-            push_re(&mut filter.exclude_file_res, &normalize_path_regex(p), "exclude-files");
+            push_re(&mut filter.exclude_file_res, p, "exclude-files");
         }
         for p in &issues.paths_except {
             push_re(
                 &mut filter.paths_except_res,
-                &normalize_path_regex(p),
+                p,
                 "paths-except",
             );
         }
@@ -331,10 +339,11 @@ impl IssueFilter {
 
         let diff_spec = DiffFilterSpec {
             new: issues.new,
-            new_from_rev: issues.new_from_rev.clone(),
-            new_from_merge_base: issues.new_from_merge_base.clone(),
-            new_from_patch: issues.new_from_patch.clone(),
+            new_from_rev: issues.new_from_rev.clone().unwrap_or_default(),
+            new_from_merge_base: issues.new_from_merge_base.clone().unwrap_or_default(),
+            new_from_patch: issues.new_from_patch.clone().unwrap_or_default(),
             whole_files: issues.whole_files,
+            patch: DiffFilterSpec::patch_from_env(),
         };
         if diff_spec.enabled() {
             filter.diff_spec = Some(diff_spec);
@@ -408,6 +417,7 @@ impl IssueFilter {
                 column,
                 source_lines: None, // filled lazily in apply / for printing
                 line_range: diag.line_range,
+                hunk_pos: 0,
                 fixes: guff_runner::resolve_fixes(fset, diag),
                 diagnostic: diag.clone(),
             });
@@ -448,6 +458,7 @@ impl IssueFilter {
                     column: rel_col,
                     source_lines: None,
                     line_range: None,
+                    hunk_pos: 0,
                     // No fixes: upstream builds this issue with only
                     // FromLinter/Text/Pos/Pkg. Cloning the primary's
                     // `suggested_fixes` here would hand `--fix` the same edits
@@ -512,9 +523,7 @@ impl IssueFilter {
         packages: &[Arc<Package>],
         fixer: Option<FixerCtx<'_>>,
     ) -> (Vec<Issue>, usize) {
-        // golangci attributes findings to the enabled alias name when the
-        // deprecated parent is not also enabled (e.g. enable: [gomodguard_v2]).
-        remap_enabled_alias_from_linters(&mut issues, &self.enabled_linters);
+        let had_issues = !issues.is_empty();
 
         // golangci runs linters in name order (`GetOptimizedLinters` sorts, and
         // `Runner.Run` appends each linter's issues in turn), so by the time the
@@ -544,180 +553,47 @@ impl IssueFilter {
             (group(&a.from_linter), &a.from_linter).cmp(&(group(&b.from_linter), &b.from_linter))
         });
 
-        // golangci Cgo processor: drop issues under GOCACHE / _cgo_gotypes.go.
-        let go_cache = self.go_cache_dir.as_deref();
-        issues.retain(|issue| {
-            !is_under_go_cache(Path::new(&issue.filename), go_cache)
-        });
-
         // golangci `InvalidIssue`, fourth in its processor list: a run with any
-        // typecheck issue reports *only* those. It is here, ahead of every
-        // exclusion, because that is where upstream puts it — an exclude rule
-        // cannot bring the silenced findings back.
+        // typecheck issue reports *only* those, nolintlint's own findings
+        // included (they are born in `filter_issues`, so that is not reached).
         //
-        // Remember that it fired: nolintlint's own findings are not born until
-        // `filter_issues` below, long after this point, so they have to be
-        // silenced there by hand — see the `had_typecheck` guard.
-        let had_typecheck = issues.iter().any(|i| i.from_linter == "typecheck");
-        crate::typecheck::keep_only_typecheck(&mut issues);
-
-        issues.retain(|issue| !self.is_excluded_by_path(issue));
-        issues.retain(|issue| {
-            !self
-                .exclude_text_res
-                .iter()
-                .any(|re| re.is_match(&issue.text))
-        });
-
-        // Every exclusion runs *before* the nolint processor upstream —
-        // `exclude` (the presets and `exclude` patterns) and `exclude_rules`
-        // both sit ahead of it in `Runner.Run`'s processor list — so a finding
-        // an exclusion removes never reaches a `//nolint` directive, and the
-        // directive is left unused.
-        //
-        // This used to mark matches *first*, with a comment claiming that a
-        // directive covering a preset-excluded finding still counts as used.
-        // It does not, measured both ways: with `exclusions.rules` matching
-        // `source: Rollback` (syncthing, five directives) and with the
-        // `std-error-handling` preset's EXC0001 covering `defer f.Close()`,
-        // upstream reports `directive … is unused` and guff said nothing.
-        if self.nolintlint.is_some() && !packages.is_empty() {
-            self.drop_excluded_by_rules(&mut issues);
-            let mut idx =
-                NolintIndex::from_packages_for_issues(
-                packages,
-                &self.packages_not_known_to_parse,
-                &self.packages_cached_ill_typed,
-                &self.files_without_nolint,
-                &issues,
-                self.nolintlint.as_ref(),
-            );
-            idx.set_enabled_linters(self.enabled_linters.iter().cloned());
-            idx.mark_matches(&issues);
-            let report_unused = self
-                .nolintlint
-                .as_ref()
-                .is_some_and(|s| s.report_unused);
-            issues = idx.filter_issues(issues, report_unused);
-
-            // Upstream's `InvalidIssue` returns *only* the typecheck issues
-            // when the run has one, and it runs before `NolintFilter` — so a
-            // run with a typecheck error reports no nolintlint finding at all.
-            // guff's `keep_only_typecheck` above sits in the same place, but
-            // nolintlint's findings did not exist yet when it ran: they are
-            // born one line up, so they walked straight past it.
-            //
-            // Measured on woodpecker v3.18.0, whose `web` package fails to
-            // build from a clean checkout (`//go:embed all:dist/*` wants a
-            // frontend bundle that is not checked in). Upstream reported one
-            // issue for the whole repo — that typecheck error. guff reported
-            // 61: the same typecheck error plus 60 `directive is unused`,
-            // naming 13 different linters, because every finding those linters
-            // produced had already been deleted here.
-            if had_typecheck {
-                issues.retain(|issue| issue.from_linter == "typecheck");
-            }
-
-            // `filter_issues` is where nolintlint's own findings are born, and
-            // that is *after* the three exclusion filters above already ran —
-            // so until now nothing could exclude them. Upstream has no such
-            // hole: nolintlint is an ordinary linter there, its issues exist
-            // before any processor runs, and `ExclusionPaths` / exclude-text /
-            // `ExclusionRules` all see them. Re-run the three; they are
-            // idempotent for the issues that already passed.
-            //
-            // Measured on k9s, whose config excludes the path `internal/x`
-            // (an unanchored regex, so it covers `internal/xray/`): upstream
-            // drops the nolintlint finding on `internal/xray/section.go:64`
-            // along with every other finding in that tree, and guff kept it.
-            issues.retain(|issue| !self.is_excluded_by_path(issue));
-            issues.retain(|issue| {
-                !self
-                    .exclude_text_res
-                    .iter()
-                    .any(|re| re.is_match(&issue.text))
-            });
-            self.drop_excluded_by_rules(&mut issues);
+        // And no filter up to `Diff` drops a typecheck issue: `filterIssues` and
+        // `filterIssuesErr`, which `Cgo`, `ExclusionPaths`, the generated-file
+        // filter, `ExclusionRules` and `NolintFilter` all go through, keep it
+        // without asking ("users expect to see why the project isn't
+        // compiling"). `Diff` has the same exemption of its own. So once there
+        // is one, there is nothing left for those filters to do; the caps,
+        // `uniq-by-line` and severity below do apply.
+        if issues.iter().any(|i| i.from_linter == "typecheck") {
+            crate::typecheck::keep_only_typecheck(&mut issues);
         } else {
-            self.drop_excluded_by_rules(&mut issues);
-            if !packages.is_empty() {
-                let mut idx = NolintIndex::from_packages_for_issues(
-                    packages,
-                    &self.packages_not_known_to_parse,
-                    &self.packages_cached_ill_typed,
-                    &self.files_without_nolint,
-                    &issues,
-                    None,
-                );
-                idx.set_enabled_linters(self.enabled_linters.iter().cloned());
-                issues = idx.filter_issues(issues, false);
-            }
-        }
-
-        // Drop issues in generated files (linters.exclusions.generated).
-        //
-        // Upstream's `GeneratedFileFilter` fails on the first issue whose file
-        // it cannot read — a `//line` name that is not a file — and the runner
-        // then keeps that processor's *input*: no issue is filtered as
-        // generated at all.
-        if let Some(mode) = self.generated {
-            if mode != guff_fmt::GeneratedMode::Disable {
-                let checked = |issue: &&Issue| {
-                    !(issue.filename.is_empty()
-                        || Path::new(&issue.filename).file_name().is_some_and(|n| n == "go.mod"))
-                };
-                // Read the leading bytes of every file in parallel; they were
-                // read one by one (cluster-api: 1.2ms serial, PERF V9-81).
-                // Which file is reported unreadable is still decided in issue
-                // order. This does not go through `source_cache`: `--fix`
-                // rewrites files below, and the source lines printed after it
-                // must be read from what the fixer left.
-                let cache: HashMap<&str, Option<bool>> = {
-                    use rayon::prelude::*;
-                    let mut seen = HashSet::new();
-                    let files: Vec<&str> = issues
-                        .iter()
-                        .filter(checked)
-                        .map(|i| i.filename.as_str())
-                        .filter(|f| seen.insert(*f))
-                        .collect();
-                    files
-                        .into_par_iter()
-                        .map(|f| (f, file_is_generated(f, mode)))
-                        .collect()
-                };
-                let unreadable: Option<String> = issues
-                    .iter()
-                    .filter(checked)
-                    .find(|i| cache.get(i.filename.as_str()).copied().flatten().is_none())
-                    .map(|i| i.filename.clone());
-                match unreadable {
-                    Some(file) => eprintln!(
-                        "level=warning msg=\"[runner] Can't process results by generated_file_filter processor: failed to get doc of file {file}\""
-                    ),
-                    None => {
-                        let generated: HashSet<String> = cache
-                            .into_iter()
-                            .filter(|&(_, g)| g == Some(true))
-                            .map(|(f, _)| f.to_string())
-                            .collect();
-                        issues.retain(|issue| !generated.contains(&issue.filename))
-                    }
-                }
-            }
+            self.apply_exclusions(&mut issues, packages);
         }
 
         // Diff processor: keep only issues in the new/changed region.
         // Runs after excludes/nolint and before max-* (golangci Diff order).
-        if let Some(ref spec) = self.diff_spec {
+        // Upstream runs no processor when no linter reported anything. An
+        // issue that is here without one before is nolintlint's, a linter there.
+        let had_issues = had_issues || !issues.is_empty();
+        if let Some(spec) = self.diff_spec.as_ref().filter(|_| had_issues) {
             match build_diff_state(spec) {
-                Ok(Some(state)) => {
-                    issues.retain(|issue| state.keeps(issue));
+                Ok(state) => {
+                    // `WorkingDirectoryRelativePath`, from `fsutils.Getwd`: the
+                    // physical directory (see `shortener_wd`).
+                    let wd = std::env::current_dir().ok();
+                    issues.retain_mut(|issue| {
+                        let path = wd.as_deref().and_then(|wd| {
+                            rel_from_base(wd, &absolutize(&normalize_slashes(&issue.filename))?)
+                        });
+                        state.keep(issue, path.as_deref())
+                    });
                 }
-                Ok(None) => {}
-                Err(e) => {
-                    eprintln!("guff: diff filter disabled: {e}");
-                }
+                Err(e) => eprintln!(
+                    "level=warning msg={}",
+                    guff_gostd::strconv::quote(&format!(
+                        "[runner] Can't process results by diff processor: {e}"
+                    ))
+                ),
             }
         }
 
@@ -726,6 +602,7 @@ impl IssueFilter {
         // therefore sees only what no fix consumed — dedup and the caps count
         // the *unfixed* remainder, as upstream's do.
         let mut fixes_applied = 0;
+        let fixing = fixer.is_some();
         if let Some(ctx) = fixer {
             match crate::fix::apply_fixes(&issues, ctx.formatter) {
                 Ok((remaining, n)) => {
@@ -743,8 +620,26 @@ impl IssueFilter {
             // the sort at the top of `apply`). Keying on the linter as well used
             // to let, say, errcheck and staticcheck's SA4017 both report the
             // same ignored call.
+            //
+            // One key per file, whichever separator names it: nolintlint's
+            // issues use `/` and every other linter's the native one, which
+            // differ on Windows.
             let mut seen = std::collections::HashSet::new();
-            issues.retain(|issue| seen.insert((issue.filename.clone(), issue.line)));
+            issues.retain(|issue| {
+                seen.insert((normalize_slashes(&issue.filename).into_owned(), issue.line))
+            });
+        }
+
+        // `MaxPerFileFromLinter`: a formatter reports every change of a file
+        // and one is kept. After `UniqByLine`, so a later change still takes
+        // its line from the linters that sort behind the formatter, even though
+        // it is dropped here. Upstream does not limit a `--fix` run.
+        if !fixing {
+            let mut seen: HashSet<(String, String)> = HashSet::new();
+            issues.retain(|issue| {
+                !guff_fmt::is_formatter(&issue.from_linter)
+                    || seen.insert((issue.filename.clone(), issue.from_linter.clone()))
+            });
         }
 
         // Order matters when both limits are set, and it is `MaxSameIssues`
@@ -800,6 +695,145 @@ impl IssueFilter {
         }
 
         (issues, fixes_applied)
+    }
+
+    /// The processors that drop findings before `Diff`: cgo, exclusions,
+    /// `//nolint` and generated files. Not for a run with a typecheck issue
+    /// (see [`Self::apply_with_fixer`]).
+    fn apply_exclusions(&self, issues: &mut Vec<Issue>, packages: &[Arc<Package>]) {
+        // golangci Cgo processor: drop issues under GOCACHE / _cgo_gotypes.go.
+        let go_cache = self.go_cache_dir.as_deref();
+        issues.retain(|issue| {
+            !is_under_go_cache(Path::new(&issue.filename), go_cache)
+        });
+
+        issues.retain(|issue| !self.is_excluded_by_path(issue));
+        issues.retain(|issue| {
+            !self
+                .exclude_text_res
+                .iter()
+                .any(|re| re.is_match(&issue.text))
+        });
+
+        // Every exclusion runs *before* the nolint processor upstream —
+        // `exclude` (the presets and `exclude` patterns) and `exclude_rules`
+        // both sit ahead of it in `Runner.Run`'s processor list — so a finding
+        // an exclusion removes never reaches a `//nolint` directive, and the
+        // directive is left unused.
+        //
+        // This used to mark matches *first*, with a comment claiming that a
+        // directive covering a preset-excluded finding still counts as used.
+        // It does not, measured both ways: with `exclusions.rules` matching
+        // `source: Rollback` (syncthing, five directives) and with the
+        // `std-error-handling` preset's EXC0001 covering `defer f.Close()`,
+        // upstream reports `directive … is unused` and guff said nothing.
+        if self.nolintlint.is_some() && !packages.is_empty() {
+            self.drop_excluded_by_rules(issues);
+            let mut idx =
+                NolintIndex::from_packages_for_issues(
+                packages,
+                &self.packages_not_known_to_parse,
+                &self.packages_cached_ill_typed,
+                &self.files_without_nolint,
+                issues,
+                self.nolintlint.as_ref(),
+            );
+            idx.set_enabled_linters(self.enabled_linters.iter().cloned());
+            idx.mark_matches(issues);
+            let report_unused = self
+                .nolintlint
+                .as_ref()
+                .is_some_and(|s| s.report_unused);
+            *issues = idx.filter_issues(std::mem::take(issues), report_unused);
+
+            // `filter_issues` is where nolintlint's own findings are born, and
+            // that is *after* the three exclusion filters above already ran —
+            // so until now nothing could exclude them. Upstream has no such
+            // hole: nolintlint is an ordinary linter there, its issues exist
+            // before any processor runs, and `ExclusionPaths` / exclude-text /
+            // `ExclusionRules` all see them. Re-run the three; they are
+            // idempotent for the issues that already passed.
+            //
+            // Measured on k9s, whose config excludes the path `internal/x`
+            // (an unanchored regex, so it covers `internal/xray/`): upstream
+            // drops the nolintlint finding on `internal/xray/section.go:64`
+            // along with every other finding in that tree, and guff kept it.
+            issues.retain(|issue| !self.is_excluded_by_path(issue));
+            issues.retain(|issue| {
+                !self
+                    .exclude_text_res
+                    .iter()
+                    .any(|re| re.is_match(&issue.text))
+            });
+            self.drop_excluded_by_rules(issues);
+        } else {
+            self.drop_excluded_by_rules(issues);
+            if !packages.is_empty() {
+                let mut idx = NolintIndex::from_packages_for_issues(
+                    packages,
+                    &self.packages_not_known_to_parse,
+                    &self.packages_cached_ill_typed,
+                    &self.files_without_nolint,
+                    issues,
+                    None,
+                );
+                idx.set_enabled_linters(self.enabled_linters.iter().cloned());
+                *issues = idx.filter_issues(std::mem::take(issues), false);
+            }
+        }
+
+        // Drop issues in generated files (linters.exclusions.generated).
+        //
+        // Upstream's `GeneratedFileFilter` fails on the first issue whose file
+        // it cannot read — a `//line` name that is not a file — and the runner
+        // then keeps that processor's *input*: no issue is filtered as
+        // generated at all.
+        if let Some(mode) = self.generated {
+            if mode != guff_fmt::GeneratedMode::Disable {
+                let checked = |issue: &&Issue| {
+                    !(issue.filename.is_empty()
+                        || Path::new(&issue.filename).file_name().is_some_and(|n| n == "go.mod"))
+                };
+                // Read the leading bytes of every file in parallel; they were
+                // read one by one (cluster-api: 1.2ms serial, PERF V9-81).
+                // Which file is reported unreadable is still decided in issue
+                // order. This does not go through `source_cache`: `--fix`
+                // rewrites files below, and the source lines printed after it
+                // must be read from what the fixer left.
+                let cache: HashMap<&str, Option<bool>> = {
+                    use rayon::prelude::*;
+                    let mut seen = HashSet::new();
+                    let files: Vec<&str> = issues
+                        .iter()
+                        .filter(checked)
+                        .map(|i| i.filename.as_str())
+                        .filter(|f| seen.insert(*f))
+                        .collect();
+                    files
+                        .into_par_iter()
+                        .map(|f| (f, file_is_generated(f, mode)))
+                        .collect()
+                };
+                let unreadable: Option<String> = issues
+                    .iter()
+                    .filter(checked)
+                    .find(|i| cache.get(i.filename.as_str()).copied().flatten().is_none())
+                    .map(|i| i.filename.clone());
+                match unreadable {
+                    Some(file) => eprintln!(
+                        "level=warning msg=\"[runner] Can't process results by generated_file_filter processor: failed to get doc of file {file}\""
+                    ),
+                    None => {
+                        let generated: HashSet<String> = cache
+                            .into_iter()
+                            .filter(|&(_, g)| g == Some(true))
+                            .map(|(f, _)| f.to_string())
+                            .collect();
+                        issues.retain(|issue| !generated.contains(&issue.filename))
+                    }
+                }
+            }
+        }
     }
 
     /// `ExclusionRules`: drop every issue some `exclusions.rules` entry
@@ -960,25 +994,41 @@ impl CompiledRule {
     }
 }
 
+/// `formatters.exclusions.paths` as `goformat.RunnerOptions` compiles them:
+/// a file is excluded when a pattern matches its path relative to `base`, in
+/// the sense of [`path_for_match`]. `None` when there is no pattern.
+pub(crate) fn formatter_path_exclusion(
+    patterns: &[String],
+    base: Option<PathBuf>,
+) -> Option<guff_fmt::PathExclusion> {
+    let mut res = Vec::new();
+    for p in patterns {
+        push_re(&mut res, p, "formatters.exclusions.paths");
+    }
+    if res.is_empty() {
+        return None;
+    }
+    Some(guff_fmt::PathExclusion::new(move |path| {
+        let path = path.to_string_lossy();
+        let rel = path_for_match(&path, base.as_deref());
+        res.iter().any(|re| re.is_match(&rel))
+    }))
+}
+
+/// The error of the first pattern of a v2 `linters.exclusions.paths` or
+/// `paths-except` that Go does not compile (`processors.NewExclusionPaths`).
+pub(crate) fn exclusion_paths_error(exclusions: &LinterExclusions) -> Option<String> {
+    exclusions.paths.iter().chain(&exclusions.paths_except).find_map(|p| {
+        let err = go_regexp_error(p)?;
+        Some(format!("can't compile regexp {}: {err}", guff_gostd::strconv::quote(p)))
+    })
+}
+
 fn compile_rule(rule: &ExcludeRule, case_prefix: &str) -> Result<CompiledRule, String> {
-    let path = match rule.path.as_deref() {
-        Some(p) if !p.is_empty() => {
-            let normalized = normalize_path_regex(p);
-            optional_re(Some(&normalized), "")?
-        }
-        _ => None,
-    };
-    let path_except = match rule.path_except.as_deref() {
-        Some(p) if !p.is_empty() => {
-            let normalized = normalize_path_regex(p);
-            optional_re(Some(&normalized), "")?
-        }
-        _ => None,
-    };
     Ok(CompiledRule {
         linters: rule.linters.clone(),
-        path,
-        path_except,
+        path: optional_re(rule.path.as_deref(), "")?,
+        path_except: optional_re(rule.path_except.as_deref(), "")?,
         text: optional_re(rule.text.as_deref(), case_prefix)?,
         source: optional_re(rule.source.as_deref(), case_prefix)?,
     })
@@ -989,7 +1039,7 @@ fn optional_re(pat: Option<&str>, prefix: &str) -> Result<Option<Regex>, String>
         None | Some("") => Ok(None),
         Some(p) => {
             let full = format!("{prefix}{p}");
-            Regex::new(&full)
+            cached_go_regex(&full)
                 .map(Some)
                 .map_err(|e| format!("invalid regex `{full}`: {e}"))
         }
@@ -997,60 +1047,10 @@ fn optional_re(pat: Option<&str>, prefix: &str) -> Result<Option<Regex>, String>
 }
 
 fn push_re(out: &mut Vec<Regex>, pat: &str, what: &str) {
-    match Regex::new(pat) {
+    match cached_go_regex(pat) {
         Ok(re) => out.push(re),
         Err(e) => eprintln!("guff: invalid {what} regex `{pat}`: {e}"),
     }
-}
-
-/// golangci `NormalizePathInRegex`, which has two implementations.
-///
-/// `path_unix.go` is the identity function. `path_windows.go` first removes the
-/// redundant escape in `\/` — an odd run of backslashes before a slash loses
-/// one, `golangci-lint#3277` — and only then swaps the separator.
-///
-/// guff used to run a windows-shaped rewrite everywhere, turning every `/` into
-/// `[/\\]` including the one in `\/`. A config that writes its paths as
-/// `js\/modules\/k6\/browser\/.*\.go` — k6's does, and that spelling is the
-/// reason upstream added the cleanup — came out as `js\[/\\]modules…`, which
-/// matches nothing. The rules were silently inert: k6 measured 703 guff-only
-/// findings, 596 of them from four such rules.
-#[cfg(not(windows))]
-fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
-    Cow::Borrowed(pat)
-}
-
-#[cfg(windows)]
-fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
-    let mut out = String::with_capacity(pat.len() + 8);
-    let bytes = pat.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            // Count the backslash run; an odd one escapes what follows.
-            let start = i;
-            while i < bytes.len() && bytes[i] == b'\\' {
-                i += 1;
-            }
-            let run = i - start;
-            if i < bytes.len() && bytes[i] == b'/' && run % 2 == 1 {
-                // Drop the escape, then normalize the slash itself.
-                out.push_str(&"\\".repeat(run - 1));
-                out.push_str(r"[/\\]");
-                i += 1;
-                continue;
-            }
-            out.push_str(&"\\".repeat(run));
-            continue;
-        }
-        if bytes[i] == b'/' {
-            out.push_str(r"[/\\]");
-        } else {
-            out.push(bytes[i] as char);
-        }
-        i += 1;
-    }
-    Cow::Owned(out)
 }
 
 /// Relativize `filename` against `base` for path-pattern matching.
@@ -1075,6 +1075,10 @@ fn normalize_path_regex(pat: &str) -> Cow<'_, str> {
 /// matches has become `../../../corpus/cache/external-dns/internal/…` and the
 /// `^internal/` anchor no longer holds. A shared `-c ../shared/.golangci.yml`
 /// gets the same treatment.
+///
+/// The answer has `/` on Windows too, which is why the patterns need none of
+/// golangci's `NormalizePathInRegex`: it makes `/` in a pattern a backslash to
+/// meet its native paths.
 pub(crate) fn path_for_match<'a>(filename: &'a str, base: Option<&Path>) -> Cow<'a, str> {
     let norm = normalize_slashes(filename);
     let Some(base) = base else {
@@ -1102,7 +1106,7 @@ pub(crate) fn path_for_match<'a>(filename: &'a str, base: Option<&Path>) -> Cow<
 
 /// Resolve a relative path against the working directory (golangci
 /// `path_absoluter`). The cwd is read once — this runs per issue.
-fn absolutize(norm: &str) -> Option<String> {
+pub(crate) fn absolutize(norm: &str) -> Option<String> {
     if Path::new(norm).is_absolute() {
         return Some(norm.to_string());
     }
@@ -1203,7 +1207,7 @@ fn seg_eq(a: &str, b: &str) -> bool {
 
 /// `path.Clean` for slash-separated paths: collapse `//`, drop `.`, resolve
 /// `..` where a real element precedes it.
-fn clean_slash(p: &str) -> String {
+pub(crate) fn clean_slash(p: &str) -> String {
     let rooted = p.starts_with('/');
     // Segments `..` may not pop: a Windows drive letter (`C:`) or the
     // server+share of a UNC path anchor the path the way the root does —
@@ -1499,6 +1503,7 @@ pub fn issue_from_cached(
         column,
         source_lines: None,
         line_range: None,
+        hunk_pos: 0,
         fixes: Vec::new(),
         diagnostic: Diagnostic {
             message: message.to_string(),
@@ -1547,32 +1552,13 @@ pub fn issues_from_cached_diagnostic(d: guff_runner::CachedDiagnostic, out: &mut
             column,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: info.message,
                 ..primary.diagnostic.clone()
             },
         });
-    }
-}
-
-/// When a deprecated linter and its alias share an analyzer, prefer the
-/// enabled alias name for `FromLinter` (golangci-lint v2 parity).
-fn remap_enabled_alias_from_linters(issues: &mut [Issue], enabled: &HashSet<String>) {
-    const PAIRS: &[(&str, &str)] = &[
-        ("gomodguard", "gomodguard_v2"),
-    ];
-    if enabled.is_empty() {
-        return;
-    }
-    for &(canon, alias) in PAIRS {
-        if enabled.contains(alias) && !enabled.contains(canon) {
-            for issue in issues.iter_mut() {
-                if issue.from_linter == canon {
-                    issue.from_linter = alias.to_string();
-                }
-            }
-        }
     }
 }
 
@@ -1809,6 +1795,7 @@ mod tests {
             column: 1,
             source_lines: None,
             line_range: None,
+            hunk_pos: 0,
             fixes: Vec::new(),
             diagnostic: Diagnostic {
                 message: text.into(),
@@ -1940,17 +1927,19 @@ mod tests {
         assert!(kept.iter().any(|i| i.from_linter == "govet"));
     }
 
-    #[cfg(not(windows))]
     #[test]
-    fn normalize_path_regex_is_the_identity_off_windows() {
-        // `path_unix.go` is `return path`. Anything else changes what a
-        // user-written regex means.
-        for pat in [
-            r"js\/modules\/k6\/browser\/.*\.go",
-            "third_party$",
-            r"^(internal/.*/init\.go)$",
+    fn a_slash_in_a_path_pattern_is_the_separator_on_every_platform() {
+        for (pat, path) in [
+            (r"^js\/modules\/k6\/browser\/.*\.go$", "js/modules/k6/browser/a.go"),
+            (r"^(internal/.*/init\.go)$", "internal/a/b/init.go"),
+            (r"^internal/[^/]+/gen\.go$", "internal/a/gen.go"),
         ] {
-            assert_eq!(normalize_path_regex(pat).as_ref(), pat);
+            let mut res = Vec::new();
+            push_re(&mut res, pat, "paths");
+            assert!(res[0].is_match(&path_for_match(path, None)), "{pat}");
+            let windows = path.replace('/', r"\");
+            assert!(res[0].is_match(&path_for_match(&windows, None)), "{pat}");
+            assert!(!res[0].is_match("internal/a/b/gen.go"), "{pat}");
         }
     }
 
@@ -2025,6 +2014,57 @@ mod tests {
     }
 
     #[test]
+    fn a_formatter_keeps_one_issue_per_file_after_uniq_by_line() {
+        let issues = || {
+            vec![
+                issue_at("gofmt", "a.go", 1, "fmt"),
+                issue_at("gofmt", "a.go", 5, "fmt"),
+                issue_at("gofmt", "a.go", 9, "fmt"),
+                issue_at("gofmt", "b.go", 1, "fmt"),
+                issue_at("golines", "a.go", 5, "fmt"),
+                issue_at("golines", "a.go", 7, "fmt"),
+                issue_at("errcheck", "a.go", 1, "err"),
+                issue_at("misspell", "a.go", 9, "typo"),
+                issue_at("misspell", "b.go", 1, "typo"),
+            ]
+        };
+        let mut cfg = IssuesConfig { max_same_issues: 0, ..Default::default() };
+        let run = |cfg: &IssuesConfig| -> Vec<(String, String, i64)> {
+            IssueFilter::from_config(cfg, &SeverityConfig::default())
+                .apply(issues(), &[])
+                .into_iter()
+                .map(|i| (i.from_linter, i.filename, i.line))
+                .collect()
+        };
+        let want = |w: &[(&str, &str, i64)]| -> Vec<(String, String, i64)> {
+            w.iter().map(|(l, f, n)| (l.to_string(), f.to_string(), *n)).collect()
+        };
+        // errcheck holds a.go:1, so gofmt's is a.go:5, which in turn moves
+        // golines to 7. gofmt's a.go:9 is dropped but took misspell's line.
+        assert_eq!(
+            run(&cfg),
+            want(&[
+                ("errcheck", "a.go", 1),
+                ("gofmt", "a.go", 5),
+                ("gofmt", "b.go", 1),
+                ("golines", "a.go", 7),
+            ])
+        );
+        cfg.uniq_by_line = Some(false);
+        assert_eq!(
+            run(&cfg),
+            want(&[
+                ("errcheck", "a.go", 1),
+                ("gofmt", "a.go", 1),
+                ("gofmt", "b.go", 1),
+                ("golines", "a.go", 5),
+                ("misspell", "a.go", 9),
+                ("misspell", "b.go", 1),
+            ])
+        );
+    }
+
+    #[test]
     fn uniq_by_line_keeps_one_issue_per_line_across_linters() {
         // golangci's UniqByLine counts per (file, line) — not per linter and not
         // per column — and keeps whichever issue arrived first. Linters run in
@@ -2046,6 +2086,23 @@ mod tests {
         assert_eq!(kept[0].line, 7);
         assert_eq!(kept[1].line, 8);
         assert_eq!(kept[2].filename, "b.go");
+    }
+
+    /// On Windows nolintlint names a file with `/` and the others with `\`.
+    #[test]
+    fn uniq_by_line_takes_either_separator_for_one_file() {
+        let filter =
+            IssueFilter::from_config(&IssuesConfig::default(), &SeverityConfig::default());
+        let kept = filter.apply(
+            vec![
+                issue_at("errcheck", "C:\\m\\a.go", 13, "Error return value is not checked"),
+                issue_at("nolintlint", "C:/m/a.go", 13, "directive `//nolint:errcheck` is unused"),
+                issue_at("nolintlint", "C:/m/a.go", 14, "directive `//nolint:errcheck` is unused"),
+            ],
+            &[],
+        );
+        let kept: Vec<_> = kept.iter().map(|i| (i.from_linter.as_str(), i.line)).collect();
+        assert_eq!(kept, [("errcheck", 13), ("nolintlint", 14)]);
     }
 
     #[test]
@@ -2234,6 +2291,72 @@ linters:
         assert_eq!(kept.len(), 1, "the pattern is used verbatim");
     }
 
+    /// `filterIssues` keeps a typecheck issue without asking the filter, so
+    /// neither `//nolint`, an excluded path, an excluded text nor a generated
+    /// file hides one. The limits are not written with it and do apply. The
+    /// whole table was measured on golangci-lint 2.16.0; the golden cases are
+    /// `typecheck-{nolint,nolint-import,generated,exclusions}`.
+    #[test]
+    fn no_exclusion_drops_a_typecheck_issue_but_the_limits_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.go");
+        std::fs::write(
+            &bad,
+            "package p //nolint:all\n\n// Code generated by x. DO NOT EDIT.\n",
+        )
+        .unwrap();
+        let file = bad.to_str().unwrap();
+        let pkg = Arc::new(Package {
+            compiled_go_files: vec![bad.clone()],
+            ..Package::default()
+        });
+        let base = || {
+            let mut filter = IssueFilter::from_config(
+                &IssuesConfig {
+                    exclude_use_default: false,
+                    max_issues_per_linter: 0,
+                    max_same_issues: 0,
+                    ..IssuesConfig::default()
+                },
+                &SeverityConfig::default(),
+            );
+            filter.generated = Some(guff_fmt::GeneratedMode::Disable);
+            filter.uniq_by_line = false;
+            filter
+        };
+        let count = |filter: &IssueFilter, linter: &str, pkgs: &[Arc<Package>]| {
+            let two = vec![issue(linter, file, "undefined: x"), issue(linter, file, "undefined: x")];
+            filter.apply(two, pkgs).len()
+        };
+
+        // Each filter alone: it drops errcheck's findings (the control) and
+        // keeps the typecheck ones.
+        let nolint = base();
+        assert_eq!(count(&nolint, "errcheck", std::slice::from_ref(&pkg)), 0);
+        assert_eq!(count(&nolint, "typecheck", std::slice::from_ref(&pkg)), 2);
+
+        let mut paths = base();
+        paths.exclude_file_res.push(Regex::new("bad").unwrap());
+        let mut text = base();
+        text.exclude_text_res.push(Regex::new("undefined").unwrap());
+        let mut generated = base();
+        generated.generated = Some(guff_fmt::GeneratedMode::parse(Some("lax")));
+        for (name, filter) in [("paths", &paths), ("text", &text), ("generated", &generated)] {
+            assert_eq!(count(filter, "errcheck", &[]), 0, "{name}");
+            assert_eq!(count(filter, "typecheck", &[]), 2, "{name}");
+        }
+
+        let mut uniq = base();
+        uniq.uniq_by_line = true;
+        let mut same = base();
+        same.max_same_issues = 1;
+        let mut per_linter = base();
+        per_linter.max_issues_per_linter = 1;
+        for (name, filter) in [("uniq", &uniq), ("same", &same), ("per linter", &per_linter)] {
+            assert_eq!(count(filter, "typecheck", &[]), 1, "{name}");
+        }
+    }
+
     /// golangci's `InvalidIssue` processor returns *only* the typecheck
     /// issues when the run produced any, and it sits ahead of `NolintFilter`.
     /// nolintlint is an ordinary linter upstream, so its findings already
@@ -2418,10 +2541,7 @@ linters:
         let filter = IssueFilter::from_config(&issues_cfg, &SeverityConfig::default());
         let spec = filter.diff_spec.expect("diff enabled");
         assert!(spec.whole_files);
-        assert_eq!(
-            spec.new_from_merge_base.as_deref(),
-            Some("origin/main")
-        );
+        assert_eq!(spec.new_from_merge_base, "origin/main");
     }
 
     #[test]
@@ -2439,7 +2559,7 @@ linters:
         let base = Path::new("/Users/me/src/github.com/nats-io/nats-server");
         let rel = path_for_match(abs, Some(base));
         assert_eq!(rel.as_ref(), "server/test_test.go");
-        let re = Regex::new(&normalize_path_regex(".github")).unwrap();
+        let re = Regex::new(".github").unwrap();
         assert!(
             !re.is_match(rel.as_ref()),
             ".github must not match relativized path {rel}"
@@ -2458,7 +2578,7 @@ linters:
         let file = "/Users/me/src/checkout/internal/testutils/init.go";
         let rel = path_for_match(file, Some(Path::new("/Users/me/src/results/run-1")));
         assert_eq!(rel.as_ref(), "../../checkout/internal/testutils/init.go");
-        let anchored = Regex::new(&normalize_path_regex("^(internal/.*/init\\.go)$")).unwrap();
+        let anchored = Regex::new("^(internal/.*/init\\.go)$").unwrap();
         assert!(
             !anchored.is_match(rel.as_ref()),
             "an anchored rule must miss a path the base cannot reach: {rel}"
@@ -2548,6 +2668,7 @@ fn reports_through_issue_reporter(linter: &str) -> bool {
             | "gocyclo"
             | "gomoddirectives"
             | "gomodguard"
+            | "gomodguard_v2"
             | "gosec"
             | "nolintlint"
             | "promlinter"

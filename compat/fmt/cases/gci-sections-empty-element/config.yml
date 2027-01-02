@@ -1,0 +1,8 @@
+# gci takes the default sections as soon as one is empty.
+version: "2"
+formatters:
+  enable:
+    - gci
+  settings:
+    gci:
+      sections: [prefix(example.com/mine), foo, ""]

@@ -6,7 +6,7 @@ use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
 use crate::failure::Failure;
-use crate::util::{type_string, unparen};
+use crate::util::type_string;
 
 pub struct Checker<'a> {
     pass: &'a Pass<'a>,
@@ -64,13 +64,13 @@ fn analyze_block(pass: &Pass<'_>, block: &BlockStmt, failures: &mut Vec<Failure>
         let Some(key_expr) = range.key.as_ref() else {
             continue;
         };
-        let Expr::Ident(key) = unparen(key_expr) else {
+        let Expr::Ident(key) = key_expr else {
             continue;
         };
         let has_value = range
             .value
             .as_ref()
-            .is_some_and(|v| !matches!(unparen(v), Expr::Ident(Ident { name, .. }) if name == "_"));
+            .is_some_and(|v| !matches!(v, Expr::Ident(Ident { name, .. }) if name == "_"));
         if has_value {
             continue;
         }
@@ -101,10 +101,10 @@ fn is_key_lookup(key_name: &str, block: &BlockStmt) -> bool {
     let Stmt::IfStmt(IfStmt { cond, body, .. }) = first else {
         return false;
     };
-    let Expr::BinaryExpr(BinaryExpr { op, x, .. }) = unparen(cond) else {
+    let Expr::BinaryExpr(BinaryExpr { op, x, .. }) = cond else {
         return false;
     };
-    if !matches!(unparen(x), Expr::Ident(Ident { name, .. }) if name == key_name) {
+    if !matches!(&**x, Expr::Ident(Ident { name, .. }) if name == key_name) {
         return false;
     }
     match op {

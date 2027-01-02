@@ -11,15 +11,18 @@
 //! `replace-allow-all` and `ignore-forbidden` are gomoddirectives v0.9 / v0.10
 //! (golangci-lint 2.13 / 2.14), as is the unconditional check that an `ignore`
 //! path does not name a directory the go command already skips.
-//! DEFERRED: `toolchain-pattern`, `go-version-pattern`, `check-module-path`.
+//! `toolchain-pattern`, `go-version-pattern` and `check-module-path`
+//! (`module.CheckPath`, in [`crate::module_path`]) are off unless set.
 
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
 use guff_analysis::passes::inspect;
+use guff_analysis::regex_cache::cached_go_regex;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
-use crate::gomod::{find_gomod, parse_gomod, Replace};
+use crate::gomod::{find_gomod, parse_gomod_str, Directive, Replace};
+use crate::module_path::check_path;
 use crate::options::GomoddirectivesOptions;
 
 const REASON_REPLACE: &str = "replacement are not allowed";
@@ -95,17 +98,23 @@ fn check_replace(r: &Replace, opts: &GomoddirectivesOptions) -> Option<String> {
     if opts.replace_allow_all {
         return None;
     }
-    if opts.replace_allow_list.iter().any(|p| p == &r.old_path) {
+    // The allow list is for replacements by another module only.
+    if r.is_local() {
+        return (!opts.replace_local).then(|| format!("{REASON_REPLACE_LOCAL}: {}", r.old_path));
+    }
+    if opts.replace_allow_list.contains(&r.old_path) {
         return None;
     }
-    if r.is_local() {
-        if opts.replace_local {
-            return None;
-        }
-        return Some(format!("{REASON_REPLACE_LOCAL}: {}", r.old_path));
-    }
-    // Non-local replace: still forbidden unless on allow-list (handled above).
     Some(format!("{REASON_REPLACE}: {}", r.old_path))
+}
+
+/// The finding for a `go` or `toolchain` line whose value does not match
+/// `pattern`. Settings with a pattern Go refuses never get here.
+fn check_pattern(verb: &str, directive: &Directive, pattern: &str) -> Option<String> {
+    if pattern.is_empty() || cached_go_regex(pattern).ok()?.is_match(&directive.value) {
+        return None;
+    }
+    Some(format!("{verb} directive ({}) doesn't match the pattern '{pattern}'", directive.value))
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
@@ -131,7 +140,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
     let src = std::fs::read_to_string(&gomod_path)
         .map_err(|e| format!("gomoddirectives: read {}: {e}", gomod_path.display()))?;
-    let Some(gomod) = parse_gomod(&gomod_path) else {
+    let Some(gomod) = parse_gomod_str(&src) else {
         return Ok(None);
     };
 
@@ -143,85 +152,66 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         .unwrap_or("go.mod");
     let gomod_file = pass.fset().add_file(filename, -1, src.len() as i64);
     gomod_file.set_lines_for_content(src.as_bytes());
-    // modfile reports a directive at its `Syntax.Start`: the first token of
-    // the line, which inside a `replace ( … )` / `ignore ( … )` block is past
-    // the indentation. Reporting at the line start put every block entry one
-    // column early.
-    let src_lines: Vec<&str> = src.split('\n').collect();
-    let line_pos = |line: u32| -> u32 {
-        let line = line.max(1) as usize;
-        let max = gomod_file.line_count().max(1);
-        let line = line.min(max);
-        let indent = src_lines
-            .get(line - 1)
-            .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
-            .unwrap_or(0);
-        gomod_file.line_start(line).0 as u32 + indent as u32
-    };
+    let mut pending: Vec<(usize, String)> = Vec::new();
 
-    let mut pending: Vec<(u32, String)> = Vec::new();
+    // In the order of `AnalyzeFile`.
+    if let Some(module) = gomod.module.as_ref().filter(|_| opts.check_module_path) {
+        if let Err(err) = check_path(&module.value) {
+            pending.push((module.offset, err));
+        }
+    }
+    if !opts.retract_allow_no_explanation {
+        for retract in gomod.retracts.iter().filter(|r| r.rationale.is_empty()) {
+            pending.push((retract.offset, REASON_RETRACT.to_string()));
+        }
+    }
+    let mut forbid = |forbidden: bool, directives: &[Directive], reason: &str| {
+        if forbidden {
+            pending.extend(directives.iter().map(|d| (d.offset, reason.to_string())));
+        }
+    };
+    forbid(opts.exclude_forbidden, &gomod.excludes, REASON_EXCLUDE);
+    forbid(opts.tool_forbidden, &gomod.tools, REASON_TOOL);
+    for ig in &gomod.ignores {
+        pending.extend(ignored_by_default(&ig.value).into_iter().map(|reason| (ig.offset, reason)));
+    }
+    if opts.ignore_forbidden {
+        pending.extend(gomod.ignores.iter().map(|ig| (ig.offset, REASON_IGNORE.to_string())));
+    }
 
     let mut uniq = HashSet::new();
     for r in &gomod.replaces {
         if let Some(reason) = check_replace(r, &opts) {
-            pending.push((line_pos(r.line), reason));
+            pending.push((r.offset, reason));
             continue;
         }
         if r.old_path == r.new_path && r.old_version == r.new_version {
-            pending.push((line_pos(r.line), REASON_REPLACE_IDENTICAL.to_string()));
+            pending.push((r.offset, REASON_REPLACE_IDENTICAL.to_string()));
             continue;
         }
-        let key = format!("{}{}", r.old_path, r.old_version);
-        if !uniq.insert(key) {
-            pending.push((line_pos(r.line), REASON_REPLACE_DUPLICATE.to_string()));
+        if !uniq.insert(format!("{}{}", r.old_path, r.old_version)) {
+            pending.push((r.offset, REASON_REPLACE_DUPLICATE.to_string()));
         }
     }
 
-    if !opts.retract_allow_no_explanation {
-        for retract in &gomod.retracts {
-            if retract.rationale.is_empty() {
-                pending.push((line_pos(retract.line), REASON_RETRACT.to_string()));
-            }
-        }
-    }
-
-    // Each of these is reported at the directive's own line. `line_pos(1)` put
-    // them all on the `module` line, which no fixture could see while it held
-    // one directive: with one finding there is nothing for the line to be wrong
-    // relative to.
-    if opts.exclude_forbidden {
-        for excl in &gomod.excludes {
-            pending.push((line_pos(excl.line), REASON_EXCLUDE.to_string()));
-        }
-    }
-    for ig in &gomod.ignores {
-        for reason in ignored_by_default(&ig.value) {
-            pending.push((line_pos(ig.line), reason));
-        }
-    }
-    if opts.ignore_forbidden {
-        for ig in &gomod.ignores {
-            pending.push((line_pos(ig.line), REASON_IGNORE.to_string()));
-        }
-    }
-    if opts.toolchain_forbidden {
-        if let Some(tc) = &gomod.toolchain {
-            pending.push((line_pos(tc.line), REASON_TOOLCHAIN.to_string()));
-        }
-    }
-    if opts.tool_forbidden {
-        for tool in &gomod.tools {
-            pending.push((line_pos(tool.line), REASON_TOOL.to_string()));
-        }
+    if let Some(tc) = &gomod.toolchain {
+        let reason = if opts.toolchain_forbidden {
+            Some(REASON_TOOLCHAIN.to_string())
+        } else {
+            check_pattern("toolchain", tc, &opts.toolchain_pattern)
+        };
+        pending.extend(reason.map(|reason| (tc.offset, reason)));
     }
     if opts.go_debug_forbidden {
-        for dbg in &gomod.godebugs {
-            pending.push((line_pos(dbg.line), REASON_GODEBUG.to_string()));
-        }
+        pending.extend(gomod.godebugs.iter().map(|d| (d.offset, REASON_GODEBUG.to_string())));
+    }
+    if let Some(go) = &gomod.go {
+        let reason = check_pattern("go", go, &opts.go_version_pattern);
+        pending.extend(reason.map(|reason| (go.offset, reason)));
     }
 
-    for (pos, message) in pending {
-        pass.reportf(pos, message);
+    for (offset, message) in pending {
+        pass.reportf(gomod_file.pos(offset as i64).0 as u32, message);
     }
     Ok(None)
 }

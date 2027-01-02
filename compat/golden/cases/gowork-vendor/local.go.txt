@@ -1,0 +1,3 @@
+package d
+
+func F() int { return 0 }

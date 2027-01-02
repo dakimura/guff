@@ -1,6 +1,11 @@
 //! `identical-ifelseif-branches` — warn on if/else-if chains with identical branches.
+//!
+//! Port of revive v1.17.1 `rule/identical_ifelseif_branches.go`. Only function
+//! declarations' bodies are walked, and of a chain only its branches.
 
-use guff::ast::{Expr, IfStmt, Stmt};
+use std::collections::HashMap;
+
+use guff::ast::{Decl, Expr, File, IfStmt, Stmt};
 use guff::walk::{self, NodeRef};
 use guff_analysis::Pass;
 
@@ -21,106 +26,98 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub fn visit(&mut self, n: NodeRef<'_>) {
-                    let NodeRef::IfStmt(if_stmt) = n else { return; };
-                    if matches!(if_stmt.else_.as_deref(), Some(Stmt::IfStmt(_))) {
-                        check_chain(self.pass, if_stmt, &mut self.failures);
-                    }
+    pub fn on_file(&mut self, file: &File) {
+        for decl in &file.decls {
+            if let Decl::FuncDecl(f) = decl {
+                if let Some(body) = &f.body {
+                    self.walk(NodeRef::BlockStmt(body));
+                }
+            }
+        }
     }
 
     pub fn into_failures(self) -> Vec<Failure> {
         self.failures
     }
+
+    fn walk(&mut self, n: NodeRef<'_>) {
+        walk::inspect(n, |n| match n {
+            Some(NodeRef::IfStmt(s)) if matches!(s.else_.as_deref(), Some(Stmt::IfStmt(_))) => {
+                self.check_chain(s);
+                false
+            }
+            _ => true,
+        });
+    }
+
+    fn check_chain(&mut self, start: &IfStmt) {
+        // `w.branches`: each branch's text and first line.
+        let mut branches: Vec<(String, usize)> = Vec::new();
+        // The failure's node, `w.branches[0]`: the first branch added, which
+        // skips an `if` with an init statement.
+        let mut first: Option<(u32, u32)> = None;
+        let mut has_complex_condition = false;
+        let mut s = start;
+        loop {
+            self.walk(NodeRef::BlockStmt(&s.body));
+            // A branch behind an init statement may read a new variable.
+            if s.init.is_none() {
+                // `addBranch` resets the chain when it adds the first branch,
+                // forgetting the conditions before it.
+                has_complex_condition &= first.is_some();
+                first.get_or_insert((s.body.lbrace.0 as u32, s.body.end().0 as u32));
+                branches.push((block_fmt(&s.body), line_of(self.pass, s.body.lbrace.0)));
+            }
+            has_complex_condition |= has_call(&s.cond);
+            match s.else_.as_deref() {
+                Some(Stmt::IfStmt(next)) => s = next,
+                Some(other) => {
+                    has_complex_condition &= first.is_some();
+                    first.get_or_insert((other.pos().0 as u32, other.end().0 as u32));
+                    branches.push((stmt_fmt(other), line_of(self.pass, other.pos().0)));
+                    self.walk(walk::stmt_ref(other));
+                    break;
+                }
+                None => break,
+            }
+        }
+        let Some((pos, end)) = first else {
+            return;
+        };
+        let mut lines: HashMap<String, usize> = HashMap::new();
+        for (text, line) in branches {
+            // A repeat moves the recorded line: a third branch is reported
+            // against the second.
+            if let Some(prev) = lines.insert(text, line) {
+                self.failures.push(Failure {
+                    rule: "identical-ifelseif-branches",
+                    pos,
+                    end: Some(end),
+                    message: format!(
+                        "\"if...else if\" chain with identical branches (lines {prev} and {line})"
+                    ),
+                    confidence: has_complex_condition.then_some(0.8),
+                    ..Failure::default()
+                });
+            }
+        }
+    }
+}
+
+/// `isComplexCondition`: a call anywhere below, function literals included.
+fn has_call(expr: &Expr) -> bool {
+    let mut found = false;
+    walk::preorder(walk::expr_ref(expr), |n| {
+        found |= matches!(n, NodeRef::CallExpr(_));
+        !found
+    });
+    found
 }
 
 pub fn apply(pass: &Pass<'_>) -> Vec<Failure> {
     let mut c = Checker::new(pass);
     for file in pass.files() {
-        walk::inspect(NodeRef::File(file), |n| {
-            if let Some(n) = n {
-                c.visit(n);
-            }
-            true
-        });
+        c.on_file(file);
     }
     c.into_failures()
-}
-
-
-fn check_chain(pass: &Pass<'_>, start: &IfStmt, failures: &mut Vec<Failure>) {
-    let mut branches: Vec<(String, usize)> = Vec::new();
-    // `(Pos(), End())` of `w.branches[0]`, the failure's node: the first
-    // branch added, which skips an `if` with an init statement.
-    let mut first: Option<(u32, u32)> = None;
-    let mut has_complex_condition = false;
-    let mut current = Some(start);
-
-    while let Some(if_stmt) = current {
-        if if_stmt.init.is_none() {
-            first.get_or_insert((
-                if_stmt.body.lbrace.0 as u32,
-                guff::commentmap::node_end(NodeRef::BlockStmt(&if_stmt.body)).0 as u32,
-            ));
-            branches.push((
-                block_fmt(&if_stmt.body),
-                line_of(pass, if_stmt.body.lbrace.0),
-            ));
-        }
-        if condition_has_call(&if_stmt.cond) {
-            has_complex_condition = true;
-        }
-        match if_stmt.else_.as_deref() {
-            Some(Stmt::IfStmt(next)) => current = Some(next),
-            Some(other) => {
-                first.get_or_insert((other.pos().0 as u32, other.end().0 as u32));
-                branches.push((stmt_fmt(other), line_of(pass, other.pos().0)));
-                current = None;
-            }
-            None => current = None,
-        }
-    }
-
-    let Some((pos, end)) = first else {
-        return;
-    };
-    for (a, b) in identical_branch_pairs(&branches) {
-        let _ = has_complex_condition;
-        failures.push(Failure {
-            rule: "identical-ifelseif-branches",
-            // Upstream's node is the *branch*, i.e. a block, whose Pos() is
-            // its opening brace.
-            pos,
-            end: Some(end),
-            message: format!(
-                "\"if...else if\" chain with identical branches (lines {a} and {b})"
-            ),
-            ..Failure::default()
-        });
-    }
-}
-
-fn identical_branch_pairs(branches: &[(String, usize)]) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    if branches.len() < 2 {
-        return out;
-    }
-    let mut hashes = std::collections::HashMap::new();
-    for (hash, line) in branches {
-        if let Some(prev) = hashes.get(hash) {
-            out.push((*prev, *line));
-        } else {
-            hashes.insert(hash.clone(), *line);
-        }
-    }
-    out
-}
-
-fn condition_has_call(cond: &guff::ast::Expr) -> bool {
-    match cond {
-        Expr::CallExpr(_) => true,
-        Expr::BinaryExpr(b) => condition_has_call(&b.x) || condition_has_call(&b.y),
-        Expr::UnaryExpr(u) => condition_has_call(&u.x),
-        Expr::ParenExpr(p) => condition_has_call(&p.x),
-        _ => false,
-    }
 }

@@ -8,12 +8,12 @@
 use crate::hash::{HashMap, HashSet};
 use std::sync::Arc;
 
-use guff::ast::File;
+use guff::ast::{File, FuncDecl};
 use guff::position::FileSet;
 use guff_packages::TypecheckArtifacts;
 use guff_types::{Checker, Config, PackageId as TypePackageId, TypeCheckError};
 
-use crate::builder::build_package;
+use crate::builder::{build_declared_functions, build_package};
 use crate::create::{create_package, imported_type_packages_closure, populate_package_members};
 use crate::ids::PackageId;
 use crate::mode::BuilderMode;
@@ -99,6 +99,49 @@ pub fn build_package_for_analysis(
     no_return: std::collections::HashSet<guff_types::ObjectId>,
     go_version: &str,
 ) -> Result<BuildPackageResult, BuildFromLoadedError> {
+    let mut built = create_for_analysis(artifacts, files, fset, mode, no_return, go_version)?;
+    // See comment in `build_package_from_loaded`: lazy import members.
+    build_package(&mut built.prog, built.pkg, files);
+    Ok(built)
+}
+
+/// [`build_package_for_analysis`] for an analysis that reads only the bodies of
+/// some declared functions: builds those `wanted` accepts (and the literals
+/// inside them) and nothing else.
+///
+/// Every other function exists but has no blocks, the package initializer has
+/// no body, and instances and wrappers that the built bodies refer to are
+/// created but not built. No analysis over a function's own blocks can tell:
+/// a body's IR depends on other functions only through their signatures.
+pub fn build_functions_for_analysis(
+    artifacts: TypecheckArtifacts,
+    files: &[File],
+    fset: Arc<FileSet>,
+    mode: BuilderMode,
+    go_version: &str,
+    wanted: impl Fn(&FuncDecl) -> bool,
+) -> Result<BuildPackageResult, BuildFromLoadedError> {
+    let mut built =
+        create_for_analysis(artifacts, files, fset, mode, Default::default(), go_version)?;
+    build_declared_functions(&mut built.prog, built.pkg, files, wanted);
+    Ok(built)
+}
+
+/// The program with the package and its members created and no body built.
+///
+/// Imported packages are not created here. go/ssa's `buildssa` has one for
+/// everything the package imports, directly or not, but here they would all be
+/// empty: a member appears when a body refers to it (`ensure_package_member`),
+/// and that creates its package too. Every lookup answers the same for a
+/// missing package as for an empty one, and most packages import hundreds.
+fn create_for_analysis(
+    artifacts: TypecheckArtifacts,
+    files: &[File],
+    fset: Arc<FileSet>,
+    mode: BuilderMode,
+    no_return: std::collections::HashSet<guff_types::ObjectId>,
+    go_version: &str,
+) -> Result<BuildPackageResult, BuildFromLoadedError> {
     if files.is_empty() {
         return Err(BuildFromLoadedError::MissingSyntax);
     }
@@ -117,13 +160,8 @@ pub fn build_package_for_analysis(
     prog.set_no_return(no_return.into_iter().collect());
     prog.go_version = go_version.to_string();
 
-    create_import_packages(&mut prog, type_pkg);
-
     let ssa_pkg = create_package(&mut prog, type_pkg);
     populate_package_members(&mut prog, ssa_pkg, files);
-    // See comment in `build_package_from_loaded`: lazy import members.
-    build_package(&mut prog, ssa_pkg, files);
-
     Ok(BuildPackageResult {
         type_pkg,
         pkg: ssa_pkg,

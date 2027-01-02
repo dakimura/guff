@@ -66,7 +66,7 @@ fn check_go_call(pass: &Pass<'_>, call: &CallExpr, pending: &mut Vec<(u32, Strin
     // Upstream renders the whole `Add` call and reports the call node, not the
     // callee alone at the `(`: `wgs[0].Add(2 + 1)`, verified against
     // golangci-lint 2.12.2.
-    let rendered = render_expr(&Expr::CallExpr(add_call.clone()));
+    let rendered = render_expr(pass, &Expr::CallExpr(add_call.clone()));
     pending.push((
         add_call.pos().0 as u32,
         format!("should call {rendered} before starting the goroutine to avoid a race"),

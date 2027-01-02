@@ -132,7 +132,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 /// `report.Render(pass, arg)`: the argument as written — `sc.SIGKILL` under
 /// `import sc "syscall"`, not the qualified name.
 fn render(pass: &Pass<'_>, expr: &Expr) -> String {
-    render_node(pass, expr).unwrap_or_else(|| render_expr(expr))
+    render_expr(pass, expr)
 }
 
 /// A copy of `call` whose `i`th argument is replaced by `with`, or dropped

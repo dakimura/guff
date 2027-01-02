@@ -1,0 +1,69 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-varinit
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-varinit/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+varinit/varinit.go:24:2:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:31:3:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:34:14:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+varinit/varinit.go:39:2:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:41:2:staticcheck::S1039: unnecessary use of fmt.Sprintf
+varinit/varinit.go:41:2:staticcheck::SA4017: Sprintf doesn't have side effects and its return value is ignored
+varinit/varinit.go:42:2:staticcheck::SA9007: this call to os.RemoveAll deletes the user's entire temporary directory, not a subdirectory therein
+varinit/varinit.go:42:21:staticcheck::SA9007(related information): this call to os.TempDir returns the user's temporary directory, for example <dir>
+varinit/varinit.go:46:2:staticcheck::SA2003: deferring Lock right after having locked already; did you mean to defer Unlock?
+varinit/varinit.go:48:3:staticcheck::SA9003: empty branch
+varinit/varinit.go:50:3:staticcheck::SA4004: the surrounding loop is unconditionally terminated
+varinit/varinit.go:60:2:staticcheck::SA5000: assignment to nil map
+varinit/varinit.go:61:2:staticcheck::SA2002: the goroutine calls T.FailNow, which must be called in the same goroutine as the test
+varinit/varinit.go:61:14:staticcheck::SA2002(related information): call to T.FailNow
+varinit/varinit.go:63:2:staticcheck::SA4006: this value of xs is never used
+varinit/varinit.go:63:7:staticcheck::SA4010: this result of append is never used, except maybe in other appends
+varinit/varinit.go:64:7:staticcheck::SA4031(related information): this is the value of c
+varinit/varinit.go:65:2:staticcheck::SA9003: empty branch
+varinit/varinit.go:65:5:staticcheck::SA4031: this nil check is never true
+varinit/varinit.go:69:30:staticcheck::SA5007: infinite recursive call
+varinit/varinit.go:71:14:staticcheck::SA4009: argument p is overwritten before first use
+varinit/varinit.go:71:23:staticcheck::SA4009(related information): assignment to p
+varinit/varinit.go:73:21:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+varinit/varinit.go:76:2:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:78:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+varinit/varinit.go:83:2:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:85:13:staticcheck::SA5009: Printf format %d reads arg #1, but call has only 0 args
+varinit/varinit.go:93:6:staticcheck::SA4023(related information): example.com/varinit.ge never returns a nil interface value
+varinit/varinit.go:93:6:staticcheck::SA4023(related information): example.com/varinit.ge never returns a nil interface value
+varinit/varinit.go:93:6:staticcheck::SA4023(related information): example.com/varinit.ge never returns a nil interface value
+varinit/varinit.go:95:17:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+varinit/varinit.go:95:17:staticcheck::SA4023: this comparison is never true
+varinit/varinit.go:95:49:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+varinit/varinit.go:95:62:staticcheck::SA4023: this comparison is always true
+varinit/varinit.go:98:2:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:104:18:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:107:29:staticcheck::SA1000: error parsing regexp: missing closing ]: `[`
+varinit/varinit.go:110:26:staticcheck::SA1000: error parsing regexp: missing closing ): `(`
+varinit/varinit.go:114:5:staticcheck::ST1012: error var _ should have name of the form errFoo
+varinit/varinit.go:114:9:staticcheck::ST1005: error strings should not be capitalized
+varinit/varinit.go:114:9:staticcheck::ST1005: error strings should not end with punctuation or newlines
+varinit/varinit.go:116:43:staticcheck::ST1005: error strings should not end with punctuation or newlines
+varinit/varinit.go:120:41:staticcheck::SA1018: calling strings.Replace with n == 0 will return no results, did you mean -1?
+varinit/varinit.go:142:2:staticcheck::SA5002: this loop will spin, using 100% CPU
+varinit/varinit.go:149:7:staticcheck::SA6001: m[string(key)] would be more efficient than k := string(key); m[k]
+varinit/varinit.go:155:22:staticcheck::SA1014: json.Unmarshal expects to unmarshal into a pointer, but the provided value is not a pointer
+varinit/varinit.go:156:2:staticcheck::SA9003: empty branch
+varinit/varinit.go:159:16:staticcheck::SA1017: the channel used with signal.Notify should be buffered
+varinit/varinit.go:160:13:staticcheck::SA1028: sort.Slice must only be called on slices, was called on int
+varinit/varinit.go:163:4:staticcheck::SA5003: defers in this infinite loop will never run
+varinit/varinit.go:167:6:staticcheck::SA1025: it is not possible to use Reset's return value correctly, as there is a race condition between draining the channel and the new timer expiring
+varinit/varinit.go:177:22:staticcheck::ST1008: error should be returned as the last argument
+varinit/varinit.go:180:6:staticcheck::SA5010: impossible type assertion; interface{M() int} and interface{M() string} contradict each other:\n	wrong type for M method\n		have func() int\n		want func() string
+varinit/varinit.go:188:3:staticcheck::SA4006: this value of args is never used
+varinit/varinit.go:189:3:staticcheck::SA4006: this value of err is never used
+varinit/varinit.go:189:10:staticcheck::SA4017: New doesn't have side effects and its return value is ignored
+varinit/varinit.go:190:12:staticcheck::SA4023(related information): the lhs of the comparison is the 1st return value of this function call
+varinit/varinit.go:190:18:staticcheck::SA4023: this comparison is always true
+varinit/varinit.go:201:4:staticcheck::SA4006: this value of x is never used
+varinit/varinit.go:212:13:staticcheck::SA4009: argument n is overwritten before first use
+varinit/varinit.go:212:26:staticcheck::SA4009(related information): assignment to n

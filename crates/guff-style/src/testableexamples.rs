@@ -5,20 +5,19 @@
 //! `// Output:` (or `// Unordered output:`) comment so `go test` can
 //! validate them. Logic mirrors `go/doc.Examples` + `exampleOutput`.
 //!
-//! Re-parses with `PARSE_COMMENTS` because load uses `Mode::NONE` and
-//! drops `file.Comments`.
+//! Load uses `Mode::NONE` and drops `file.Comments`, so the comments come from
+//! a scan of the file's bytes, and only for a file that declares an example.
 //!
 //! No `linters.settings` keys (upstream has none).
 
-use std::fs;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use regex::Regex;
 
 use guff::ast::{BlockStmt, CommentGroup, Decl, File};
-use guff::parser::{parse_file, PARSE_COMMENTS};
-use guff::position::{FileSet, Pos};
+use guff::position::Pos;
 use guff::token::Token;
+use guff_analysis::comments::scanned_file_comments;
 use guff_analysis::passes::inspect;
 use guff_analysis::{AnalysisResult, Analyzer, Pass, RunError, RunFn};
 
@@ -80,7 +79,13 @@ fn example_output(body: &BlockStmt, comments: &[CommentGroup]) -> (String, bool)
 }
 
 /// Report positions for examples that lack an Output comment (`go/doc.Examples`).
-fn examples_missing_output(file: &File) -> Vec<Pos> {
+///
+/// `comments` answers `file`'s comment groups, in `file`'s position space. It
+/// is asked only once an example is found: most test files have none.
+fn examples_missing_output(
+    file: &File,
+    comments: impl FnOnce() -> Option<Vec<CommentGroup>>,
+) -> Vec<Pos> {
     let mut has_tests = false;
     let mut num_decl = 0usize;
     let mut bodies: Vec<&BlockStmt> = Vec::new();
@@ -130,9 +135,15 @@ fn examples_missing_output(file: &File) -> Vec<Pos> {
         report_at[0] = file.name.pos();
     }
 
+    if bodies.is_empty() {
+        return Vec::new();
+    }
+    let Some(comments) = comments() else {
+        return Vec::new();
+    };
     let mut missing = Vec::new();
     for (i, body) in bodies.iter().enumerate() {
-        let (output, has_output) = example_output(body, &file.comments);
+        let (output, has_output) = example_output(body, &comments);
         // EmptyOutput := output == "" && hasOutput (e.g. `// Output:` alone).
         let empty_output = output.is_empty() && has_output;
         if output.is_empty() && !empty_output {
@@ -142,49 +153,23 @@ fn examples_missing_output(file: &File) -> Vec<Pos> {
     missing
 }
 
-fn reparse(path: &std::path::Path) -> Option<(Arc<FileSet>, File)> {
-    let src = fs::read(path).ok()?;
-    let name = path.file_name()?.to_str()?;
-    let fset = FileSet::new();
-    let file = parse_file(&fset, name, &src, PARSE_COMMENTS).ok()?;
-    Some((fset, file))
-}
-
-/// Map a reparsed file position onto the pass FileSet by byte offset.
-///
-/// Both parses read the same bytes, so the offset is exact. Mapping by the
-/// position's *line* went wrong after a `//line` directive (the adjusted line
-/// was used as a physical line of the pass file), which moved or dropped the
-/// finding.
-fn map_pos(pass: &Pass<'_>, pass_file: &File, re_fset: &FileSet, re_pos: Pos) -> u32 {
-    guff_analysis::code::remap_reparsed_pos(pass.fset(), pass_file.pos(), re_fset, re_pos)
-        .map_or(pass_file.pos().0 as u32, |p| p.0 as u32)
-}
-
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let _ = pass
         .result_of::<inspect::InspectResult>(inspect::analyzer())
         .ok_or_else(|| "testableexamples requires inspect analyzer".to_string())?;
 
     let mut pending: Vec<(u32, String)> = Vec::new();
-    let paths = pass.pkg().compiled_go_files.clone();
-    let n = pass.files().len();
-
-    for i in 0..n {
-        let Some(path) = paths.get(i) else {
-            continue;
-        };
-        let filename = path.to_string_lossy();
-        if !filename.ends_with("_test.go") {
+    for (i, file) in pass.files().iter().enumerate() {
+        let is_test_file = pass
+            .pkg()
+            .compiled_go_files
+            .get(i)
+            .is_some_and(|path| path.to_string_lossy().ends_with("_test.go"));
+        if !is_test_file {
             continue;
         }
-        let Some((re_fset, parsed)) = reparse(path) else {
-            continue;
-        };
-        let pass_file = &pass.files()[i];
-        for re_pos in examples_missing_output(&parsed) {
-            let mapped = map_pos(pass, pass_file, &re_fset, re_pos);
-            pending.push((mapped, MESSAGE.to_string()));
+        for pos in examples_missing_output(file, || scanned_file_comments(pass, file)) {
+            pending.push((pos.0 as u32, MESSAGE.to_string()));
         }
     }
 

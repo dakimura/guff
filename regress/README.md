@@ -5,13 +5,36 @@ checkout, using **prometheus’s own** `.golangci.yml` (not `compat/standard.yml
 
 Tracks three things and fails only when they get **worse** than the profile baseline:
 
-1. **Wall clock** (cold guff cache / `--no-cache`)
+1. **Wall clock** (cold guff cache / `--no-cache`, second of two back-to-back runs — see below)
 2. **Peak RSS** (`/usr/bin/time` + live RSS kill limit)
 3. **Finding-set vs golangci-lint** (`guff_only` / `golangci_only` must not grow; `both` must not shrink)
 
 Absolute parity with golangci-lint is **not** required. On the default package set,
 golangci-lint may report far fewer (even zero) findings than guff under the same
 prometheus config — the gate still fails if `guff_only` grows or `both` shrinks.
+
+### The first run is discarded
+
+guff runs twice, each time from its own empty `GUFF_CACHE`, and only the second
+run is gated. The first one also pays for reading export data and sources back
+into the file cache, and on a host short of memory that cost is large and
+erratic: with `fseventsd` holding 11 of 24 GiB, 16 idle seconds were enough to
+evict all of the ~4,900 files a tsdb run reads. Up to 2026-12-29 the harness
+gated that run, and the same `main` binary passed or failed depending on what
+had run before it.
+
+Same binary (`5d038d6b`), 2026-12-29, idle pause before each round:
+
+| Profile | Rounds | Discarded run | Gated run |
+|---------|-------:|--------------:|----------:|
+| `tsdb` | 8 (16 s pause) | 0.78–0.99 s | 0.74–0.77 s |
+| `full` | 3 (10 s pause) | 2.00–2.11 s | 1.61–1.66 s |
+
+The two runs must not share a cache directory: `--no-cache` turns off the issues
+cache only, so the second would find a warm golist and seed cache. A regression
+that only shows when the file cache is cold (more files read, say) is no longer
+visible in the gated number; both numbers are printed, so look at the first one
+when a change touches loading.
 
 ### Known remaining diffs (prometheus `./...`)
 
@@ -44,7 +67,7 @@ Shared knobs (override profile defaults):
 | `REGRESS_PACKAGES` | profile default | Override package set without changing profile files |
 
 Cold `GOCACHE` + high concurrency historically peaked **>40GB**. With a warm
-system cache and hybrid default, `full` currently gates at **~2.52s / ~1.86 GiB**
+system cache and hybrid default, `full` currently gates at **~1.62s / ~1.24 GiB**
 peak (`baseline.full.json`). Further memory reduction is still desirable on 24GB
 laptops; the profile exists so we can gate regressions while chasing it.
 `REGRESS_ISOLATE_GOCACHE=1` is available but **not** recommended under 64GB RAM.
@@ -58,6 +81,7 @@ laptops; the profile exists so we can gate regressions while chasing it.
 | 2026-08-11 | 2.360s | 3,114,582,016 | **Same failure mode as the 1.890s row, one layer down.** `7edba5f` fixed eight type-checker false positives, taking prometheus from 14 ill-typed packages to 8; the 2.330s was measured while `promql/parser`, `scrape`, `tsdb/chunks`, `tsdb/encoding`, `util/zeropool` and `web/api/v1` were still being skipped whole. |
 | 2026-11-27 | 2.520s | 1,991,802,880 | **Re-record, not a regression.** `94e8467` (the first commit of the rewritten history, which carries the 2.37s baseline) measures 2.51–2.64s on this host today, interleaved with `94fe0bc` at 2.50–2.56s (4 rounds each under go1.26.5 and again under go1.27.1, load < 2.0). The compat block went 20 → 58 because the old one was recorded against golangci-lint 2.12.2 from `PATH` while the pin is 2.15.0: the 20 were modernize 16 + govet `inline` 4; the 58 against 2.15.0 are gofumpt 40, modernize 11 (slicesbackward 10, stringscut 1), govet `inline` 4, errcheck 1, revive 1, SA1019 1 — guff 58/58, P=R=1.0. `run.sh` now prefers the pinned binary. tsdb was re-recorded the same day: 0.90s → 0.96s (both binaries 0.95–0.99s under go1.27.1, 0.93–0.96s under go1.26.5), peak RSS 728 → 756 MB, 4 → 7 findings (+3 gofumpt from the 2.15.0 pin). |
 | 2026-12-10 | 2.520s | 1,991,802,880 | **compat block only (58 → 56); wall and RSS untouched.** The golangci-lint 2.16.0 pin (x/tools v0.53.0) stopped reporting 2 slicesbackward loops whose slice variable is reassigned in the body (modernize 11 → 9; the rest is unchanged: gofumpt 40, govet `inline` 4, errcheck 1, revive 1, SA1019 1). 58 was no longer reachable by either tool. With PHASE10-LEDGER xtools #16 ported, guff reports the same 56, P=R=1.0, `guff_only`/`golangci_only` still 0. |
+| 2026-12-29 | 1.620s | 1,329,774,592 | **The harness changed, and the limits got tighter.** The gated run is now the second of two (above), so the old 2.520s would have left far too much room: limit 2.67s → 1.77s, peak RSS limit 2.39 → 1.60 GB. Part of the drop is guff itself getting faster and smaller since 2026-11-27; the split was not measured. tsdb was re-recorded with it: 0.96s → 0.77s (limit 1.11s → 0.92s), peak RSS 756 → 643 MB. Tolerances and compat blocks unchanged. |
 
 The old number was not a faster guff. `dep_graph` was keyed by package id, so
 after `filter_duplicate_packages` renamed a package to `P [P.test]` its
@@ -133,7 +157,7 @@ git worktree add /tmp/base <commit-that-locked-the-baseline>
 # interleave, never batch: A B A B A B
 for r in 1 2 3; do
   for b in /tmp/base/target/release/guff ./target/release/guff; do
-    GUFF_BIN=$b ./regress/run.sh --profile full --skip-golangci | grep -o 'wall=[0-9.]*s'
+    GUFF_BIN=$b ./regress/run.sh --profile full --skip-golangci | grep -o 'wall=[0-9.]*s' | tail -1
   done
 done
 ```

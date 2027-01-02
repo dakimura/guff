@@ -1,7 +1,8 @@
 //! Configuration file parsing and golangci-lint compatibility.
 //!
-//! Supports reading `.golangci.yml` / `.guff.yml` (v1 and v2) and resolving
-//! enabled linters the same way as the CLI `--preset` / `--enable` / `--disable`.
+//! Supports reading `.golangci.yml` / `.golangci.toml` / `.golangci.json` /
+//! `.guff.yml` (v1 and v2) and resolving enabled linters the same way as the CLI
+//! `--preset` / `--enable` / `--disable`.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -9,19 +10,30 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::registry::{known_linter_names, FAST_LINTER_NAMES, STANDARD_LINTER_NAMES};
+use crate::config_format::{drop_dates, ConfigFormat};
+use crate::format::{FormatFlag, Formats};
+use crate::registry::{FAST_LINTER_NAMES, KNOWN_LINTER_NAMES, STANDARD_LINTER_NAMES};
+use crate::weak;
 
 /// Config file names tried in each search directory, in order.
 ///
-/// golangci-lint asks viper for `.golangci` with viper's `SupportedExts`
-/// (`json`, `toml`, `yaml`, `yml`, …), checked per directory in that order, so a
-/// directory holding both picks `.golangci.yaml` over `.golangci.yml`. The
-/// `.guff.*` names are guff's own and come after.
-// DEFERRED: `.golangci.json` / `.golangci.toml` (upstream finds them first in a
-// directory); guff has no TOML reader.
+/// golangci-lint asks viper for `.golangci` with viper's `SupportedExts`,
+/// checked per directory in this order. guff cannot read the ones after `yml`,
+/// and says so when it finds one (`ConfigFormat::of`): upstream would have
+/// used it. The `.guff.*` names are guff's own and come last.
 pub const CONFIG_FILE_NAMES: &[&str] = &[
+    ".golangci.json",
+    ".golangci.toml",
     ".golangci.yaml",
     ".golangci.yml",
+    ".golangci.properties",
+    ".golangci.props",
+    ".golangci.prop",
+    ".golangci.hcl",
+    ".golangci.tfvars",
+    ".golangci.dotenv",
+    ".golangci.env",
+    ".golangci.ini",
     ".guff.yml",
     ".guff.yaml",
 ];
@@ -80,9 +92,7 @@ impl LinterDefault {
     fn base_linters(self) -> &'static [&'static str] {
         match self {
             Self::Standard => STANDARD_LINTER_NAMES,
-            // `All` is resolved via `known_linter_names()` in `resolve_names`
-            // (includes module plugins); this is only a fallback.
-            Self::All => STANDARD_LINTER_NAMES,
+            Self::All => KNOWN_LINTER_NAMES,
             Self::Fast => FAST_LINTER_NAMES,
             Self::None => &[],
         }
@@ -95,6 +105,21 @@ pub struct LinterSelection {
     pub default: LinterDefault,
     pub enable: Vec<String>,
     pub disable: Vec<String>,
+    /// `linters.fast-only`: of what the rest selects, only the linters of the
+    /// `fast` set run.
+    pub fast_only: bool,
+    /// The module plugins `linters.settings.custom` declares, built. They are
+    /// in the `standard` group, whatever the config says about them. A plugin
+    /// the binary has but the config does not declare is no linter at all.
+    pub plugins: Vec<ModulePlugin>,
+}
+
+/// One entry of [`LinterSelection::plugins`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModulePlugin {
+    pub name: String,
+    /// In the `fast` group too: the plugin asks for syntax only.
+    pub fast: bool,
 }
 
 impl Default for LinterSelection {
@@ -103,6 +128,8 @@ impl Default for LinterSelection {
             default: LinterDefault::Standard,
             enable: Vec::new(),
             disable: Vec::new(),
+            fast_only: false,
+            plugins: Vec::new(),
         }
     }
 }
@@ -117,49 +144,51 @@ impl LinterSelection {
     /// clean and `guff linters` validated nothing at all. The CLI's `-E` / `-D`
     /// are appended to the lists by then (viper binds them to the same keys),
     /// which is why they come after the config's names in the message.
-    pub fn unknown_names(&self, is_known: impl Fn(&str) -> bool) -> Vec<String> {
+    pub fn unknown_names(&self) -> Vec<String> {
         self.enable
             .iter()
             .chain(&self.disable)
-            .filter(|n| !is_known(n))
+            .filter(|n| !KNOWN_LINTER_NAMES.contains(&n.as_str()) && self.plugin(n).is_none())
             .cloned()
             .collect()
     }
 
-    /// Merge CLI overrides on top of a file-based selection.
-    pub fn with_cli_overrides(
-        mut self,
-        cli_default: Option<LinterDefault>,
-        enable: &[String],
-        disable: &[String],
-    ) -> Self {
-        if let Some(d) = cli_default {
-            self.default = d;
+    fn plugin(&self, name: &str) -> Option<&ModulePlugin> {
+        self.plugins.iter().find(|p| p.name == name)
+    }
+
+    /// `!IsSlowLinter()`.
+    fn is_fast(&self, name: &str) -> bool {
+        match self.plugin(name) {
+            Some(plugin) => plugin.fast,
+            None => FAST_LINTER_NAMES.contains(&name),
         }
-        self.enable.extend(enable.iter().cloned());
-        self.disable.extend(disable.iter().cloned());
-        self
     }
 
     /// Compute the final ordered linter name list.
     pub fn resolve_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = match self.default {
-            LinterDefault::All => known_linter_names()
-                .into_iter()
-                .map(|s| s.to_string())
-                .collect(),
-            other => other
-                .base_linters()
-                .iter()
-                .map(|s| (*s).to_string())
-                .collect(),
-        };
+        let mut names: Vec<String> =
+            self.default.base_linters().iter().map(|s| (*s).to_string()).collect();
+        for plugin in &self.plugins {
+            let selected = match self.default {
+                LinterDefault::Standard | LinterDefault::All => true,
+                LinterDefault::Fast => plugin.fast,
+                LinterDefault::None => false,
+            };
+            // `linterConfigsToMap` leaves out what is named like a formatter.
+            if selected && !FORMATTER_NAMES.contains(&plugin.name.as_str()) && !names.contains(&plugin.name) {
+                names.push(plugin.name.clone());
+            }
+        }
 
         let disable: HashSet<&str> = self.disable.iter().map(|s| s.as_str()).collect();
         names.retain(|n| !disable.contains(n.as_str()));
 
         for e in &self.enable {
-            let normalized = normalize_linter_name(e);
+            let normalized = match self.plugin(e) {
+                Some(plugin) => plugin.name.as_str(),
+                None => normalize_linter_name(e),
+            };
             // A linter named in *both* lists stays off. Upstream applies
             // `disable` last, so it wins whichever order the two lists are
             // written in and whatever `default` is — measured against
@@ -173,6 +202,11 @@ impl LinterSelection {
             if !names.iter().any(|n| n == normalized) {
                 names.push(normalized.to_string());
             }
+        }
+
+        // Last, as in `Manager.build`: it also drops what `enable` names.
+        if self.fast_only {
+            names.retain(|n| self.is_fast(n));
         }
 
         names
@@ -339,22 +373,44 @@ pub struct RunConfig {
     pub tests: Option<bool>,
     #[serde(default)]
     pub go: Option<String>,
-    /// Enforced whole-run deadline (`--timeout` / default `1m`).
-    #[serde(default)]
+    /// Enforced whole-run deadline (`--timeout`; none by default), as a Go
+    /// duration string.
+    #[serde(default, deserialize_with = "duration_string")]
     pub timeout: Option<String>,
     /// Worker count for the action DAG (`-j`). `1` forces sequential; other
     /// values size the rayon thread pool (R9).
     #[serde(default)]
     pub concurrency: Option<i32>,
     #[serde(default, rename = "issues-exit-code")]
-    pub issues_exit_code: Option<i32>,
+    pub issues_exit_code: Option<i64>,
     #[serde(default, rename = "modules-download-mode")]
     pub modules_download_mode: Option<String>,
+    /// golangci-lint's lock against a second instance. guff takes none, so
+    /// these two change nothing, but a value that is not a bool is an error.
+    #[serde(default, rename = "allow-parallel-runners", skip_serializing_if = "Option::is_none")]
+    pub allow_parallel_runners: Option<bool>,
+    #[serde(default, rename = "allow-serial-runners", skip_serializing_if = "Option::is_none")]
+    pub allow_serial_runners: Option<bool>,
     /// `run.relative-path-mode`: the directory issue paths are relative to,
     /// both for `exclusions` path regexes and for the printed path. Unset is
     /// `cfg` (the config file's directory).
     #[serde(default, rename = "relative-path-mode")]
     pub relative_path_mode: Option<String>,
+}
+
+/// A `time.Duration` field: a string is parsed by `time.ParseDuration` (later,
+/// because `--timeout` replaces it), anything else is a number of nanoseconds.
+fn duration_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_yaml::Value::deserialize(d)? {
+        serde_yaml::Value::Null => None,
+        serde_yaml::Value::String(s) if weak::yaml_v3_number(&s).is_none() => Some(s),
+        other => Some(match weak::from_value::<i64>(other.clone()) {
+            Ok(0) => "0".to_string(),
+            Ok(ns) => format!("{ns}ns"),
+            // Not a duration, which is an error only if the value is used.
+            Err(_) => canonical_yaml(&other),
+        }),
+    })
 }
 
 impl RunConfig {
@@ -366,6 +422,8 @@ impl RunConfig {
             && self.concurrency.is_none()
             && self.issues_exit_code.is_none()
             && self.modules_download_mode.is_none()
+            && self.allow_parallel_runners.is_none()
+            && self.allow_serial_runners.is_none()
             && self.relative_path_mode.is_none()
     }
 }
@@ -413,31 +471,31 @@ pub struct SeverityRule {
     pub severity: String,
 }
 
-/// `output` section. `formats` / deprecated `format` feed `--out-format` resolution (R6).
-/// JSON and other formatters: R7/R8.
+/// `output` section. A v2 file's `formats` is decoded by [`ConfigFile::output_formats`];
+/// a v1 file's, and the deprecated `format`, by [`crate::format::formats_from_output_config`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OutputConfig {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "serde_yaml::Value::is_null")]
     pub formats: serde_yaml::Value,
-    #[serde(default, rename = "print-issued-lines")]
+    #[serde(default, rename = "print-issued-lines", skip_serializing_if = "Option::is_none")]
     pub print_issued_lines: Option<bool>,
-    #[serde(default, rename = "print-linter-name")]
+    #[serde(default, rename = "print-linter-name", skip_serializing_if = "Option::is_none")]
     pub print_linter_name: Option<bool>,
-    #[serde(default, rename = "sort-results")]
+    #[serde(default, rename = "sort-results", skip_serializing_if = "Option::is_none")]
     pub sort_results: Option<bool>,
     /// golangci v2 `output.sort-order` (`linter`, `file`, `severity`); empty
     /// means `[linter, file]` — see `sort_results.rs`.
-    #[serde(default, rename = "sort-order")]
+    #[serde(default, rename = "sort-order", skip_serializing_if = "Vec::is_empty")]
     pub sort_order: Vec<String>,
-    #[serde(default, rename = "path-prefix")]
+    #[serde(default, rename = "path-prefix", skip_serializing_if = "Option::is_none")]
     pub path_prefix: Option<String>,
     /// golangci `output.path-mode`: empty/`rel` (default) or `abs`.
-    #[serde(default, rename = "path-mode")]
+    #[serde(default, rename = "path-mode", skip_serializing_if = "Option::is_none")]
     pub path_mode: Option<String>,
-    #[serde(default, rename = "show-stats")]
+    #[serde(default, rename = "show-stats", skip_serializing_if = "Option::is_none")]
     pub show_stats: Option<bool>,
     /// Deprecated single-format string.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
 }
 
@@ -463,6 +521,8 @@ pub struct LintersV2 {
     pub enable: Vec<String>,
     #[serde(default)]
     pub disable: Vec<String>,
+    #[serde(default, rename = "fast-only", skip_serializing_if = "std::ops::Not::not")]
+    pub fast_only: bool,
     #[serde(default, skip_serializing_if = "LinterExclusions::is_default")]
     pub exclusions: LinterExclusions,
     #[serde(default, skip_serializing_if = "serde_yaml::Value::is_null")]
@@ -480,9 +540,8 @@ pub struct LinterExclusions {
     pub paths_except: Vec<String>,
     #[serde(default)]
     pub rules: Vec<ExcludeRule>,
-    /// Named exclusion presets (`comments`, `stdErrorHandling`, …).
-    /// Accepted under both `presets` (docs) and `preset` (Go mapstructure).
-    #[serde(default, alias = "preset")]
+    /// Named exclusion presets (`comments`, `std-error-handling`, …).
+    #[serde(default)]
     pub presets: Vec<String>,
     #[serde(default, rename = "warn-unused")]
     pub warn_unused: bool,
@@ -560,59 +619,39 @@ impl FormattersV2 {
         parse_golines_settings(&self.settings)
     }
 
-    /// Path exclusion patterns from `formatters.exclusions.paths`.
-    pub fn exclusion_paths(&self) -> Vec<String> {
-        self.exclusions.paths.clone()
-    }
-
     /// `formatters.exclusions.generated` (`lax` when unset).
     pub fn exclusion_generated(&self) -> guff_fmt::GeneratedMode {
         guff_fmt::GeneratedMode::parse(self.exclusions.generated.as_deref())
     }
 }
 
+/// `formatters.settings.<name>`, if it is a map.
+fn formatter_block<'a>(settings: &'a serde_yaml::Value, name: &str) -> Option<&'a serde_yaml::Mapping> {
+    settings.get(name)?.as_mapping()
+}
+
 /// Parse gofmt settings from `formatters.settings` YAML mapping.
 pub fn parse_gofmt_settings(settings: &serde_yaml::Value) -> guff_fmt::GofmtOptions {
+    #[derive(Deserialize)]
+    struct Rule {
+        #[serde(default)]
+        pattern: String,
+        #[serde(default)]
+        replacement: String,
+    }
     let mut opts = guff_fmt::GofmtOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(gofmt) = formatter_block(settings, "gofmt") else {
         return opts;
     };
-    let Some(gofmt) = map.get(serde_yaml::Value::String("gofmt".into())) else {
-        return opts;
-    };
-    let Some(gmap) = gofmt.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("simplify".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.simplify = b;
-        }
+    if let Some(b) = weak::get(gofmt, "simplify") {
+        opts.simplify = b;
     }
-    if let Some(rules) = gmap.get(serde_yaml::Value::String("rewrite-rules".into())) {
-        if let Some(seq) = rules.as_sequence() {
-            for item in seq {
-                let Some(rmap) = item.as_mapping() else {
-                    continue;
-                };
-                let pattern = rmap
-                    .get(serde_yaml::Value::String("pattern".into()))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let replacement = rmap
-                    .get(serde_yaml::Value::String("replacement".into()))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                if !pattern.is_empty() {
-                    opts.rewrite_rules.push(guff_fmt::RewriteRule {
-                        pattern,
-                        replacement,
-                    });
-                }
-            }
-        }
-    }
+    let rules: Vec<Rule> = weak::get(gofmt, "rewrite-rules").unwrap_or_default();
+    // An empty pattern is kept: like any other that does not parse, it makes
+    // the formatter fail with a warning and leave every file alone.
+    opts.rewrite_rules.extend(rules.into_iter().map(|r| {
+        guff_fmt::RewriteRule { pattern: r.pattern, replacement: r.replacement }
+    }));
     opts
 }
 
@@ -642,137 +681,54 @@ pub fn warn_gofumpt_deprecations(opts: &guff_fmt::GofumptOptions) {
 /// Parse gofumpt settings from `formatters.settings` YAML mapping.
 pub fn parse_gofumpt_settings(settings: &serde_yaml::Value) -> guff_fmt::GofumptOptions {
     let mut opts = guff_fmt::GofumptOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(gofumpt) = formatter_block(settings, "gofumpt") else {
         return opts;
     };
-    let Some(gofumpt) = map.get(serde_yaml::Value::String("gofumpt".into())) else {
-        return opts;
-    };
-    let Some(gmap) = gofumpt.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("extra-rules".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.extra_rules = b;
-        }
+    if let Some(b) = weak::get(gofumpt, "extra-rules") {
+        opts.extra_rules = b;
     }
-    if let Some(extra) = gmap
-        .get(serde_yaml::Value::String("extra".into()))
-        .and_then(|v| v.as_mapping())
-    {
-        let flag = |k: &str| {
-            extra
-                .get(serde_yaml::Value::String(k.into()))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false)
-        };
-        opts.group_params = flag("group-params");
-        opts.clothe_returns = flag("clothe-returns");
-        opts.balance_calls = flag("balance-calls");
+    if let Some(extra) = gofumpt.get("extra").and_then(|v| v.as_mapping()) {
+        opts.group_params = weak::get(extra, "group-params").unwrap_or(false);
+        opts.clothe_returns = weak::get(extra, "clothe-returns").unwrap_or(false);
+        opts.balance_calls = weak::get(extra, "balance-calls").unwrap_or(false);
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("module-path".into())) {
-        if let Some(s) = v.as_str() {
-            if !s.is_empty() {
-                opts.module_path = Some(s.to_string());
-            }
-        }
+    let text = |key: &str| weak::get(gofumpt, key).filter(|s: &String| !s.is_empty());
+    if let Some(path) = text("module-path") {
+        opts.module_path = Some(path);
     }
     // Non-standard convenience key; the CLI also injects `-lang` from `run.go`.
-    if let Some(v) = gmap.get(serde_yaml::Value::String("lang".into())) {
-        if let Some(s) = v.as_str() {
-            if !s.is_empty() {
-                opts.lang = Some(s.to_string());
-            }
-        }
+    if let Some(lang) = text("lang") {
+        opts.lang = Some(lang);
     }
     opts
 }
 
-/// Parse goimports settings from `formatters.settings` YAML mapping.
+/// Parse goimports settings from `formatters.settings` YAML mapping. An empty
+/// prefix is kept: beside another one it matches every import.
 pub fn parse_goimports_settings(settings: &serde_yaml::Value) -> guff_fmt::GoimportsOptions {
     let mut opts = guff_fmt::GoimportsOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(goimports) = formatter_block(settings, "goimports") else {
         return opts;
     };
-    let Some(goimports) = map.get(serde_yaml::Value::String("goimports".into())) else {
-        return opts;
-    };
-    let Some(gmap) = goimports.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("local-prefixes".into())) {
-        match v {
-            serde_yaml::Value::Sequence(seq) => {
-                for item in seq {
-                    if let Some(s) = item.as_str() {
-                        if !s.is_empty() {
-                            opts.local_prefixes.push(s.to_string());
-                        }
-                    }
-                }
-            }
-            // golangci also accepts a comma-separated string in some configs.
-            serde_yaml::Value::String(s) => {
-                for part in s.split(',') {
-                    let part = part.trim();
-                    if !part.is_empty() {
-                        opts.local_prefixes.push(part.to_string());
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
+    let prefixes: Vec<String> = weak::get(goimports, "local-prefixes").unwrap_or_default();
+    opts.local_prefixes.extend(prefixes);
     opts
 }
 
 /// Parse gci settings from `formatters.settings` YAML mapping.
 pub fn parse_gci_settings(settings: &serde_yaml::Value) -> guff_fmt::GciOptions {
     let mut opts = guff_fmt::GciOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(gci) = formatter_block(settings, "gci") else {
         return opts;
     };
-    let Some(gci) = map.get(serde_yaml::Value::String("gci".into())) else {
-        return opts;
-    };
-    let Some(gmap) = gci.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("sections".into())) {
-        let mut sections = Vec::new();
-        match v {
-            serde_yaml::Value::Sequence(seq) => {
-                for item in seq {
-                    if let Some(s) = item.as_str() {
-                        if !s.is_empty() {
-                            sections.push(s.to_string());
-                        }
-                    }
-                }
-            }
-            serde_yaml::Value::String(s) => {
-                for part in s.split(',') {
-                    let part = part.trim();
-                    if !part.is_empty() {
-                        sections.push(part.to_string());
-                    }
-                }
-            }
-            _ => {}
-        }
-        if !sections.is_empty() {
-            opts.sections = sections;
-        }
+    // Decoded over `[standard, default]`: `[prefix(x)]` is `[prefix(x), default]`.
+    opts.sections =
+        crate::settings::list_over_default(&weak::get(gci, "sections"), opts.sections);
+    if let Some(b) = weak::get(gci, "custom-order") {
+        opts.custom_order = b;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("custom-order".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.custom_order = b;
-        }
-    }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("no-lex-order".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.no_lex_order = b;
-        }
+    if let Some(b) = weak::get(gci, "no-lex-order") {
+        opts.no_lex_order = b;
     }
     // `no-inline-comments` / `no-prefix-comments` are accepted and ignored.
     // golangci-lint copies them into gci's config, and gci v0.13.7 (the version
@@ -787,53 +743,25 @@ pub fn parse_gci_settings(settings: &serde_yaml::Value) -> guff_fmt::GciOptions 
 /// Parse golines settings from `formatters.settings` YAML mapping.
 pub fn parse_golines_settings(settings: &serde_yaml::Value) -> guff_fmt::GolinesOptions {
     let mut opts = guff_fmt::GolinesOptions::default();
-    let Some(map) = settings.as_mapping() else {
+    let Some(golines) = formatter_block(settings, "golines") else {
         return opts;
     };
-    let Some(golines) = map.get(serde_yaml::Value::String("golines".into())) else {
-        return opts;
-    };
-    let Some(gmap) = golines.as_mapping() else {
-        return opts;
-    };
-    if let Some(v) = gmap.get(serde_yaml::Value::String("max-len".into())) {
-        if let Some(n) = yaml_u32(v) {
-            opts.max_len = n;
-        }
+    if let Some(n) = weak::get(golines, "max-len") {
+        opts.max_len = n;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("tab-len".into())) {
-        if let Some(n) = yaml_u32(v) {
-            opts.tab_len = n;
-        }
+    if let Some(n) = weak::get(golines, "tab-len") {
+        opts.tab_len = n;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("shorten-comments".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.shorten_comments = b;
-        }
+    if let Some(b) = weak::get(golines, "shorten-comments") {
+        opts.shorten_comments = b;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("reformat-tags".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.reformat_tags = b;
-        }
+    if let Some(b) = weak::get(golines, "reformat-tags") {
+        opts.reformat_tags = b;
     }
-    if let Some(v) = gmap.get(serde_yaml::Value::String("chain-split-dots".into())) {
-        if let Some(b) = v.as_bool() {
-            opts.chain_split_dots = b;
-        }
+    if let Some(b) = weak::get(golines, "chain-split-dots") {
+        opts.chain_split_dots = b;
     }
     opts
-}
-
-fn yaml_u32(v: &serde_yaml::Value) -> Option<u32> {
-    if let Some(n) = v.as_u64() {
-        return u32::try_from(n).ok();
-    }
-    if let Some(n) = v.as_i64() {
-        if n >= 0 {
-            return u32::try_from(n).ok();
-        }
-    }
-    None
 }
 
 /// golangci-lint v1 configuration (subset supported for migration).
@@ -865,6 +793,11 @@ struct LintersV1 {
     disable: Vec<String>,
     #[serde(default)]
     presets: Vec<String>,
+    /// `--default` and `--fast-only`; a v1 file spells neither.
+    #[serde(skip)]
+    default: Option<String>,
+    #[serde(skip)]
+    fast_only: bool,
 }
 
 /// Errors while loading or parsing configuration.
@@ -1037,26 +970,80 @@ pub fn expand_config_path(path: &Path) -> Result<PathBuf, ConfigError> {
     Ok(guff_build::clean_path(&home.join(rest)))
 }
 
-/// Load configuration from `path`. Accepts golangci v1 or v2 YAML.
+/// How the flags of a command bear on the keys of the file, each written
+/// `section.key`. viper puts a given flag over the file before anything is
+/// decoded, so the file's value is not an error whatever it is.
+#[derive(Debug, Clone, Default)]
+pub struct FlagKeys {
+    /// The keys whose flag was given.
+    pub given: Vec<String>,
+    /// Every key the command has a flag for. An empty map under one of these is
+    /// an error; under any other key it is the same as no value.
+    pub bound: &'static [&'static str],
+}
+
+/// Load configuration from `path`: golangci v1 or v2, in the format its
+/// extension names.
 pub fn load_config(path: &Path) -> Result<ConfigFile, ConfigError> {
+    load_config_under_flags(path, &FlagKeys::default())
+}
+
+/// [`load_config`] for a command with flags.
+pub fn load_config_under_flags(path: &Path, flags: &FlagKeys) -> Result<ConfigFile, ConfigError> {
+    let format = ConfigFormat::of(path)?;
     let contents = std::fs::read_to_string(path)?;
-    parse_config_str(&contents)
+    decode_config(&contents, format, flags, true)
 }
 
 /// Parse configuration YAML from a string.
 pub fn parse_config_str(contents: &str) -> Result<ConfigFile, ConfigError> {
-    let mut raw: serde_yaml::Value = serde_yaml::from_str(contents)?;
-    if is_v2(&raw) {
-        // `version` is `Option<String>` on ConfigV2 and the file may spell it as
-        // a number; upstream's decoder coerces, serde does not.
-        if let Some(version) = raw.get_mut("version") {
-            *version = serde_yaml::Value::String("2".to_string());
+    decode_config(contents, ConfigFormat::Yaml, &FlagKeys::default(), true)
+}
+
+/// Take the value at a dotted path out of `raw`. A parent that is not a map
+/// stays, and is an error. Upstream walks a Go map there, and the flag replaces
+/// the parent in about half of the runs.
+fn remove_path(raw: &mut serde_yaml::Value, path: &str) {
+    let (parents, key) = path.rsplit_once('.').unwrap_or(("", path));
+    let parent = parents.split('.').filter(|p| !p.is_empty()).try_fold(raw, |v, p| v.get_mut(p));
+    if let Some(serde_yaml::Value::Mapping(parent)) = parent {
+        parent.remove(key);
+    }
+}
+
+fn decode_config(
+    contents: &str,
+    format: ConfigFormat,
+    flags: &FlagKeys,
+    check_types: bool,
+) -> Result<ConfigFile, ConfigError> {
+    let remove_given = |raw: &mut serde_yaml::Value| {
+        for path in &flags.given {
+            remove_path(raw, path);
         }
+    };
+    let mut raw = format.parse(contents)?;
+    let settings =
+        raw.as_mapping().map(|m| crate::settings::viper_settings_with_flags(m, flags.bound));
+    // `version: [2]` is no version at all, and is refused as a mismatch too.
+    let versioned = |raw: &serde_yaml::Value| {
+        is_v2(raw) || raw.get("version").is_some_and(|v| v.is_sequence() || v.is_mapping())
+    };
+    if let Some(mut raw) = settings.map(serde_yaml::Value::Mapping).filter(versioned) {
+        remove_given(&mut raw);
+        format.retype_numbers(&mut raw);
+        if check_types {
+            crate::config_types::check(&raw).map_err(ConfigError::Validation)?;
+        }
+        drop_dates(&mut raw);
         drop_v1_only_keys(&mut raw);
-        let cfg: ConfigV2 = serde_yaml::from_value(raw)?;
+        let cfg: ConfigV2 = weak::from_value(raw)?;
         Ok(ConfigFile::V2(cfg))
     } else {
-        let cfg: ConfigV1 = serde_yaml::from_str(contents)?;
+        remove_given(&mut raw);
+        drop_dates(&mut raw);
+        let mut cfg: ConfigV1 = weak::from_value(raw)?;
+        rename_v1_keys(&mut cfg.linters_settings);
         Ok(ConfigFile::V1(cfg))
     }
 }
@@ -1164,7 +1151,95 @@ pub enum ConfigFile {
     V2(ConfigV2),
 }
 
+/// golangci-lint's `setupLintersFlagSet`, as given on the command line.
+#[derive(Debug, Clone, Default)]
+pub struct LinterFlags {
+    /// `--default`.
+    pub default: Option<String>,
+    /// `--enable` and `--disable`, added to the file's lists.
+    pub enable: Vec<String>,
+    pub disable: Vec<String>,
+    /// `--enable-only`; empty is the same as not given.
+    pub enable_only: Vec<String>,
+    pub fast_only: Option<bool>,
+}
+
 impl ConfigFile {
+    /// Put the linter flags over the file's `linters` section, in the order of
+    /// `Loader.Load`: `--enable-only` is last and replaces everything but the
+    /// settings and the exclusions, the other flags and `formatters` included.
+    /// Just before that, `handleFormatterExclusions` makes each
+    /// `formatters.exclusions.paths` an exclusion rule for the enabled
+    /// formatters, so those rules outlive `formatters`. It comes before
+    /// [`Self::validate`], which therefore does not see the lists it replaces.
+    pub fn apply_linter_flags(&mut self, flags: &LinterFlags) -> Result<(), ConfigError> {
+        // `typecheck` always runs, so naming it adds nothing.
+        let only = |flags: &LinterFlags| {
+            flags.enable_only.iter().filter(|n| *n != "typecheck").cloned().collect()
+        };
+        match self {
+            Self::V2(v2) => {
+                let linters = &mut v2.linters;
+                if flags.default.is_some() {
+                    linters.default = flags.default.clone();
+                }
+                linters.enable.extend(flags.enable.iter().cloned());
+                linters.disable.extend(flags.disable.iter().cloned());
+                linters.fast_only = flags.fast_only.unwrap_or(linters.fast_only);
+                if linters.enable.iter().chain(&linters.disable).any(|n| n == "typecheck") {
+                    return Err(ConfigError::Validation(
+                        "typecheck is not a linter, it cannot be enabled or disabled".to_string(),
+                    ));
+                }
+                let formatters = &v2.formatters;
+                if !formatters.enable.is_empty() {
+                    linters.exclusions.rules.extend(formatters.exclusions.paths.iter().map(
+                        |path| ExcludeRule {
+                            linters: formatters.enable.clone(),
+                            path: Some(path.clone()),
+                            ..ExcludeRule::default()
+                        },
+                    ));
+                }
+                if !flags.enable_only.is_empty() {
+                    *linters = LintersV2 {
+                        default: Some("none".to_string()),
+                        enable: only(flags),
+                        settings: std::mem::take(&mut linters.settings),
+                        exclusions: std::mem::take(&mut linters.exclusions),
+                        ..Default::default()
+                    };
+                    v2.formatters = FormattersV2::default();
+                }
+            }
+            Self::V1(v1) => {
+                let linters = &mut v1.linters;
+                linters.default = flags.default.clone();
+                linters.enable.extend(flags.enable.iter().cloned());
+                linters.disable.extend(flags.disable.iter().cloned());
+                linters.fast_only = flags.fast_only.unwrap_or(false);
+                if !flags.enable_only.is_empty() {
+                    *linters = LintersV1 {
+                        default: Some("none".to_string()),
+                        enable: only(flags),
+                        ..Default::default()
+                    };
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A `linters.default` that names no set. `Manager.build` refuses it, after
+    /// the linter names were checked.
+    pub fn unknown_linter_group(&self) -> Option<&str> {
+        let default = match self {
+            Self::V1(v1) => &v1.linters.default,
+            Self::V2(v2) => &v2.linters.default,
+        };
+        default.as_deref().filter(|d| !d.is_empty() && LinterDefault::parse(d).is_none())
+    }
+
     pub fn linter_selection(&self) -> LinterSelection {
         match self {
             Self::V1(v1) => v1.linter_selection(),
@@ -1247,6 +1322,20 @@ impl ConfigFile {
         }
     }
 
+    /// `output.formats` with the `--output.<format>.*` flags over it.
+    ///
+    /// For v1 this is only the `print-*` options, which were one pair for every
+    /// format; the formats a v1 file selects are
+    /// [`crate::format::formats_from_output_config`]'s.
+    pub fn output_formats(&self, flags: &[FormatFlag]) -> Result<Formats, ConfigError> {
+        let raw = match self {
+            Self::V1(v1) => v1_print_options(&v1.output),
+            Self::V2(v2) => v2.output.formats.clone(),
+        };
+        Formats::decode(raw, flags)
+            .map_err(|e| ConfigError::Validation(format!("error decoding 'output.formats': {e}")))
+    }
+
     /// `formatters` section (v2). For v1, migrates linters that moved to formatters.
     pub fn formatters(&self) -> FormattersV2 {
         match self {
@@ -1298,12 +1387,10 @@ impl ConfigFile {
 // across the 7th/8th/9th sessions; the tests for them live in
 // `crates/guff-lint/tests/config_validate_test.rs`.
 //
-// Deliberately *not* ported: upstream also compiles `path` / `path-except` /
-// `text` / `source` as Go regexes here and rejects the config if any fails to
-// compile. guff's regexes are Rust `regex` patterns, and the two dialects
-// disagree in both directions (lookarounds compile in Go, not in Rust), so
-// mirroring that check would reject configs upstream accepts. The other four
-// `BaseRule.Validate` conditions are dialect-free and are ported below.
+// The regexes are checked with the port of Go's `regexp/syntax` parser that
+// SA1000 uses, so what is refused, and the reason given, are Go's. What Go
+// accepts and Rust's `regex` does not (`\Q…\E`, `a{,2}`, `[[]`) is no config
+// error: the filter that compiles it warns and goes on without it.
 
 /// `linters.exclusions.presets` vocabulary (`config/linters_exclusions.go`).
 ///
@@ -1328,7 +1415,17 @@ fn is_set(value: Option<&String>) -> bool {
     value.is_some_and(|v| !v.is_empty())
 }
 
-/// `config.BaseRule.Validate`, minus the regex compilation (see above).
+/// The error of Go's `regexp.Compile`, if it returns one.
+pub(crate) fn go_regexp_error(pattern: &str) -> Option<String> {
+    use guff_staticcheck::gostd::regexp::{compile_bytes, CompileResult};
+    match compile_bytes(pattern.as_bytes()) {
+        CompileResult::Invalid(msg) => Some(String::from_utf8_lossy(&msg).into_owned()),
+        // `Undecided` is the port's own recursion limit, not an answer.
+        CompileResult::Valid | CompileResult::Undecided => None,
+    }
+}
+
+/// `config.BaseRule.Validate`.
 fn validate_base_rule(
     linters: &[String],
     path: Option<&String>,
@@ -1337,6 +1434,14 @@ fn validate_base_rule(
     source: Option<&String>,
     min_conditions: usize,
 ) -> Result<(), String> {
+    for (key, pattern) in
+        [("path", path), ("path-except", path_except), ("text", text), ("source", source)]
+    {
+        if let Some(err) = pattern.and_then(|p| go_regexp_error(p)) {
+            return Err(format!("invalid {key} regex: {err}"));
+        }
+    }
+
     if is_set(path) && is_set(path_except) {
         return Err("path and path-except should not be set at the same time".to_string());
     }
@@ -1411,7 +1516,7 @@ fn validate_severity(severity: &SeverityConfig, default: Option<&String>) -> Res
 /// `Run.Validate` has a check for this too, but the loader computes the base
 /// path first (`fsutils.GetBasePath`, before `Config.Validate` runs), so that
 /// is the one a user meets — ahead of every other validation error.
-fn validate_relative_path_mode(run: &RunConfig) -> Result<(), ConfigError> {
+pub(crate) fn validate_relative_path_mode(run: &RunConfig) -> Result<(), ConfigError> {
     match run.relative_path_mode.as_deref() {
         None | Some("") | Some("gomod") | Some("gitroot") | Some("cfg") | Some("wd") => Ok(()),
         Some(other) => Err(ConfigError::Validation(format!(
@@ -1495,6 +1600,26 @@ pub fn validate_gocritic_options(
     Ok(())
 }
 
+/// What `gomoddirectives.New` ends the process over. Every linter is
+/// constructed whether it is enabled or not, so unlike
+/// [`validate_gocritic_options`] this is for every config.
+pub(crate) fn validate_gomoddirectives_patterns(toolchain: &str, go_version: &str) -> Result<(), ConfigError> {
+    for (what, pattern) in [("toolchain", toolchain), ("Go version", go_version)] {
+        if let Some(err) = go_regexp_error(pattern) {
+            return Err(ConfigError::LinterSettings(format!("gomoddirectives: invalid {what} pattern: {err}")));
+        }
+    }
+    Ok(())
+}
+
+/// What `gomodguard.NewV2` ends the process over, for every config as well.
+pub(crate) fn validate_gomodguard_versions(settings: &guff_import::GomodguardV2Options) -> Result<(), ConfigError> {
+    match guff_import::gomodguard_v2_invalid_constraint(settings) {
+        Some(err) => Err(ConfigError::LinterSettings(format!("gomodguard: invalid constraint: {err}"))),
+        None => Ok(()),
+    }
+}
+
 impl ConfigFile {
     /// Fail on configs golangci-lint's `Config.Validate` rejects.
     ///
@@ -1522,6 +1647,15 @@ impl ConfigFile {
                 crate::sort_results::validate_sort_order(&v2.output.sort_order)
                     .map_err(ConfigError::Validation)?;
                 validate_path_mode(&v2.output)?;
+                // `config.Linters.Validate`: the exclusions, then the names.
+                validate_exclude_rules(&v2.linters.exclusions.rules)?;
+                for preset in &v2.linters.exclusions.presets {
+                    if !EXCLUSION_PRESET_NAMES.contains(&preset.as_str()) {
+                        return Err(ConfigError::Validation(format!(
+                            "invalid preset: {preset}"
+                        )));
+                    }
+                }
                 // `config.Linters.validateNoFormatters`: v2 moved these six to
                 // their own section, and naming one under `linters` is a config
                 // error rather than a linter guff has not got to yet — which is
@@ -1536,14 +1670,6 @@ impl ConfigFile {
                 for name in &v2.formatters.enable {
                     if !FORMATTER_NAMES.contains(&name.as_str()) {
                         return Err(ConfigError::Validation(format!("{name} is not a formatter")));
-                    }
-                }
-                validate_exclude_rules(&v2.linters.exclusions.rules)?;
-                for preset in &v2.linters.exclusions.presets {
-                    if !EXCLUSION_PRESET_NAMES.contains(&preset.as_str()) {
-                        return Err(ConfigError::Validation(format!(
-                            "invalid preset: {preset}"
-                        )));
                     }
                 }
                 // v2 spells the key `severity.default`; a v2 config carrying v1's
@@ -1584,13 +1710,17 @@ impl ConfigV2 {
             default,
             enable: self.linters.enable.clone(),
             disable: self.linters.disable.clone(),
+            fast_only: self.linters.fast_only,
+            plugins: Vec::new(),
         }
     }
 }
 
 impl ConfigV1 {
     fn linter_selection(&self) -> LinterSelection {
-        let default = if self.linters.disable_all {
+        let default = if let Some(default) = &self.linters.default {
+            LinterDefault::parse(default).unwrap_or_default()
+        } else if self.linters.disable_all {
             LinterDefault::None
         } else if self.linters.enable_all {
             LinterDefault::All
@@ -1605,6 +1735,8 @@ impl ConfigV1 {
             default,
             enable,
             disable: self.linters.disable.clone(),
+            fast_only: self.linters.fast_only,
+            plugins: Vec::new(),
         }
     }
 }
@@ -2020,6 +2152,7 @@ pub(crate) fn migrate_v1_to_v2(v1: &ConfigV1) -> ConfigV2 {
             default,
             enable,
             disable,
+            fast_only: false,
             exclusions: LinterExclusions::default(),
             settings: linter_settings,
         },
@@ -2031,14 +2164,83 @@ pub(crate) fn migrate_v1_to_v2(v1: &ConfigV1) -> ConfigV2 {
         issues: v1.issues.clone(),
         run: v1.run.clone(),
         severity: v1.severity.clone(),
-        output: v1.output.clone(),
+        output: migrate_output(&v1.output),
+    }
+}
+
+/// v1's `output.print-*` as v2's `output.formats.text` / `.tab` options.
+fn v1_print_options(v1: &OutputConfig) -> serde_yaml::Value {
+    let mut text = serde_yaml::Mapping::new();
+    let mut tab = serde_yaml::Mapping::new();
+    if let Some(b) = v1.print_linter_name {
+        text.insert("print-linter-name".into(), b.into());
+        tab.insert("print-linter-name".into(), b.into());
+    }
+    if let Some(b) = v1.print_issued_lines {
+        text.insert("print-issued-lines".into(), b.into());
+    }
+    let formats = [("text", text), ("tab", tab)];
+    formats.into_iter().map(|(k, v)| (k.into(), v.into())).collect::<serde_yaml::Mapping>().into()
+}
+
+/// `migrate.toOutput`: v1's list of formats becomes v2's map, each with the
+/// `print-*` options it had. `github-actions` has no v2 counterpart, and
+/// `show-stats` is dropped for v2's default to apply.
+fn migrate_output(v1: &OutputConfig) -> OutputConfig {
+    use crate::format::OutputFormatKind as Kind;
+
+    let mut specs = crate::format::formats_from_output_config(&v1.formats, v1.format.as_deref());
+    // `cleanIncompatibleFormats`: one plain entry goes, and of what is left the
+    // last wins.
+    for (kept, dropped) in [
+        ((Kind::Colored, false), (Kind::Text, false)),
+        ((Kind::ColoredTab, false), (Kind::Tab, false)),
+        ((Kind::JunitXml, true), (Kind::JunitXml, false)),
+    ] {
+        let find = |want| specs.iter().position(|s| (s.kind, s.extended) == want);
+        if let (Some(_), Some(i)) = (find(kept), find(dropped)) {
+            specs.remove(i);
+        }
+    }
+    let options = v1_print_options(v1);
+    let mut formats = serde_yaml::Mapping::new();
+    for spec in &specs {
+        let (name, plain) = match spec.kind {
+            Kind::GithubActions => continue,
+            Kind::Text => ("text", true),
+            Kind::Colored => ("text", false),
+            Kind::Tab => ("tab", true),
+            Kind::ColoredTab => ("tab", false),
+            other => (other.as_str(), false),
+        };
+        let mut format = serde_yaml::Mapping::new();
+        format.insert("path".into(), spec.path.as_deref().unwrap_or("stdout").into());
+        if let Some(options) = options.get(name).and_then(|o| o.as_mapping()) {
+            format.extend(options.clone());
+        }
+        if plain {
+            format.insert("colors".into(), false.into());
+        }
+        if spec.extended {
+            format.insert("extended".into(), true.into());
+        }
+        formats.insert(name.into(), format.into());
+    }
+    OutputConfig {
+        formats: if formats.is_empty() { serde_yaml::Value::Null } else { formats.into() },
+        sort_order: v1.sort_order.clone(),
+        path_prefix: v1.path_prefix.clone(),
+        path_mode: v1.path_mode.clone(),
+        ..OutputConfig::default()
     }
 }
 
 /// Migrate configuration from a file path, writing backup and migrated output.
 pub fn migrate_config_file(path: &Path, skip_validation: bool) -> Result<ConfigV2, ConfigError> {
+    let format = ConfigFormat::of(path)?;
     let contents = std::fs::read_to_string(path)?;
-    let cfg = parse_config_str(&contents)?;
+    // A v2 file is turned away for being one, whatever is in it.
+    let cfg = decode_config(&contents, format, &FlagKeys::default(), false)?;
 
     let v1 = match cfg {
         ConfigFile::V2(v2) => {
@@ -2054,10 +2256,9 @@ pub fn migrate_config_file(path: &Path, skip_validation: bool) -> Result<ConfigV
 
     let migrated = migrate_v1_to_v2(&v1);
 
+    let out = format.write(&migrated)?;
     let backup = backup_path(path);
     std::fs::copy(path, &backup)?;
-
-    let out = serde_yaml::to_string(&migrated)?;
     std::fs::write(path, out)?;
 
     Ok(migrated)
@@ -2088,6 +2289,16 @@ fn dedupe_normalized(mut names: Vec<String>) -> Vec<String> {
         }
     });
     names
+}
+
+/// The one linter setting that v2 only spells differently, as
+/// `golangci-lint migrate` rewrites it. The linters read the v2 spelling.
+fn rename_v1_keys(settings: &mut serde_yaml::Value) {
+    let blocked = settings.get_mut("gomodguard").and_then(|g| g.get_mut("blocked"));
+    let Some(blocked) = blocked.and_then(|b| b.as_mapping_mut()) else { return };
+    if let Some(value) = blocked.remove("local_replace_directives") {
+        blocked.insert("local-replace-directives".into(), value);
+    }
 }
 
 fn split_settings(
@@ -2294,6 +2505,8 @@ linters:
                 default,
                 enable: vec!["staticcheck".into(), "ineffassign".into()],
                 disable: vec!["staticcheck".into()],
+                fast_only: false,
+                plugins: Vec::new(),
             };
             let names = sel.resolve_names();
             assert!(
@@ -2335,7 +2548,7 @@ linters:
         for on in ["ineffassign", "godot", "misspell", "whitespace", "nolintlint", "wsl", "gomodguard", "gomodguard_v2"] {
             assert!(names.iter().any(|n| n == on), "{on} is in fast");
         }
-        let known = known_linter_names();
+        let known = KNOWN_LINTER_NAMES;
         for n in &names {
             assert!(known.contains(&n.as_str()), "{n} is a known linter");
         }
@@ -2349,6 +2562,8 @@ linters:
             default: LinterDefault::Fast,
             enable: vec!["govet".into()],
             disable: vec!["ineffassign".into(), "wsl".into()],
+            fast_only: false,
+            plugins: Vec::new(),
         };
         let names = sel.resolve_names();
         assert_eq!(names.len(), 45);
@@ -2419,14 +2634,15 @@ goimports:
         let yaml: serde_yaml::Value = serde_yaml::from_str(
             r#"
 goimports:
-  local-prefixes: github.com/a, github.com/b
+  local-prefixes: github.com/a,github.com/b, github.com/c
 "#,
         )
         .unwrap();
         let opts = parse_goimports_settings(&yaml);
         assert_eq!(
             opts.local_prefixes,
-            vec!["github.com/a".to_string(), "github.com/b".to_string()]
+            // `strings.Split` keeps the blank, and no import path has one.
+            ["github.com/a", "github.com/b", " github.com/c"]
         );
     }
 
@@ -2551,7 +2767,7 @@ formatters:
 
     #[test]
     fn cli_override_default() {
-        let sel = LinterSelection::default().with_cli_overrides(Some(LinterDefault::None), &[], &[]);
+        let sel = LinterSelection { default: LinterDefault::None, ..Default::default() };
         assert!(sel.resolve_names().is_empty());
     }
 

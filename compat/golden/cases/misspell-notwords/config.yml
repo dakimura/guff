@@ -1,0 +1,23 @@
+# Golden case: misspell-notwords.
+#
+# What misspell blanks out before it looks at the words: paths, addresses, hosts,
+# URLs and escapes. The whole file is checked.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - misspell
+  settings:
+    misspell:
+      locale: US
+      ignore-rules:
+        - amercia
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

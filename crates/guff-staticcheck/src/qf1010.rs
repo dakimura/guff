@@ -19,6 +19,7 @@ use guff_types::check_lookup::implements_ok;
 use guff_types::scope::lookup;
 use guff_types::TypeId;
 
+use crate::astutil;
 use crate::render::render_expr;
 
 const PRINT_FNS: &[&str] = &[
@@ -185,7 +186,7 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
                     continue;
                 }
             }
-            let replacement = format!("string({})", render_expr(arg));
+            let replacement = render_expr(pass, &astutil::call(astutil::ident("string"), vec![arg.clone()]));
             pending.push((
                 arg.pos().0 as u32,
                 arg.end().0 as u32,

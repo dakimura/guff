@@ -96,7 +96,7 @@ impl Checker {
             if s.type_params().is_some_and(|l| !l.is_empty()))
         {
             if let Some(t) = t {
-                self.func_inst(x, e, &[], e.pos().0 as u32, true, Some(t));
+                self.func_inst(x, e, &[], e.pos().0 as u32, e.pos().0 as u32, true, Some(t));
                 return;
             }
             "function"
@@ -400,6 +400,7 @@ impl Checker {
                         &ie.x,
                         std::slice::from_ref(&*ie.index),
                         ie.x.pos().0 as u32,
+                        ie.lbrack.0 as u32,
                         true,
                         t,
                     );
@@ -410,8 +411,8 @@ impl Checker {
                 // a type instantiation `T[A, B]`, or an ordinary index written
                 // with several indices (`s[i, j]` — "more than one index").
                 // Go routes both forms through one `indexExpr`.
-                if self.indexed_expr(x, &ie.x, &ie.indices) {
-                    self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, true, t);
+                if self.indexed_expr(x, &ie.x, ie.lbrack, &ie.indices) {
+                    self.func_inst(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, ie.lbrack.0 as u32, true, t);
                 }
             }
             Expr::SliceExpr(se) => self.slice_expr(x, se),
@@ -508,7 +509,7 @@ impl Checker {
                 _ => {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        crate::util::start_pos(&e.x).0 as u32,
                         Code::InvalidIndirection,
                         format!("invalid operation: cannot indirect {}", xs),
                     );
@@ -520,7 +521,7 @@ impl Checker {
                 if !identical(&mut self.types, &self.objects, &self.packages, elem, b) {
                     let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        crate::util::start_pos(&e.x).0 as u32,
                         Code::InvalidIndirection,
                         format!(
                             "invalid operation: pointers of {} must have identical base types",
@@ -551,10 +552,27 @@ impl Checker {
         x.typ = Some(base);
     }
 
+    /// Reports a numeric literal whose spelling needs go1.13.
+    ///
+    /// Equivalent to `Checker.langCompat`.
+    pub(crate) fn lang_compat(&mut self, lit: &BasicLit, kind: Token) {
+        let s = lit.value.as_bytes();
+        if s.len() <= 2 {
+            return;
+        }
+        let feature = match (s[0], s[1]) {
+            _ if s.contains(&b'_') => "underscore in numeric literal",
+            (b'0', b'b' | b'B') => "binary literal",
+            (b'0', b'o' | b'O') => "0o/0O-style octal literal",
+            (b'0', b'x' | b'X') if kind != Token::INT => "hexadecimal floating-point literal",
+            _ => return,
+        };
+        self.verify_versionf(lit.value_pos.0 as u32, &crate::version::go1_13(), feature);
+    }
+
     /// Type-check a basic literal (int/float/imag/char/string).
     ///
-    /// Equivalent to `Checker.basicLit` — the overflow recheck (`overflow`)
-    /// and the go1.13 digit-separator `langCompat` gate are deferred.
+    /// Equivalent to `Checker.basicLit`.
     fn basic_lit<'a>(&mut self, x: &mut Operand<'a>, e: &BasicLit) {
         let kind = match e.kind {
             Some(k) => k,
@@ -563,6 +581,9 @@ impl Checker {
                 return;
             }
         };
+        if matches!(kind, Token::INT | Token::FLOAT | Token::IMAG) {
+            self.lang_compat(e, kind);
+        }
         // Cap absurdly long constants (go/constant would choke).
         if matches!(kind, Token::INT | Token::FLOAT | Token::IMAG) && e.value.len() > 10000 {
             self.error(
@@ -624,7 +645,7 @@ impl Checker {
         if is_type_param(&self.types, xtyp) {
             let xs = self.operand_string_of(x);
             self.error(
-                e.x.pos().0 as u32,
+                crate::util::start_pos(&e.x).0 as u32,
                 Code::InvalidAssert,
                 format!(
                     "invalid operation: cannot use type assertion on type parameter value {}",
@@ -638,7 +659,7 @@ impl Checker {
         if !is_interface(&self.types, xu) {
             let xs = self.operand_string_of(x);
             self.error(
-                e.x.pos().0 as u32,
+                crate::util::start_pos(&e.x).0 as u32,
                 Code::InvalidAssert,
                 format!("invalid operation: {} is not an interface", xs),
             );
@@ -689,10 +710,13 @@ impl Checker {
                 let is_composite_lit = matches!(operand, Expr::CompositeLit(_));
                 let is_star_deref = matches!(operand, Expr::StarExpr(_));
                 if !is_composite_lit && !is_star_deref && x.mode != OperandMode::Variable {
+                    // The compiler's parser drops the parentheses of `&(x)`.
+                    x.expr = Some(operand);
+                    let xs = self.operand_string_of(x);
                     self.error(
-                        e.x.pos().0 as u32,
+                        x.pos() as u32,
                         Code::UnaddressableOperand,
-                        "cannot take address of operand",
+                        format!("invalid operation: cannot take address of {}", xs),
                     );
                     x.mode = OperandMode::Invalid;
                     return;
@@ -861,7 +885,7 @@ impl Checker {
                 let (xs, ys) = (self.type_str(xt), self.type_str(yt));
                 let (pos, msg) = match e {
                     Some(e) => (
-                        e.pos().0 as u32,
+                        crate::util::start_pos(e).0 as u32,
                         format!(
                             "invalid operation: {} (mismatched types {} and {})",
                             expr_string(e),
@@ -956,19 +980,6 @@ impl Checker {
             } else {
                 op
             };
-            // An over-long untyped concatenation is reported before it is
-            // built — see `string_too_long`. Typed constants skip the length
-            // check in `overflow`, so they skip it here too.
-            if fold_op == Token::ADD
-                && xv.kind() == guff_constant::Kind::String
-                && yv.kind() == guff_constant::Kind::String
-                && !is_typed(&self.types, xt)
-            {
-                let len = guff_constant::string_len(&xv) + guff_constant::string_len(&yv);
-                if self.string_too_long(x, op_pos, len) {
-                    return;
-                }
-            }
             x.val = Some(binary_op(xv, fold_op, yv));
             // expr set by raw_expr
             self.overflow(x, op_pos, op_name_binary(op));
@@ -1433,7 +1444,9 @@ impl Checker {
             Some(o) => o,
         };
 
-        // DEFERRED: verifyVersionf gate for predeclared comparable/any.
+        if !self.verify_predeclared(e, obj) {
+            return; // avoid follow-on errors
+        }
         self.record_use(e, obj);
 
         let is_type_name = matches!(self.objects.get(obj), ObjectData::TypeName(_));

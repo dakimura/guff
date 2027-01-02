@@ -3,7 +3,7 @@
 guff supports repository-specific linters through the same workflow golangci-lint
 uses for [module plugins](https://golangci-lint.run/plugins/module-plugins/):
 you write a plugin, declare it in `.custom-gcl.yml`, build a custom binary, and
-enable it from `.golangci.yml`.
+declare the linter in `.golangci.yml`.
 
 The difference is the language. A golangci-lint module plugin is a Go module
 implementing `register.LinterPlugin`. A guff plugin is a **Rust crate**
@@ -65,7 +65,8 @@ use std::sync::OnceLock;
 
 use guff_plugin::guff_analysis::passes::inspect;
 use guff_plugin::{
-    decode_settings, AnalysisResult, Analyzer, LinterPlugin, Pass, PluginError, RunError, RunFn,
+    decode_settings, AnalysisResult, Analyzer, LinterPlugin, LoadMode, Pass, PluginError, RunError,
+    RunFn,
 };
 use serde::Deserialize;
 use serde_yaml::Value;
@@ -78,6 +79,7 @@ guff_plugin::register!("mylinter", new_plugin);
 pub const FORCE_LINK: () = ();
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 struct MySettings {
     #[serde(default)]
     forbidden_prefix: String,
@@ -96,6 +98,11 @@ fn new_plugin(settings: &Value) -> Result<Box<dyn LinterPlugin>, PluginError> {
 impl LinterPlugin for MyPlugin {
     fn build_analyzers(&self) -> Result<Vec<&'static Analyzer>, PluginError> {
         Ok(vec![analyzer()])
+    }
+
+    // Optional; the default is `TypesInfo`.
+    fn load_mode(&self) -> LoadMode {
+        LoadMode::Syntax
     }
 
     fn description(&self) -> &'static str {
@@ -183,7 +190,7 @@ runs `cargo build --release`, and copies the binary to `<destination>/<name>`.
 The first build compiles the whole guff workspace and is slow; later builds are
 incremental.
 
-## 4. Enable it in `.golangci.yml`
+## 4. Declare it in `.golangci.yml`
 
 Identical to golangci-lint. `type` must be `module`.
 
@@ -191,8 +198,6 @@ Identical to golangci-lint. `type` must be `module`.
 version: "2"
 
 linters:
-  enable:
-    - mylinter
   settings:
     custom:
       mylinter:
@@ -202,6 +207,16 @@ linters:
           forbidden-prefix: tmp_
 ```
 
+A declared plugin belongs to the `standard` group, so it runs without being named
+under `enable`; `disable` turns it off, and `default: none` needs `enable`. One
+whose `load_mode()` is `Syntax` is in the `fast` group too (`default: fast`,
+`fast-only`). A plugin that is linked in but not declared does not exist:
+naming it under `enable` is an unknown linter. A declared plugin that has the
+name of a built-in linter replaces it.
+
+Every declared plugin is built before anything runs, enabled or not, and one that
+is missing or fails to build ends the process with exit code 3.
+
 Then run the binary you built, not the stock `guff`:
 
 ```bash
@@ -209,9 +224,12 @@ Then run the binary you built, not the stock `guff`:
 ./bin/custom-guff linters | grep mylinter
 ```
 
-`linters.settings.custom.<name>.settings` is handed to your factory verbatim as
-YAML, so `decode_settings::<T>()` maps it onto any `serde::Deserialize` type.
-`description` is used by `guff linters` when the plugin returns an empty one.
+`linters.settings.custom.<name>.settings` is handed to your factory as YAML, so
+`decode_settings::<T>()` maps it onto any `serde::Deserialize` type. Its keys
+arrive in lower case, and so does `<name>`: golangci-lint's config reader does the
+same. Name the fields accordingly (`forbidden-prefix`, not `forbiddenPrefix`).
+`guff linters` shows `description` (its first line, as a sentence), and
+`guff linters --json` also `original-url`.
 
 ## API reference
 
@@ -221,6 +239,7 @@ Everything below is re-exported from `guff_plugin`.
 |---|---|
 | `LinterPlugin` trait | `register.LinterPlugin` |
 | `build_analyzers()` | `BuildAnalyzers()` |
+| `load_mode()` → `LoadMode::{Syntax, TypesInfo}` | `GetLoadMode()` |
 | `register!(name, factory)` | `register.Plugin(name, New)` |
 | `decode_settings::<T>()` | `register.DecodeSettings[T]()` |
 | `Analyzer` | `*analysis.Analyzer` |
@@ -244,16 +263,15 @@ Autofix works the same way as built-in linters: attach a `SuggestedFix` with
 - **Language**: Rust crate, not a Go module. Existing Go plugins do not port
   automatically; the analyzer logic has to be rewritten.
 - **Build inputs**: needs `cargo` and the guff source workspace (see Requirements).
-- **`type: goplugin`** (the `.so` flow) is **not supported**. guff parses the key,
-  prints `linters.settings.custom.<name>: type "goplugin" is not supported` to
-  stderr, and skips that entry — the run continues, so watch stderr rather than
-  the exit code when porting such a config.
+- **`type: goplugin`** (the `.so` flow, also what an entry without a `type` means)
+  is **not supported**: such a config is refused with exit code 3, as the released
+  golangci-lint binaries do, which are built without support for it either.
 - Plugin instances are cached per name for the lifetime of the process, so `New`
   runs once even across many packages.
 
 ## Troubleshooting
 
-**`plugin "x" is not registered in this binary`**
+**`build linters: plugin(x): plugin "x" not found`**
 `register!` is missing, the crate name in `.custom-gcl.yml` does not match, or
 `FORCE_LINK` is absent and the linker dropped the crate.
 
@@ -263,10 +281,9 @@ Set `GUFF_SRC` to a guff checkout, or use a `guff` built from source.
 **`plugin <module>: need path or version`**
 Every entry in `plugins:` needs one of the two.
 
-**`guff: linters.settings.custom.x: type "goplugin" is not supported`**
-A stderr warning, not a failure. Only `module` plugins exist in guff; the entry
-is skipped. See Differences above.
+**`unable to load custom analyzer "x": …, plugin: not implemented`**
+The entry has no `type: module`. See Differences above.
 
 **The linter builds but never fires**
-Confirm it is in `linters.enable`, and that you are running the custom binary
+Confirm that `guff linters` lists it as enabled, and that you are running the custom binary
 rather than the stock `guff` on your `PATH`.

@@ -10,12 +10,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use guff_build::func_bodies::may_have_bodyless_func;
+
 use crate::config::Config;
-use crate::package::{DriverResponse, Module, Package};
+use crate::package::{DriverResponse, Error, ErrorKind, Module, Package};
 use crate::typecheck::TypecheckEnv;
 
 fn guff_cache_dir() -> Option<PathBuf> {
@@ -117,7 +120,65 @@ fn cache_path(key: &str) -> Option<PathBuf> {
 // the main modules' package directories ([`CachedDir`]). The key holds only
 // file *names*, so an edit that added an import used to be served the graph
 // from before it, with the new import and its package missing.
-const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v12";
+//
+// v13: `...` reaches `node_modules`, leaves out go.mod's `ignore` directories
+// and matches nothing under `./_x/...`; a directory of another module or with
+// two package names bails. A v12 graph has the wrong roots under the same key.
+//
+// v14: a listing with a package error is not stored (a v13 graph had dropped
+// the error, so the second run lost its `typecheck` issue), and what decides
+// such an error outside the headers is checked: whether the `//go:embed`
+// patterns resolve, and the bodies and assembly of a package that declares a
+// function without a body.
+//
+// v15: the files checked are those of every directory that can change
+// (`replace => ../x`, a workspace module elsewhere) and of the directories
+// under the patterns that gave no package: with all its files excluded by a
+// build constraint, a directory was in no graph, so taking the constraint
+// away went unnoticed.
+//
+// v16: an import is looked for in every module that could hold it, and not in
+// a directory below another `go.mod`: a v15 graph has `x/api` in the module
+// `x`, read from `./api` even where the `go.mod` requires a published one.
+//
+// v17: a module replaced by a local directory carries the `go` line of its
+// `go.mod`; a v16 graph has it empty, which now reads as go1.16.
+//
+// v18: in a workspace the `go.mod` files of the dependencies have a say in the
+// versions; a v17 graph can hold sources older than those `go list` selects.
+//
+// v20: a graph is only made of `go.mod` / `go.work` files that `go` reads
+// without an error; a v19 one may stand for files `go list` refuses.
+//
+// v21: a package in a directory named `x.test` gets its `[P.test]` variant like
+// any other; a v20 graph leaves it, and what it imports, on the plain `P`.
+// One in a directory `P_test` no longer counts as the external test of `P`.
+//
+// v22: a load without export data leaves the `//go:embed` patterns outside
+// test files unresolved; a v21 graph of one has their files.
+//
+// v23: with a `vendor/`, a listing is only made when `modules.txt` agrees with
+// the `go.mod` files; a v22 one may stand for a tree `go list` refuses. And a
+// C file in a package without cgo is an error, which a v22 graph leaves out.
+//
+// v24: the files of `P [P.test]` that import "C" come after its test files; a
+// v23 graph has them before.
+//
+// v25: a listing with a package error that the checked files alone decide is
+// stored, with the error; a guff that reads v24 would drop it. And a v24 graph
+// has the files whose `//go:build` line below a block comment went unread.
+//
+// v26: a v25 graph has the files whose constraint comes after a byte order
+// mark, or is an indented `+build` line.
+//
+// v27: a v26 graph can have an import `cmd/go` refuses (`use of internal
+// package p not allowed`, a `package main`, a path with `vendor` in it).
+//
+// v28: a graph tells which packages use SWIG.
+//
+// v29: a v28 graph can be of modules that `go.sum` has no checksum of.
+// v30: nor were the sums of a workspace looked at in a v29 graph.
+const NATIVE_LIST_CACHE_VERSION: &str = "native-list-v30";
 
 #[derive(Debug, Serialize, Deserialize)]
 struct CachedGraph {
@@ -132,19 +193,60 @@ struct CachedGraph {
     /// `CachedPackage::imports` string.
     dep_width: u8,
     packages: Vec<CachedPackage>,
-    /// What the lister read from each `.go` file of the package directories
-    /// under the module (or its workspace), checked by [`validate_local`] on
-    /// every load.
-    #[serde(default)]
-    local: Vec<CachedDir>,
+    /// What the lister read from each `.go` file outside the module cache and
+    /// GOROOT ([`snapshot_local`]), checked by [`validate_local`] on every
+    /// load.
+    local: Local,
 }
 
-/// One main-module package directory: every `.go` file in it, by name.
+/// The files that decided a listing and can change.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Local {
+    dirs: Vec<CachedDir>,
+    /// The nearest `go.mod` above each package directory, with a digest of it:
+    /// a `replace => ../x` target's is in no key.
+    mods: Vec<(PathBuf, String)>,
+    /// The directories from a package's up to that `go.mod`: another one in
+    /// them takes the package out of its module.
+    inner: Vec<PathBuf>,
+    /// Where an import was looked for and not found, as `(directory, module
+    /// root)`: a package there makes the import ambiguous, or another's. Of
+    /// the native lister only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rejected: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Local {
+    /// Have the entry end with a change of `go_mod` as well.
+    pub(crate) fn watch_mod(&mut self, go_mod: PathBuf) {
+        let digest = file_digest(&go_mod);
+        self.mods.push((go_mod, digest));
+    }
+}
+
+/// One directory whose files can change: every `.go` file in it, by name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct CachedDir {
+pub(crate) struct CachedDir {
     dir: String,
     /// Sorted by name.
     files: Vec<CachedFile>,
+    /// Each `//go:embed` pattern of the files, with the error it resolves to
+    /// (empty for none): the embedded files come and go without a `.go` file
+    /// changing. Per pattern, and with the files a build constraint leaves
+    /// out, so an error here need not be one of the package.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    embeds: Vec<(String, String)>,
+    /// Set when some file may declare a function without a body: the names of
+    /// the directory's non-Go sources. One of them, or a `//go:linkname` in
+    /// any of the Go files, is what makes such a function legal, so the
+    /// `sig` of every file here is of the whole file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bodyless: Option<Vec<String>>,
+    /// The C, C++, Objective-C, Fortran and SWIG sources, as `(name, size,
+    /// mtime)`: in a package without cgo they are an error of it, unless a
+    /// build constraint in them leaves them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    foreign: Vec<(String, u64, u64)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,6 +284,13 @@ struct CachedPackage {
     for_test: String,
     #[serde(default)]
     has_cgo: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    uses_swig: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    cgo_files: Vec<PathBuf>,
+    /// Messages for which [`follows_from_files`] holds. They have no position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    errors: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -215,22 +324,35 @@ fn peek_allowed() -> bool {
     true
 }
 
-/// `validate: false` is for the speculative peek only: a graph it guesses
-/// from is checked against the authoritative one before anything uses it
-/// (`SpeculativeSeed::matches`), so it need not pay for the file check.
-pub(crate) fn try_load(cfg: &Config, patterns: &[String], validate: bool) -> Option<DriverResponse> {
+/// Where the graph for one load is cached.
+pub(crate) struct Slot {
+    path: PathBuf,
+    /// The directories under the patterns that hold a `.go` file.
+    walked: Vec<PathBuf>,
+}
+
+/// `None` when there is nothing to read and nothing may be written: the key
+/// takes a walk over the `.go` file names.
+///
+/// Made before listing, and used for the store as well: a file that appears
+/// while the lister runs must not end up in the key of a graph without it.
+pub(crate) fn slot(cfg: &Config, patterns: &[String]) -> Option<Slot> {
     if !peek_allowed() {
         return None;
     }
-    // Avoid the `.go` filename walk when there is nothing to peek (same as
-    // golist `try_peek_golist_cache`).
-    let dir = guff_cache_dir()?;
-    if !dir.join("native_list").is_dir() {
+    if !cache_enabled(cfg) && !guff_cache_dir()?.join("native_list").is_dir() {
         return None;
     }
-    let key = cache_key(cfg, patterns);
-    let path = cache_path(&key)?;
-    let bytes = std::fs::read(&path).ok()?;
+    let (key, walked) = cache_key(cfg, patterns);
+    Some(Slot { path: cache_path(&key)?, walked })
+}
+
+/// `validate: false` is for the speculative peek only: a graph it guesses
+/// from is checked against the authoritative one before anything uses it
+/// (`SpeculativeSeed::matches`), so it need not pay for the file check.
+pub(crate) fn try_load(cfg: &Config, slot: &Slot, validate: bool) -> Option<DriverResponse> {
+    let path = &slot.path;
+    let bytes = std::fs::read(path).ok()?;
     let cached: CachedGraph = serde_json::from_slice(&bytes).ok()?;
     if cached.version != NATIVE_LIST_CACHE_VERSION {
         return None;
@@ -252,7 +374,7 @@ pub(crate) fn try_load(cfg: &Config, patterns: &[String], validate: bool) -> Opt
                 if let Ok(bytes) = serde_json::to_vec(&cached) {
                     let tmp = path.with_extension("tmp");
                     if std::fs::write(&tmp, bytes).is_ok() {
-                        let _ = std::fs::rename(&tmp, &path);
+                        let _ = std::fs::rename(&tmp, path);
                     }
                 }
             }
@@ -261,20 +383,34 @@ pub(crate) fn try_load(cfg: &Config, patterns: &[String], validate: bool) -> Opt
     cached.into_driver_response(cfg)
 }
 
-enum Fresh {
+pub(crate) enum Fresh {
     Unchanged,
     /// Some file was touched without changing what the lister reads from it.
-    Restat(Vec<CachedDir>),
+    Restat(Local),
 }
 
-/// Whether the main-module files still read as they did when the graph was
+/// Whether the recorded files still read as they did when the packages were
 /// listed; `None` when one does not (or a `.go` file came or went).
-fn validate_local(local: &[CachedDir]) -> Option<Fresh> {
+pub(crate) fn validate_local(local: &Local) -> Option<Fresh> {
+    use rayon::prelude::*;
+
+    if local.mods.iter().any(|(path, digest)| file_digest(path) != *digest)
+        || local.inner.par_iter().any(|d| d.join("go.mod").is_file())
+        || local.rejected.par_iter().any(|(dir, module_dir)| {
+            !guff_golist::Rejected { dir: dir.clone(), module_dir: module_dir.clone() }.still_holds()
+        })
+    {
+        return None;
+    }
     let checked: Vec<Option<CachedDir>> = local
-        .iter()
+        .dirs
+        .par_iter()
         .map(|d| -> Option<Option<CachedDir>> {
             let dir = Path::new(&d.dir);
-            let names = go_file_names(dir)?;
+            let (names, foreign) = source_names(dir)?;
+            if with_stat(dir, foreign)? != d.foreign {
+                return None;
+            }
             if names.len() != d.files.len() || names.iter().zip(&d.files).any(|(n, f)| *n != f.name) {
                 return None;
             }
@@ -284,37 +420,72 @@ fn validate_local(local: &[CachedDir]) -> Option<Fresh> {
                 if size == f.size && mtime == f.mtime {
                     continue;
                 }
-                let now = snapshot_file(dir, &f.name)?;
+                let (now, _) = snapshot_file(dir, &f.name, d.bodyless.is_some())?;
                 if now.sig != f.sig {
                     return None;
                 }
                 refreshed.get_or_insert_with(|| d.files.clone())[i] = now;
             }
-            Some(refreshed.map(|files| CachedDir { dir: d.dir.clone(), files }))
+            if d.embeds.iter().any(|(p, e)| embed_error(dir, p) != *e) {
+                return None;
+            }
+            if d.bodyless.as_ref().is_some_and(|names| guff_golist::non_go_sources(dir) != *names) {
+                return None;
+            }
+            Some(refreshed.map(|files| CachedDir { files, ..d.clone() }))
         })
         .collect::<Option<Vec<_>>>()?;
     if checked.iter().all(Option::is_none) {
         return Some(Fresh::Unchanged);
     }
-    Some(Fresh::Restat(
-        checked
-            .into_iter()
-            .zip(local)
-            .map(|(new, old)| new.unwrap_or_else(|| old.clone()))
-            .collect(),
-    ))
+    let dirs = checked
+        .into_iter()
+        .zip(&local.dirs)
+        .map(|(new, old)| new.unwrap_or_else(|| old.clone()))
+        .collect();
+    Some(Fresh::Restat(Local { dirs, ..local.clone() }))
 }
 
-/// The `.go` file names in `dir`, sorted.
-fn go_file_names(dir: &Path) -> Option<Vec<String>> {
+/// Of the content; empty for a file that cannot be read.
+fn file_digest(path: &Path) -> String {
+    std::fs::read(path).map(|b| hex_encode(&Sha256::digest(b)[..16])).unwrap_or_default()
+}
+
+/// The `.go` file names in `dir`, sorted. Without those `go/build` does not
+/// look at: a directory (`nats.go/`), and a name starting with `.` or `_`,
+/// whatever it is (an editor's `.#a.go` lock is a dangling link).
+pub(crate) fn go_file_names(dir: &Path) -> Option<Vec<String>> {
+    source_names(dir).map(|(go, _)| go)
+}
+
+/// [`go_file_names`], and the names for [`CachedDir::foreign`].
+fn source_names(dir: &Path) -> Option<(Vec<String>, Vec<String>)> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".go"))
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let is_source = name.ends_with(".go") || guff_build::is_foreign_source(&name);
+            if !is_source || name.starts_with(['.', '_']) {
+                return None;
+            }
+            let kind = e.file_type().ok()?;
+            let is_dir = kind.is_dir() || (kind.is_symlink() && e.path().is_dir());
+            (!is_dir).then_some(name)
+        })
         .collect();
     names.sort();
-    Some(names)
+    Some(names.into_iter().partition(|name| name.ends_with(".go")))
+}
+
+fn with_stat(dir: &Path, names: Vec<String>) -> Option<Vec<(String, u64, u64)>> {
+    names
+        .into_iter()
+        .map(|name| {
+            let (size, mtime) = stat(&dir.join(&name))?;
+            Some((name, size, mtime))
+        })
+        .collect()
 }
 
 fn stat(path: &Path) -> Option<(u64, u64)> {
@@ -328,34 +499,95 @@ fn stat(path: &Path) -> Option<(u64, u64)> {
     Some((md.len(), mtime))
 }
 
-fn snapshot_file(dir: &Path, name: &str) -> Option<CachedFile> {
+/// The error `pattern` alone gives in `dir`; empty when it resolves.
+fn embed_error(dir: &Path, pattern: &str) -> String {
+    guff_golist::resolve_embed(dir, &[pattern.to_string()])
+        .err()
+        .map(|e| e.msg)
+        .unwrap_or_default()
+}
+
+/// The file's entry and its content. `whole`: see [`CachedDir::bodyless`].
+fn snapshot_file(dir: &Path, name: &str, whole: bool) -> Option<(CachedFile, Vec<u8>)> {
     let path = dir.join(name);
     let (size, mtime) = stat(&path)?;
     let content = std::fs::read(&path).ok()?;
-    Some(CachedFile {
+    let file = CachedFile {
         name: name.to_string(),
         size,
         mtime,
-        sig: listing_signature(&content),
+        sig: listing_signature(&content, whole),
+    };
+    Some((file, content))
+}
+
+/// `listed`: whether a file is in some package of the listing, which has no
+/// error. `None` as well when a pattern of such a file does not resolve: the
+/// target went away since, and the listing is not to be kept.
+fn snapshot_dir(dir: &Path, listed: &(dyn Fn(&Path) -> bool + Sync)) -> Option<CachedDir> {
+    let (names, foreign) = source_names(dir)?;
+    let mut files = names
+        .iter()
+        .map(|n| snapshot_file(dir, n, false))
+        .collect::<Option<Vec<_>>>()?;
+    let bodyless = files
+        .iter()
+        .any(|(_, content)| may_have_bodyless_func(content))
+        .then(|| guff_golist::non_go_sources(dir));
+    if bodyless.is_some() {
+        for (file, content) in &mut files {
+            file.sig = listing_signature(content, true);
+        }
+    }
+    let mut embeds: Vec<(String, String)> = Vec::new();
+    for (file, content) in files.iter().filter(|(_, content)| imports_embed(content)) {
+        for e in guff_build::parse_go_embeds(content) {
+            let error = embed_error(dir, &e.pattern);
+            if !error.is_empty() && listed(&dir.join(&file.name)) {
+                return None;
+            }
+            embeds.push((e.pattern, error));
+        }
+    }
+    embeds.sort();
+    embeds.dedup();
+    Some(CachedDir {
+        dir: dir.to_str()?.to_string(),
+        files: files.into_iter().map(|(f, _)| f).collect(),
+        embeds,
+        bodyless,
+        foreign: with_stat(dir, foreign)?,
     })
+}
+
+fn imports_embed(content: &[u8]) -> bool {
+    guff_build::go_source::parse_go_file_info(content)
+        .is_ok_and(|info| info.imports.iter().any(|i| i == "embed"))
 }
 
 /// A digest of what `go/build` reads from a file to list its package: the
 /// comments before `package` (build constraints, `//go:debug`), the package
 /// name, the imports, and — when it imports `embed` — the `//go:embed`
 /// patterns with their positions. A body edit leaves it alone; a file that
-/// does not scan is digested whole.
-fn listing_signature(content: &[u8]) -> String {
+/// does not scan is digested whole, and so is one that may declare a function
+/// without a body (or, with `whole`, that shares a package with one).
+fn listing_signature(content: &[u8], whole: bool) -> String {
     let mut h = Sha256::new();
+    if whole || may_have_bodyless_func(content) {
+        h.update(b"\0whole\0");
+        h.update(content);
+        return hex_encode(&h.finalize()[..16]);
+    }
     h.update(&content[..guff_build::go_source::leading_comments_len(content)]);
     match guff_build::go_source::parse_go_file_info(content) {
-        Ok(info) => {
+        // One with an error in it is digested whole, too.
+        Ok(info) if guff_build::go_source::header_is_plain(content) => {
             h.update(format!("\0{}\0{}\0{:?}", info.package_name, info.imports_c, info.imports).as_bytes());
             if info.imports.iter().any(|i| i == "embed") {
                 h.update(format!("\0{:?}", guff_build::parse_go_embeds(content)).as_bytes());
             }
         }
-        Err(_) => {
+        _ => {
             h.update(b"\0unparsed\0");
             h.update(content);
         }
@@ -363,80 +595,135 @@ fn listing_signature(content: &[u8]) -> String {
     hex_encode(&h.finalize()[..16])
 }
 
-/// The directory whose packages are the user's own: the workspace holding
-/// the module, or the module. Not `Module::main`, which a load that does not
-/// ask for `NEED_MODULE` leaves empty.
-fn local_root(cfg: &Config) -> Option<PathBuf> {
-    let mod_dir = find_go_mod_dir(&cfg.dir)?;
-    if mod_dir.join("go.work").is_file() {
-        return Some(mod_dir);
-    }
-    Some(find_go_work_dir_above(&mod_dir).unwrap_or(mod_dir))
-}
-
-/// The files of every package directory under `root` in `response`.
-fn snapshot_local(response: &DriverResponse, root: &Option<PathBuf>) -> Option<Vec<CachedDir>> {
+/// The files that decide the listing in `packages` and can change: those of
+/// every package directory but the ones [`immutable_dir`] vouches for, and of
+/// the directories in `walked`, which need not have given a package.
+///
+/// `None` when the listing is not to be kept: a file cannot be read, and so
+/// not be checked later, or something changed after `started`, when the lister
+/// may have been there already. A file that went away, or was moved into place
+/// with its old time, shows in the time of the directory.
+///
+/// [`immutable_dir`]: crate::immutable::immutable_dir
+pub(crate) fn snapshot_local(
+    packages: &[Arc<Package>],
+    walked: &[PathBuf],
+    started: SystemTime,
+) -> Option<Local> {
     use rayon::prelude::*;
 
-    let Some(root) = root else {
-        return Some(Vec::new());
+    let mut dirs = mutable_dirs(packages);
+    let mut go_files: std::collections::HashSet<&Path> = std::collections::HashSet::new();
+    let mut go_mods: std::collections::BTreeSet<&Path> = std::collections::BTreeSet::new();
+    let mut inner: std::collections::BTreeSet<&Path> = std::collections::BTreeSet::new();
+    for p in packages.iter().filter(|p| dirs.binary_search(&p.dir.as_path()).is_ok()) {
+        go_files.extend(p.go_files.iter().map(PathBuf::as_path));
+    }
+    // The `go.mod` that is there: one added below the module the listing names
+    // takes the package out of it.
+    for dir in dirs.iter().filter(|d| d.is_absolute()) {
+        for d in dir.ancestors() {
+            if inner.contains(d) || go_mods.contains(d) {
+                break;
+            }
+            if d.join("go.mod").is_file() {
+                go_mods.insert(d);
+                break;
+            }
+            inner.insert(d);
+        }
+    }
+    let go_mods: Vec<PathBuf> = go_mods.iter().map(|d| d.join("go.mod")).collect();
+    dirs.extend(walked.iter().map(PathBuf::as_path));
+    dirs.sort();
+    dirs.dedup();
+
+    // A time in the future is a clock that is off, not an edit.
+    let nanos = |t: SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+    let from = nanos(started);
+    let edited = |mtime: u64| mtime >= from && mtime <= nanos(SystemTime::now());
+    let local = Local {
+        inner: inner.iter().map(|d| d.to_path_buf()).collect(),
+        mods: go_mods.iter().map(|m| (m.clone(), file_digest(m))).collect(),
+        rejected: Vec::new(),
+        dirs: dirs
+            .par_iter()
+            .map(|dir| {
+                let snapshot = snapshot_dir(dir, &|file| go_files.contains(file))?;
+                // After the files were read: they are covered by it.
+                let changed = edited(stat(dir)?.1) || snapshot.files.iter().any(|f| edited(f.mtime)) || snapshot.foreign.iter().any(|f| edited(f.2));
+                (!changed).then_some(snapshot)
+            })
+            .collect::<Option<_>>()?,
     };
-    // Package dirs may be the resolved path (`/private/var/…` for `/var/…`).
-    let real = std::fs::canonicalize(root).ok();
-    let mut dirs: Vec<&Path> = response
-        .packages
+    let mod_edited = go_mods.iter().any(|m| stat(m).is_some_and(|(_, mtime)| edited(mtime)));
+    (!mod_edited).then_some(local)
+}
+
+/// The package directories whose files can change, sorted.
+pub(crate) fn mutable_dirs(packages: &[Arc<Package>]) -> Vec<&Path> {
+    let goroot = crate::immutable::released_goroot(packages.iter().map(Arc::as_ref));
+    let mut dirs: Vec<&Path> = packages
         .iter()
         .filter(|p| {
-            !p.dir.as_os_str().is_empty()
-                && (p.dir.starts_with(root) || real.as_ref().is_some_and(|r| p.dir.starts_with(r)))
+            !p.dir.as_os_str().is_empty() && crate::immutable::immutable_dir(p, goroot.as_ref()).is_none()
         })
         .map(|p| p.dir.as_path())
         .collect();
     dirs.sort();
     dirs.dedup();
-    dirs.par_iter()
-        .map(|dir| {
-            let files = go_file_names(dir)?
-                .iter()
-                .map(|n| snapshot_file(dir, n))
-                .collect::<Option<Vec<_>>>()?;
-            Some(CachedDir {
-                dir: dir.to_str()?.to_string(),
-                files,
-            })
-        })
-        .collect()
+    dirs
 }
 
-pub(crate) fn store(cfg: &Config, patterns: &[String], response: &DriverResponse) {
+/// Whether `msg` is a `go list` error that the names, headers and foreign
+/// sources in the package's own directory decide, which [`Local`] has: every
+/// Go file is excluded, or there is a C file and no cgo.
+pub(crate) fn follows_from_files(msg: &str) -> bool {
+    msg.contains("build constraints exclude all Go files in ")
+        || msg.contains(" source files not allowed when not using cgo or SWIG: ")
+}
+
+/// `started`: when the lister did.
+pub(crate) fn store(
+    cfg: &Config,
+    slot: &Slot,
+    response: &DriverResponse,
+    rejected: Vec<guff_golist::Rejected>,
+    started: SystemTime,
+) {
     if !cache_enabled(cfg) {
         return;
     }
-    let key = cache_key(cfg, patterns);
-    let Some(path) = cache_path(&key) else {
+    // Of any other error, what would make it go away is not in the entry.
+    let keeps = |e: &Error| e.kind == ErrorKind::List && e.pos.is_empty() && follows_from_files(&e.msg);
+    if response.packages.iter().flat_map(|p| &p.errors).any(|e| !keeps(e)) {
+        return;
+    }
+    let Some(mut local) = snapshot_local(&response.packages, &slot.walked, started) else {
         return;
     };
-    if let Some(parent) = path.parent() {
+    local.rejected = rejected.into_iter().map(|r| (r.dir, r.module_dir)).collect();
+    if let Some(parent) = slot.path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let mut cached = CachedGraph::from_driver_response(response);
-    // A file that cannot be read now cannot be checked later: store nothing.
-    let Some(local) = snapshot_local(response, &local_root(cfg)) else {
-        return;
-    };
     cached.local = local;
     if let Ok(bytes) = serde_json::to_vec(&cached) {
-        let _ = std::fs::write(path, bytes);
+        let _ = std::fs::write(&slot.path, bytes);
     }
 }
 
-fn cache_key(cfg: &Config, patterns: &[String]) -> String {
+/// The key, and the directories under `patterns` that hold a `.go` file.
+fn cache_key(cfg: &Config, patterns: &[String]) -> (String, Vec<PathBuf>) {
     let mut h = Sha256::new();
     h.update(NATIVE_LIST_CACHE_VERSION.as_bytes());
     h.update(b"\n");
     h.update(format!("dir={}\n", cfg.dir.display()).as_bytes());
     h.update(format!("tests={}\n", cfg.tests).as_bytes());
     h.update(format!("mode={:?}\n", cfg.effective_mode()).as_bytes());
+    // Only such a load compiles the roots, and so finds the functions without
+    // a body: a clean graph listed for the other kind says nothing about them.
+    h.update(format!("export={}\n", cfg.upstream_export_data).as_bytes());
 
     let mut flags = cfg.build_flags.clone();
     flags.sort();
@@ -481,6 +768,7 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
                 Err(_) => h.update(b"file=ancestor go.work=unreadable\n"),
             }
         }
+        hash_workspace_modules(&mut h, mod_dir);
         // Vendor mode changes resolution without touching go.mod contents.
         let modules_txt = mod_dir.join("vendor").join("modules.txt");
         match std::fs::read(&modules_txt) {
@@ -489,6 +777,8 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
                 h.update(&bytes);
                 h.update(b"\n");
             }
+            // An empty `vendor/` is one `go list` refuses.
+            Err(_) if mod_dir.join("vendor").is_dir() => h.update(b"file=vendor/modules.txt=missing, vendor\n"),
             Err(_) => {
                 h.update(b"file=vendor/modules.txt=missing\n");
             }
@@ -503,7 +793,13 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
     let module_path = mod_dir
         .as_ref()
         .and_then(|d| read_module_path(&d.join("go.mod")));
-    hash_go_file_names(&mut h, &base, mod_dir.as_deref(), &pats, module_path.as_deref());
+    let walked = hash_go_file_names(
+        &mut h,
+        &base,
+        mod_dir.as_deref(),
+        &pats,
+        module_path.as_deref(),
+    );
 
     let env = cfg.resolved_env();
     let mut interesting: Vec<(String, String)> = Vec::new();
@@ -527,12 +823,15 @@ fn cache_key(cfg: &Config, patterns: &[String]) -> String {
     interesting.sort();
     for (k, v) in interesting {
         h.update(format!("env {k}={v}\n").as_bytes());
+        if k == "GOWORK" {
+            hash_named_workspace(&mut h, &v);
+        }
     }
 
     // The toolchain the native lister builds file sets for.
     crate::golist::hash_toolchain(&mut h);
 
-    hex_encode(&h.finalize())
+    (hex_encode(&h.finalize()), walked)
 }
 
 /// The nearest directory strictly above `mod_dir` holding a `go.work`.
@@ -580,13 +879,118 @@ fn read_module_path(go_mod: &Path) -> Option<String> {
     None
 }
 
+/// Fold the `go.work` that holds for `dir` into a cache key, with the `go.mod`
+/// of every module it uses: each has a say in what is listed under it
+/// (`ignore`, `replace`, `require`). So has that of a directory one of them
+/// puts in the place of a module, whether or not a package of it is listed:
+/// what it requires counts towards the versions selected. And so have the
+/// checksums of all of them: one that is wrong is an error.
+pub(crate) fn hash_workspace_modules(h: &mut impl Digest, dir: &Path) {
+    let Some(ws_dir) = guff_golist::find_workspace_root(dir) else {
+        return;
+    };
+    hash_workspace_file(h, &ws_dir.join("go.work"));
+    // `go work vendor`.
+    h.update(std::fs::read(ws_dir.join("vendor/modules.txt")).unwrap_or_default());
+    // A `go.work` that does not load is `go list`'s to report.
+    let Ok(workspace) = guff_golist::load_workspace(dir, dir) else {
+        return;
+    };
+    let used: std::collections::HashSet<&Path> = workspace.modules.iter().map(|m| m.dir.as_path()).collect();
+    let replaced: std::collections::BTreeSet<PathBuf> = workspace
+        .modules
+        .iter()
+        .map(|m| (&m.dir, &m.mod_file.replaces))
+        .chain([(&workspace.root, &workspace.replaces)])
+        .flat_map(|(dir, replaces)| replaces.iter().map(move |r| (dir, r)))
+        .filter(|(_, r)| r.new_version.is_empty())
+        // The lister leaves quotes to `go list`, whose answers are kept by
+        // this key too.
+        .map(|(dir, r)| guff_build::join_clean(dir, Path::new(r.new_path.trim_matches(['"', '`']))))
+        .filter(|dir| !used.contains(dir.as_path()))
+        .collect();
+    for dir in replaced {
+        h.update(format!("replace={}\n", dir.display()).as_bytes());
+        h.update(std::fs::read(dir.join("go.mod")).unwrap_or_default());
+        h.update(b"\n");
+    }
+}
+
+/// Fold the workspace file `GOWORK` names into a cache key.
+pub(crate) fn hash_named_workspace(h: &mut impl Digest, gowork: &str) {
+    if Path::new(gowork).is_absolute() {
+        hash_workspace_file(h, Path::new(gowork));
+    }
+}
+
+/// A `go.work` by any name, its checksums, and the `go.mod` and `go.sum` of
+/// every directory it uses.
+///
+/// Whatever it names that is a module counts, `use`d or not: also where the
+/// lister leaves the file to `go list`, for a quote say, whose answer is kept.
+fn hash_workspace_file(h: &mut impl Digest, file: &Path) {
+    let mut add = |path: &Path| {
+        let bytes = std::fs::read(path).unwrap_or_default();
+        h.update(format!("{} {}\n", path.display(), bytes.len()).as_bytes());
+        h.update(&bytes);
+    };
+    add(file);
+    let mut sums = file.as_os_str().to_owned();
+    sums.push(".sum");
+    add(Path::new(&sums));
+    let text = std::fs::read(file).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let Some(root) = file.parent() else {
+        return;
+    };
+    let words = text.lines().flat_map(|line| {
+        // A quoted path may have a space in it.
+        let quoted = line.split(['"', '`']).skip(1).step_by(2);
+        quoted.chain(line.split(|c: char| c.is_whitespace() || c == '(' || c == ')'))
+    });
+    let dirs: std::collections::BTreeSet<PathBuf> = words
+        .filter(|word| !word.is_empty())
+        .map(|word| guff_build::join_clean(root, Path::new(word)))
+        .filter(|dir| dir.join("go.mod").is_file())
+        .collect();
+    for dir in dirs {
+        add(&dir.join("go.mod"));
+        add(&dir.join("go.sum"));
+    }
+}
+
+/// The `ignore` directives a walk goes by: those of the module it starts in,
+/// which in a workspace need not be the working directory's.
+///
+/// What the listing does not walk need not be in the key, and `ignore` is how
+/// a module keeps `go` out of a large `node_modules`. An ignored package that
+/// is imported all the same is checked by [`validate_local`].
+pub(crate) struct WalkIgnores {
+    module_root: PathBuf,
+    patterns: guff_build::IgnorePatterns,
+}
+
+impl WalkIgnores {
+    pub(crate) fn of(walk_root: &Path) -> Option<Self> {
+        let module_root = guff_build::find_module_root(walk_root)?;
+        let patterns = guff_build::parse_mod_file(&module_root.join("go.mod")).ok()?.ignores;
+        Some(Self { module_root, patterns })
+    }
+
+    pub(crate) fn skips(&self, dir: &Path) -> bool {
+        dir.strip_prefix(&self.module_root).is_ok_and(|rel| self.patterns.should_ignore(rel))
+    }
+}
+
+/// Returns the directories the names are in, but for those below a `_x`, where
+/// `...` finds nothing.
 fn hash_go_file_names(
     h: &mut impl Digest,
     base: &Path,
     module_root: Option<&Path>,
     patterns: &[String],
     module_path: Option<&str>,
-) {
+) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for pat in patterns {
         collect_go_names(base, module_root, pat, module_path, &mut files);
@@ -594,10 +998,19 @@ fn hash_go_file_names(
     files.sort();
     files.dedup();
     h.update(format!("go_files={}\n", files.len()).as_bytes());
-    for f in files {
+    for f in &files {
         h.update(f.as_bytes());
         h.update(b"\n");
     }
+    let listed = |dir: &&str| Path::new(dir).is_absolute() || !dir.split('/').any(|c| c.starts_with('_'));
+    parent_dirs(&files).filter(listed).map(|d| module_root.unwrap_or(base).join(d)).collect()
+}
+
+/// The distinct directories of sorted, `/`-separated file names.
+pub(crate) fn parent_dirs(files: &[String]) -> impl Iterator<Item = &str> {
+    let dirs: std::collections::BTreeSet<&str> =
+        files.iter().map(|f| f.rsplit_once('/').map_or("", |(dir, _)| dir)).collect();
+    dirs.into_iter()
 }
 
 fn collect_go_names(
@@ -621,7 +1034,8 @@ fn collect_go_names(
     let recursive = pattern == "./..."
         || pattern == "..."
         || pattern.ends_with("/...");
-    walk_go_names(&walk_root, module_root.unwrap_or(base), recursive, out);
+    let ignores = if recursive { WalkIgnores::of(&walk_root) } else { None };
+    walk_go_names(&walk_root, module_root.unwrap_or(base), recursive, ignores.as_ref(), out);
 }
 
 fn resolve_pattern_dir(
@@ -635,11 +1049,8 @@ fn resolve_pattern_dir(
     }
     let p = Path::new(pattern);
     if pattern.starts_with('.') || p.is_absolute() {
-        return Some(if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            base.join(p)
-        });
+        // Clean, as the lister has it: `sub/../keep` is not under `sub`.
+        return Some(guff_build::clean_path(&base.join(p)));
     }
     let (root, mpath) = (module_root?, module_path?);
     if pattern == mpath || pattern.starts_with(&format!("{mpath}/")) {
@@ -653,7 +1064,13 @@ fn resolve_pattern_dir(
     None
 }
 
-fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<String>) {
+fn walk_go_names(
+    dir: &Path,
+    module_root: &Path,
+    recursive: bool,
+    ignores: Option<&WalkIgnores>,
+    out: &mut Vec<String>,
+) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -662,21 +1079,17 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        // `read_dir` already knows the entry's type; only a symlink needs the
-        // `stat` that `Path::is_dir` does (it follows the link, and so must
-        // this walk to keep the key unchanged). Saves one syscall per entry on
-        // every warm run (PERF V9-64).
-        let is_dir = match entry.file_type() {
-            Ok(ft) if !ft.is_symlink() => ft.is_dir(),
-            _ => path.is_dir(),
-        };
+        // The entry's own type, without a `stat` (PERF V9-64). A symlinked
+        // directory is not followed, as `go list` does not: the workspaces of
+        // pnpm and yarn link the packages under `node_modules` to each other.
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         if is_dir {
             if !recursive {
                 continue;
             }
             if matches!(
                 name.as_ref(),
-                "vendor" | "testdata" | "node_modules"
+                "vendor" | "testdata"
             ) || name.starts_with('.')
             {
                 continue;
@@ -700,7 +1113,10 @@ fn walk_go_names(dir: &Path, module_root: &Path, recursive: bool, out: &mut Vec<
         if path != module_root && path.join("go.mod").is_file() {
             return names;
         }
-        walk_go_names(&path, module_root, true, &mut names);
+        if ignores.is_some_and(|i| i.skips(&path)) {
+            return names;
+        }
+        walk_go_names(&path, module_root, true, ignores, &mut names);
         names
     };
     match subdirs.len() {
@@ -858,6 +1274,9 @@ impl CachedGraph {
                 }),
                 for_test: p.for_test.clone(),
                 has_cgo: p.has_cgo,
+                uses_swig: p.uses_swig,
+                cgo_files: p.cgo_files.clone(),
+                errors: p.errors.iter().map(|e| e.msg.clone()).collect(),
             })
             .collect();
         Self {
@@ -868,7 +1287,7 @@ impl CachedGraph {
             dep_names,
             dep_width: width,
             packages,
-            local: Vec::new(),
+            local: Local::default(),
         }
     }
 
@@ -960,6 +1379,13 @@ impl CachedPackage {
             }),
             for_test: self.for_test,
             has_cgo: self.has_cgo,
+            uses_swig: self.uses_swig,
+            cgo_files: self.cgo_files,
+            errors: self
+                .errors
+                .into_iter()
+                .map(|msg| Error { pos: String::new(), msg, kind: ErrorKind::List })
+                .collect(),
             ..Package::default()
         })
     }

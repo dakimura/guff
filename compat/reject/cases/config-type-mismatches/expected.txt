@@ -1,0 +1,13 @@
+can't load config: can't unmarshal config by viper (flags, file): 11 error(s) decoding:
+
+* 'formatters.settings.gofmt.rewrite-rules[0]' expected a map, got 'string'
+* 'issues.max-same-issues' expected type 'int', got unconvertible type '[]interface {}', value: '[]'
+* 'linters.settings.custom[x]' expected a map, got 'int'
+* 'linters.settings.exhaustruct.include[0]' expected type 'string', got unconvertible type 'map[string]interface {}', value: 'map[a:1]'
+* 'linters.settings.forbidigo.forbid[0]' expected a map, got 'int'
+* 'linters.settings.forbidigo.forbid[1].pattern' expected type 'string', got unconvertible type '[]interface {}', value: '[a]'
+* 'linters.settings.gosec.excludes[0]' expected type 'string', got unconvertible type '[]interface {}', value: '[G101]'
+* cannot parse 'formatters.settings.golines.max-len' as int: strconv.ParseInt: parsing "1.5": invalid syntax
+* cannot parse 'linters.settings.errcheck.check-blank' as bool: strconv.ParseBool: parsing "maybe": invalid syntax
+* cannot parse 'linters.settings.lll.line-length' as int: strconv.ParseInt: parsing "abc": invalid syntax
+* cannot parse 'linters.settings.revive.rules[0].disabled' as bool: strconv.ParseBool: parsing "no": invalid syntax

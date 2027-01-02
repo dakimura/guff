@@ -1,0 +1,9 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-internal-import-xtest
+# Produced by running golangci-lint on compat/golden/cases/typecheck-internal-import-xtest/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+r/r_test.go:3:8:typecheck::use of internal package example.com/dep/internal/x not allowed

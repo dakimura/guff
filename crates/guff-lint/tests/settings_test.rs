@@ -65,7 +65,7 @@ fn run_errcheck(pkg: Arc<Package>, settings: &LinterSettings) -> LintResult {
         filter: IssueFilter::default(),
         cached_issues: Vec::new(),
         import_failures: Vec::new(),
-        withdrawn_build_errors: Default::default(),
+        withdrawn_errors: Default::default(),
         path_mode: guff_lint::PathMode::Rel,
         path_prefix: None,
     }
@@ -959,21 +959,50 @@ fn parse_v2_import_settings() {
             tool_forbidden: true,
             go_debug_forbidden: true,
             ignore_forbidden: true,
+            toolchain_pattern: r"^go1\.".into(),
+            go_version_pattern: r"^1\.".into(),
+            check_module_path: true,
         }
     );
 
-    // v1 blocked logrus + v2 blocked pkg/errors, both set local_replace.
-    assert!(settings.gomodguard.local_replace_directives);
-    assert!(settings
-        .gomodguard
-        .blocked_modules
-        .iter()
-        .any(|b| b.module == "github.com/sirupsen/logrus" && b.reason.contains("log/slog")));
-    assert!(settings
-        .gomodguard
-        .blocked_modules
-        .iter()
-        .any(|b| b.module == "github.com/pkg/errors" && b.reason.contains("std errors")));
+    // Two linters, each with its own settings.
+    let logrus = guff_import::BlockedModule {
+        module: "github.com/sirupsen/logrus".into(),
+        recommendations: vec!["log/slog".into()],
+        reason: "use log/slog".into(),
+    };
+    let v1 = guff_import::GomodguardOptions {
+        allowed_modules: vec!["example.com/a".into(), "example.com/b".into()],
+        allowed_domains: vec!["golang.org".into()],
+        blocked_modules: vec![logrus],
+        blocked_versions: vec![guff_import::BlockedVersion {
+            module: "example.com/c".into(),
+            version: "1.5".into(),
+            reason: "old".into(),
+        }],
+        local_replace_directives: true,
+        work_dir: None,
+    };
+    let rule = |module: &str, match_type: &str, version: &str| guff_import::ModuleRule {
+        module: module.into(),
+        match_type: match_type.into(),
+        version: version.into(),
+    };
+    let v2 = guff_import::GomodguardV2Options {
+        allowed: vec![rule("example.com", "prefix", ">1")],
+        blocked: vec![guff_import::BlockedRule {
+            rule: rule("github.com/pkg/errors", "", ""),
+            module: guff_import::BlockedModule {
+                module: "github.com/pkg/errors".into(),
+                recommendations: Vec::new(),
+                reason: "use std errors".into(),
+            },
+        }],
+        local_replace_directives: false,
+        work_dir: None,
+    };
+    assert_eq!(settings.gomodguard, v1);
+    assert_eq!(settings.gomodguard_v2, v2);
 
     let bag = settings.to_bag();
     let dep = bag
@@ -986,14 +1015,26 @@ fn parse_v2_import_settings() {
         .expect("gomoddirectives options");
     assert!(gmd.replace_local);
     assert!(gmd.exclude_forbidden);
-    let gg = bag
-        .get::<guff_import::GomodguardOptions>("gomodguard")
-        .expect("gomodguard options");
-    assert!(gg.local_replace_directives);
-    assert_eq!(gg.blocked_modules.len(), 2);
+    assert!(gmd.check_module_path);
+    assert_eq!(bag.get::<guff_import::GomodguardOptions>("gomodguard"), Some(&v1));
+    assert_eq!(bag.get::<guff_import::GomodguardV2Options>("gomodguard_v2"), Some(&v2));
 
     // Smoke: empty DepguardSettings round-trips to empty rules (analyzer default).
     let _ = DepguardSettings::default();
+}
+
+/// v1 spelled it with underscores; v2 does not know that spelling.
+#[test]
+fn gomodguard_local_replace_key_depends_on_the_config_version() {
+    let settings = "gomodguard: {blocked: {local_replace_directives: true}}";
+    for (cfg, want) in [
+        (format!("linters-settings: {{{settings}}}\n"), true),
+        (format!("version: \"2\"\nlinters: {{settings: {{{settings}}}}}\n"), false),
+    ] {
+        let parsed = parse_config_str(&cfg).unwrap();
+        let settings = LinterSettings::from_yaml(parsed.linter_settings_raw());
+        assert_eq!(settings.gomodguard.local_replace_directives, want, "{cfg}");
+    }
 }
 
 #[test]
@@ -1130,12 +1171,13 @@ fn parse_v2_goheader_settings() {
     let cfg = parse_config_str(&contents).unwrap();
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
     assert!(settings.goheader.template.contains("Copyright"));
+    // viper lower-cases the keys; the template looks them up the same way.
     assert_eq!(
-        settings.goheader.values.const_values.get("COMPANY").map(String::as_str),
+        settings.goheader.values.const_values.get("company").map(String::as_str),
         Some("Example Corp")
     );
     assert_eq!(
-        settings.goheader.values.const_values.get("YEAR").map(String::as_str),
+        settings.goheader.values.const_values.get("year").map(String::as_str),
         Some("2020")
     );
     let bag = settings.to_bag();
@@ -1144,7 +1186,7 @@ fn parse_v2_goheader_settings() {
         .expect("goheader options");
     assert!(opts.template.contains("Copyright"));
     assert_eq!(
-        opts.const_values.get("COMPANY").map(String::as_str),
+        opts.const_values.get("company").map(String::as_str),
         Some("Example Corp")
     );
 }
@@ -1376,10 +1418,6 @@ fn parse_v2_testpackage_settings() {
     let cfg = parse_config_str(&contents).unwrap();
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
     assert_eq!(settings.testpackage.skip_regexp, "^$");
-    assert_eq!(
-        settings.testpackage.allow_packages,
-        vec!["allowed".to_string(), "tools".to_string()]
-    );
     let bag = settings.to_bag();
     let opts = bag
         .get::<guff_style::TestpackageOptions>("testpackage")
@@ -1439,15 +1477,6 @@ fn parse_v2_decorder_settings() {
     let contents = fs::read_to_string(testdata_config("v2_decorder_settings.yml")).unwrap();
     let cfg = parse_config_str(&contents).unwrap();
     let settings = LinterSettings::from_yaml(cfg.linter_settings_raw());
-    assert_eq!(
-        settings.decorder.dec_order,
-        vec![
-            "type".to_string(),
-            "const".to_string(),
-            "var".to_string(),
-            "func".to_string()
-        ]
-    );
     assert!(!settings.decorder.disable_dec_order_check);
     assert!(!settings.decorder.disable_init_func_first_check);
     assert!(!settings.decorder.disable_dec_num_check);
@@ -1455,6 +1484,7 @@ fn parse_v2_decorder_settings() {
     let opts = bag
         .get::<guff_style::DecorderOptions>("decorder")
         .expect("decorder options");
+    assert_eq!(opts.dec_order, ["type", "const", "var", "func"]);
     assert!(!opts.disable_dec_order_check);
     assert!(!opts.disable_init_func_first_check);
     assert!(!opts.disable_dec_num_check);
@@ -1799,6 +1829,10 @@ fn parse_v2_unqueryvet_settings() {
         .expect("unqueryvet options");
     assert!(!opts.check_aliased_wildcard);
     assert!(opts.check_subqueries);
+    assert!(opts.check_sql_builders);
+    // The libraries the config does not name stay on.
+    let builders = guff_style::UnqueryvetSqlBuilders { gorm: false, ..Default::default() };
+    assert_eq!(opts.sql_builders, builders);
     assert_eq!(
         opts.allowed_patterns,
         vec!["(?i)SELECT \\* FROM temp_.*".to_string()]
@@ -1861,6 +1895,98 @@ fn parse_v2_wsl_v5_settings() {
     assert_eq!(opts.cuddle_max_statements, 2);
     assert!(!opts.checks.contains(&guff_style::WslV5Check::Err));
     assert!(opts.checks.contains(&guff_style::WslV5Check::If));
+}
+
+/// Every key of golangci-lint 2.16.0's `WSLv4Settings` reaches the analyzer,
+/// and the lists are decoded over their defaults element by element: a null
+/// keeps the default's, and so does everything past the end of a shorter list.
+/// Measured on golangci-lint 2.16.0.
+#[test]
+fn lists_are_decoded_over_their_defaults() {
+    let bag = |linter: &str, key: &str, value: &str| {
+        let yaml = format!("{linter}: {{ {key}: {value} }}");
+        LinterSettings::from_yaml(&serde_yaml::from_str(&yaml).unwrap()).to_bag()
+    };
+    let dec_order = |v: &str| {
+        let bag = bag("decorder", "dec-order", v);
+        bag.get::<guff_style::DecorderOptions>("decorder").unwrap().dec_order.join("|")
+    };
+    for (value, want) in [
+        ("[]", "type|const|var|func"),
+        ("''", "type|const|var|func"),
+        ("~", "type|const|var|func"),
+        ("[~]", "type|const|var|func"),
+        ("[func]", "func|const|var|func"),
+        ("func", "func|const|var|func"),
+        ("'func,var'", "func|var|var|func"),
+        ("[~, '']", "type||var|func"),
+        ("[~, ~, ~, ~, ~]", "type|const|var|func|"),
+    ] {
+        assert_eq!(dec_order(value), want, "{value}");
+    }
+
+    let allowed = |v: &str| {
+        let bag = bag("testpackage", "allow-packages", v);
+        bag.get::<guff_style::TestpackageOptions>("testpackage").unwrap().allow_packages.join("|")
+    };
+    for (value, want) in
+        [("[]", "main"), ("[~, x]", "main|x"), ("[x]", "x"), ("['x,y']", "x|y"), ("['']", "")]
+    {
+        assert_eq!(allowed(value), want, "{value}");
+    }
+
+    let mode = |v: &str| {
+        let bag = bag("predeclared", "mode", v);
+        bag.get::<guff_style::PredeclaredOptions>("predeclared").unwrap().mode.clone()
+    };
+    for (value, want) in [("[]", "s"), ("[declare]", "d"), ("[~, declare]", "sd")] {
+        assert_eq!(mode(value), want, "{value}");
+    }
+}
+
+#[test]
+fn wsl_settings_reach_the_analyzer_over_their_defaults() {
+    let options = |keys: &str| {
+        let yaml = format!("version: \"2\"\nlinters:\n  settings:\n    wsl: {{{keys}}}\n");
+        let cfg = parse_config_str(&yaml).unwrap();
+        LinterSettings::from_yaml(cfg.linter_settings_raw())
+            .to_bag()
+            .get::<guff_style::WslOptions>("wsl")
+            .expect("wsl options")
+            .clone()
+    };
+    let default = options("");
+    assert!(default.strict_append && default.allow_assign_and_call && default.allow_multiline_assign);
+    assert_eq!(default.error_variable_names, ["err"]);
+
+    let all = options(
+        "strict-append: false, allow-assign-and-call: false, allow-assign-and-anything: true, \
+         allow-multiline-assign: false, force-case-trailing-whitespace: \"3\", \
+         allow-trailing-comment: true, allow-separated-leading-comment: true, \
+         allow-cuddle-declarations: true, allow-cuddle-used-in-block: true, \
+         force-err-cuddling: true, force-short-decl-cuddling: true",
+    );
+    assert!(!all.strict_append && !all.allow_assign_and_call && !all.allow_multiline_assign);
+    assert!(all.allow_assign_and_anything && all.allow_trailing_comment);
+    assert!(all.allow_separated_leading_comment && all.allow_cuddle_declarations);
+    assert!(all.allow_cuddle_used_in_block && all.force_err_cuddling);
+    assert!(all.force_short_decl_cuddling);
+    assert_eq!(all.force_case_trailing_whitespace, 3);
+
+    for (list, want) in [
+        ("[]", &["Lock", "RLock"][..]),
+        ("~", &["Lock", "RLock"]),
+        ("\"\"", &["Lock", "RLock"]),
+        ("[~]", &["Lock", "RLock"]),
+        ("[Foo]", &["Foo", "RLock"]),
+        ("[Foo, ~]", &["Foo", "RLock"]),
+        ("[~, Foo]", &["Lock", "Foo"]),
+        ("[~, ~, ~]", &["Lock", "RLock", ""]),
+        ("\"A,B,C\"", &["A", "B", "C"]),
+    ] {
+        let got = options(&format!("allow-cuddle-with-calls: {list}")).allow_cuddle_with_calls;
+        assert_eq!(got, want, "{list}");
+    }
 }
 
 /// `exhaustruct_v5` has an analyzer of its own: every key golangci-lint's

@@ -1,0 +1,17 @@
+# Golden case: imports of packages whose only Go files are tests. They list without an
+# error and fail to build, so each is `could not import` at its first import.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

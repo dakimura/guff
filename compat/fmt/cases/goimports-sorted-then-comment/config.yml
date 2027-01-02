@@ -1,0 +1,7 @@
+# The imports are sorted already, but goimports prints a blank line between two
+# imports and a comment on the next line. One import before the comment is no run
+# to sort and gets none (second block of lines).
+version: "2"
+formatters:
+  enable:
+    - goimports

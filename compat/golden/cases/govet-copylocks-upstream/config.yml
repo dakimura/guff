@@ -1,0 +1,27 @@
+# Golden case: x/tools v0.53.0's copylock testdata (golangci-lint 2.16.0),
+# vendored verbatim (BSD, LICENSE in upstream-x-tools-v0.53/) but for two cuts:
+# typeparams.go loses `type R struct{ r R }` and the `~sync.Mutex` constraint,
+# type errors that would leave the package with nothing but a typecheck finding.
+# A unit test (copylocks/shapes_unit.go) covers both instead.
+# a/ and issue67787 do not type-check (unused variables, redeclarations) and are
+# not here; govet-copylocks-shapes has their forms.
+# The forstmt archives are govet-copylocks-loopvar.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+  settings:
+    govet:
+      disable-all: true
+      enable:
+        - copylocks
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

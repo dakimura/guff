@@ -1,0 +1,422 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh staticcheck-render
+# Produced by running golangci-lint on compat/golden/cases/staticcheck-render/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+fixes/fixes.go:23:3:staticcheck::QF1006: could lift into loop condition
+fixes/fixes.go:29:3:staticcheck::QF1006: could lift into loop condition
+fixes/fixes.go:29:6:staticcheck::QF1001: could apply De Morgan's law
+fixes/fixes.go:35:3:staticcheck::QF1006: could lift into loop condition
+fixes/fixes.go:42:3:staticcheck::QF1006: could lift into loop condition
+fixes/fixes.go:47:6:staticcheck::QF1001: could apply De Morgan's law
+fixes/fixes.go:48:11:staticcheck::QF1001: could apply De Morgan's law
+fixes/fixes.go:49:6:staticcheck::QF1001: could apply De Morgan's law
+fixes/fixes.go:51:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+fixes/fixes.go:52:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+fixes/fixes.go:52:8:staticcheck::QF1001: could apply De Morgan's law
+fixes/fixes.go:56:6:staticcheck::S1002: should omit comparison to bool constant, can be simplified to !f.(bool)
+fixes/fixes.go:57:6:staticcheck::S1002: should omit comparison to bool constant, can be simplified to !g(func() int { return 1 })
+fixes/fixes.go:58:6:staticcheck::S1002: should omit comparison to bool constant, can be simplified to !(a || b)
+fixes/fixes.go:59:6:staticcheck::S1002: should omit comparison to bool constant, can be simplified to *p
+fixes/fixes.go:60:6:staticcheck::ST1017: don't use Yoda conditions
+fixes/fixes.go:62:6:staticcheck::ST1017: don't use Yoda conditions
+fixes/fixes.go:66:2:staticcheck::QF1002: could use tagged switch on *p
+fixes/fixes.go:70:2:staticcheck::QF1003: could use tagged switch on s[x+1]
+fixes/fixes.go:80:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+fixes/fixes.go:83:2:staticcheck::S1001: should use copy(to, from[:]) instead of a loop
+fixes/fixes.go:86:2:staticcheck::S1001: should copy arrays using assignment instead of using a loop
+fixes/fixes.go:89:2:staticcheck::S1011: should replace loop with ys = append(ys, zs[n*2]...)
+fixes/fixes.go:92:2:staticcheck::S1011: should replace loop with ys = append(ys, []int{1, n}...)
+fixes/fixes.go:98:6:staticcheck::QF1005: could expand call to math.Pow
+fixes/fixes.go:99:6:staticcheck::QF1005: could expand call to math.Pow
+fixes/fixes.go:100:6:staticcheck::QF1005: could expand call to math.Pow
+fixes/fixes.go:101:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+fixes/fixes.go:102:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+fixes/fixes.go:103:6:staticcheck::S1003: should use strings.Contains(s[1:], "a"+s) instead
+fixes/fixes.go:104:6:staticcheck::S1003: should use !strings.ContainsRune(s, 'a') instead
+fixes/fixes.go:105:6:staticcheck::QF1004: could use strings.ReplaceAll instead
+fixes/fixes.go:106:6:staticcheck::S1030: should use (*buf).String() instead of string((*buf).Bytes())
+fixes/fixes.go:107:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+fixes/fixes.go:108:2:staticcheck::QF1012: Use fmt.Fprintln(...) instead of Write([]byte(fmt.Sprintln(...)))
+parens/parens.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+parens/parens.go:20:6:staticcheck::SA4000: identical expressions on the left and right side of the '==' operator
+parens/parens.go:25:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+parens/parens.go:28:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+parens/parens.go:31:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+parens/parens.go:34:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+parens/parens.go:37:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+parens/parens.go:40:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+parens/parens.go:46:2:staticcheck::S1011: should replace loop with y = append(y, x...)
+parens/parens.go:49:2:staticcheck::S1011: should replace loop with y = append(y, x...)
+parens/parens.go:52:2:staticcheck::S1011: should replace loop with y = append(y, x...)
+parens/parens.go:55:2:staticcheck::S1011: should replace loop with y = append(y, x...)
+parens/parens.go:77:6:staticcheck::SA4016: x | L always equals x; L is defined as iota and has value 0, maybe L is meant to be 1 << iota?
+parens/parens.go:78:6:staticcheck::SA4016: x & L always equals 0; L is defined as iota and has value 0, maybe L is meant to be 1 << iota?
+parens/parens.go:80:6:staticcheck::SA4016: x | P always equals x; P is defined as iota and has value 0, maybe P is meant to be 1 << iota?
+parens/parens.go:82:6:staticcheck::SA4016: x ^ flag always equals x; flag is defined as iota and has value 0, maybe flag is meant to be 1 << iota?
+parens/parens.go:84:6:staticcheck::SA4016: x | (0) always equals x
+parens/parens.go:85:6:staticcheck::SA4016: x | 0x0 always equals x
+parens/parens.go:86:6:staticcheck::SA4016: x | -0 always equals x
+parens/parens.go:90:6:staticcheck::QF1005: could expand call to math.Pow
+parens/parens.go:91:6:staticcheck::QF1005: could expand call to math.Pow
+parens/parens.go:95:6:staticcheck::QF1005: could expand call to math.Pow
+parens/parens.go:96:6:staticcheck::QF1005: could expand call to math.Pow
+parens/parens.go:97:6:staticcheck::QF1005: could expand call to math.Pow
+parens/parens.go:99:6:staticcheck::QF1005: could expand call to math.Pow
+parens/parens.go:100:6:staticcheck::QF1005: could expand call to math.Pow
+parens/parens.go:105:2:staticcheck::S1020: when ok is true, i can't be nil
+parens/parens.go:105:2:staticcheck::SA9003: empty branch
+parens/parens.go:105:5:staticcheck::SA4006: this value of ok is never used
+parens/parens.go:108:2:staticcheck::S1020: when good is true, i can't be nil
+parens/parens.go:108:2:staticcheck::SA9003: empty branch
+parens/parens.go:111:3:staticcheck::S1020: when good is true, i can't be nil
+parens/parens.go:111:3:staticcheck::SA9003: empty branch
+parens/parens.go:111:6:staticcheck::SA4006: this value of good is never used
+parens/parens.go:115:3:staticcheck::S1020: when ok is true, i can't be nil
+parens/parens.go:115:3:staticcheck::SA9003: empty branch
+parens/parens.go:115:6:staticcheck::SA4006: this value of ok is never used
+parens/parens.go:118:2:staticcheck::S1020: when good is true, i can't be nil
+parens/parens.go:118:2:staticcheck::SA9003: empty branch
+parens/parens.go:119:9:staticcheck::SA9003: empty branch
+parens/parens.go:124:6:staticcheck::S1004: should use bytes.Equal(b, c) instead
+parens/parens.go:125:6:staticcheck::S1004: should use !bytes.Equal((b), c) instead
+parens/parens.go:126:6:staticcheck::ST1017: don't use Yoda conditions
+parens/parens.go:127:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+parens/parens.go:128:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of Write([]byte(fmt.Sprintf(...)))
+parens/parens.go:129:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of Write([]byte(fmt.Sprintf(...)))
+parens/parens.go:132:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of Write([]byte(fmt.Sprintf(...)))
+parens/parens.go:133:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+parens/parens.go:134:2:staticcheck::QF1012: Use fmt.Fprint(...) instead of WriteString(fmt.Sprint(...))
+parens/parens.go:135:2:staticcheck::QF1012: Use fmt.Fprintln(...) instead of WriteString(fmt.Sprintln(...))
+parens/parens.go:136:2:staticcheck::QF1012: Use fmt.Fprintln(...) instead of WriteString(fmt.Sprintln(...))
+parens/parens.go:140:6:staticcheck::S1030: should use b.String() instead of S(b.Bytes())
+parens/parens.go:141:6:staticcheck::S1030: should use b.String() instead of (string)(b.Bytes())
+parens/parens.go:142:6:staticcheck::S1030: should use b.String() instead of string((b.Bytes)())
+parens/parens.go:144:7:staticcheck::S1030: should use (b).String() instead of string((b).Bytes())
+parens/parens.go:145:6:staticcheck::S1030: should use b.Bytes() instead of []byte(b.String())
+parens/parens.go:147:6:staticcheck::S1030: should use b.Bytes() instead of []By(b.String())
+parens/parens.go:148:6:staticcheck::S1030: should use b.Bytes() instead of BS(b.String())
+parens/parens.go:150:9:staticcheck::S1030: should use b.String() instead of string(b.Bytes())
+quickfix/quickfix.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+quickfix/quickfix.go:19:6:staticcheck::ST1017: don't use Yoda conditions
+quickfix/quickfix.go:20:6:staticcheck::ST1017: don't use Yoda conditions
+quickfix/quickfix.go:21:6:staticcheck::ST1017: don't use Yoda conditions
+quickfix/quickfix.go:23:6:staticcheck::ST1017: don't use Yoda conditions
+quickfix/quickfix.go:24:6:staticcheck::ST1017: don't use Yoda conditions
+quickfix/quickfix.go:25:6:staticcheck::S1002: should omit comparison to bool constant, can be simplified to (x > 1)
+quickfix/quickfix.go:26:6:staticcheck::ST1017: don't use Yoda conditions
+quickfix/quickfix.go:31:2:staticcheck::QF1002: could use tagged switch on xs[x*2+1]
+quickfix/quickfix.go:35:2:staticcheck::QF1002: could use tagged switch on f
+quickfix/quickfix.go:52:2:staticcheck::QF1003: could use tagged switch on xs[x*2+1]
+quickfix/quickfix.go:53:9:staticcheck::SA9003: empty branch
+quickfix/quickfix.go:55:2:staticcheck::QF1003: could use tagged switch on f
+quickfix/quickfix.go:56:9:staticcheck::SA9003: empty branch
+quickfix/quickfix.go:58:2:staticcheck::QF1003: could use tagged switch on f
+quickfix/quickfix.go:59:9:staticcheck::SA9003: empty branch
+quickfix/quickfix.go:62:9:staticcheck::SA9003: empty branch
+quickfix/quickfix.go:67:6:staticcheck::QF1004: could use strings.ReplaceAll instead
+quickfix/quickfix.go:68:6:staticcheck::QF1004: could use strings.Split instead
+quickfix/quickfix.go:72:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:73:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:74:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:75:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:76:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:77:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:78:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:79:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:81:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:82:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:83:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:84:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:85:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:86:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:87:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:88:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:89:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:90:6:staticcheck::QF1005: could expand call to math.Pow
+quickfix/quickfix.go:97:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:102:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:107:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:112:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:117:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:122:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:127:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:132:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:137:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:137:6:staticcheck::QF1001: could apply De Morgan's law
+quickfix/quickfix.go:142:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:147:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:152:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:157:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:162:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:169:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:174:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:179:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:184:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:190:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:195:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:200:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:205:3:staticcheck::QF1006: could lift into loop condition
+quickfix/quickfix.go:308:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+quickfix/quickfix.go:309:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+quickfix/quickfix.go:310:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+quickfix/quickfix.go:311:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+quickfix/quickfix.go:312:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+quickfix/quickfix.go:314:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+quickfix/quickfix.go:315:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+quickfix/quickfix.go:319:14:staticcheck::QF1010: could convert argument to string
+quickfix/quickfix.go:320:14:staticcheck::QF1010: could convert argument to string
+quickfix/quickfix.go:321:14:staticcheck::QF1010: could convert argument to string
+quickfix/quickfix.go:322:14:staticcheck::QF1010: could convert argument to string
+quickfix/quickfix.go:323:14:staticcheck::QF1010: could convert argument to string
+quickfix/quickfix.go:324:14:staticcheck::QF1010: could convert argument to string
+quickfix/quickfix.go:329:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+quickfix/quickfix.go:330:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of Write([]byte(fmt.Sprintf(...)))
+quickfix/quickfix.go:331:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+quickfix/quickfix.go:332:2:staticcheck::QF1012: Use fmt.Fprint(...) instead of WriteString(fmt.Sprint(...))
+quickfix/quickfix.go:333:2:staticcheck::QF1012: Use fmt.Fprintln(...) instead of WriteString(fmt.Sprintln(...))
+quickfix/quickfix.go:334:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+quickfix/quickfix.go:337:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+quickfix/quickfix.go:341:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+quickfix/quickfix.go:344:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+quickfix/quickfix.go:347:2:staticcheck::QF1012: Use fmt.Fprintf(...) instead of WriteString(fmt.Sprintf(...))
+simple/simple.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+simple/simple.go:32:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+simple/simple.go:35:2:staticcheck::S1001: should use copy(to, from) instead of a loop
+simple/simple.go:47:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to apply(func() bool { return true })
+simple/simple.go:50:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to !(len(xs)/2+n > 1)
+simple/simple.go:53:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to !gen[bool, int](ok)
+simple/simple.go:56:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to apply(func() bool {\n	return true\n})
+simple/simple.go:61:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to (n > 1 && ok)
+simple/simple.go:68:6:staticcheck::S1003: should use strings.Contains(xs[i*2+1], "a") instead
+simple/simple.go:69:6:staticcheck::S1003: should use !strings.Contains(xs[i*2+1]+s, "a"+s) instead
+simple/simple.go:70:6:staticcheck::S1003: should use strings.Contains(gen[string, int](s), "a") instead
+simple/simple.go:71:6:staticcheck::S1003: should use strings.Contains(func() string { return s }(), "a") instead
+simple/simple.go:72:6:staticcheck::S1003: should use strings.ContainsRune(s,\n	'x') instead
+simple/simple.go:74:6:staticcheck::S1003: should use !strings.Contains(s,\n	"y") instead
+simple/simple.go:78:9:staticcheck::S1003: should use bytes.Contains(bb(struct{ A int }{1}, xs[1:i+2]), []byte("x")) instead
+simple/simple.go:82:6:staticcheck::S1004: should use bytes.Equal(a[i+1:], bb(func(int) {}, i*2+1)) instead
+simple/simple.go:83:6:staticcheck::S1004: should use !bytes.Equal(a[i+1 : i*2], gen[[]byte, int](a)) instead
+simple/simple.go:84:6:staticcheck::S1004: should use !bytes.Equal(bb(interface{ M() }(nil), xsv{A: 1,\n	B: 2}), a) instead
+simple/simple.go:92:2:staticcheck::S1008: should use 'return len(xs)*2+1 > i' instead of 'if len(xs)*2+1 > i { return true }; return false'
+simple/simple.go:98:2:staticcheck::S1008: should use 'return xs[i*2+1] != len(xs)/2+i' instead of 'if xs[i*2+1] == len(xs)/2+i { return false }; return true'
+simple/simple.go:104:2:staticcheck::S1008: should use 'return !apply(func() bool { return i > 1 })' instead of 'if apply(func() bool { return i > 1 }) { return false }; return true'
+simple/simple.go:110:2:staticcheck::S1008: should use 'return apply(func() bool {\n	return i > 1\n})' instead of 'if apply(func() bool {\n	return i > 1\n}) { return true }; return false'
+simple/simple.go:118:2:staticcheck::S1008: should use 'return !*p' instead of 'if *p { return false }; return true'
+simple/simple.go:124:2:staticcheck::S1008: should use 'return apply(nil)' instead of 'if !apply(nil) { return false }; return true'
+simple/simple.go:130:2:staticcheck::S1008: should use 'return !gen[bool, int](*p)' instead of 'if gen[bool, int](*p) { return false }; return true'
+simple/simple.go:136:2:staticcheck::S1008: should use 'return i !=\n	1' instead of 'if i ==\n	1 { return false }; return true'
+simple/simple.go:145:2:staticcheck::S1011: should replace loop with a = append(a, xs[i*2+1]...)
+simple/simple.go:148:2:staticcheck::S1011: should replace loop with xs[i+1] = append(xs[i+1], gen[[]int, string](xs[0])...)
+simple/simple.go:151:2:staticcheck::S1011: should replace loop with a = append(a, hf(func() int { return 1 }).a...)
+simple/simple.go:158:34:staticcheck::S1019: should use make(chan func(int) string) instead
+simple/simple.go:159:26:staticcheck::S1019: should use make(chan struct{}) instead
+simple/simple.go:160:33:staticcheck::S1019: should use make(chan struct{ A int }) instead
+simple/simple.go:161:21:staticcheck::S1019: should use make([]func(), n*2 + 1) instead
+simple/simple.go:164:5:staticcheck::S1019: should use make([]struct {\n	A int\n}, n) instead
+simple/simple.go:165:31:staticcheck::S1019: should use make([]interface{ M() }, n) instead
+simple/simple.go:167:33:staticcheck::S1019: should use make(chan G2[int, string]) instead
+simple/simple.go:173:2:staticcheck::S1020: when ok is true, x can't be nil
+simple/simple.go:177:3:staticcheck::S1020: when ok is true, x can't be nil
+simple/simple.go:184:6:staticcheck::S1030: should use b[i*2+1].String() instead of string(b[i*2+1].Bytes())
+simple/simple.go:185:6:staticcheck::S1030: should use b[i+1].Bytes() instead of []byte(b[i+1].String())
+simple/simple.go:186:6:staticcheck::S1030: should use gen[*bytes.Buffer, int](b[0]).String() instead of string(gen[*bytes.Buffer, int](b[0]).Bytes())
+simple/simple.go:187:6:staticcheck::S1030: should use func() *bytes.Buffer { return nil }().String() instead of string(func() *bytes.Buffer { return nil }().Bytes())
+simple/simple.go:191:6:staticcheck::S1040: type assertion to the same type: x already has type interface{ M() }
+simple/simple.go:192:6:staticcheck::S1040: type assertion to the same type: e[i*2+1] already has type interface{ M(int) error }
+simple/simple.go:193:6:staticcheck::S1040: type assertion to the same type: e[i*2+1] already has type interface {\n	M(int) error\n}
+simple/simple.go:196:6:staticcheck::S1040: type assertion to the same type: any(func() {}) already has type interface{}
+simple/simple.go:197:6:staticcheck::S1040: type assertion to the same type: any(func() {}) already has type any
+simple/simple.go:204:3:staticcheck::SA2000: should call wg[i*2+1].Add(i*2 + 1) before starting the goroutine to avoid a race
+simple/simple.go:207:3:staticcheck::SA2000: should call wg[0].Add(func() int { return 1 }()) before starting the goroutine to avoid a race
+simple/simple.go:213:2:staticcheck::SA2001: empty critical section
+simple/simple.go:217:2:staticcheck::SA2001: empty critical section
+simple/simple.go:225:2:staticcheck::SA3001: should not assign to t.b.N
+simple/simple.go:226:2:staticcheck::SA3001: should not assign to t.bs[i*2+1].N
+simple/simple.go:230:2:staticcheck::QF1003: could use tagged switch on x
+simple/simple.go:231:9:staticcheck::SA9003: empty branch
+simple/simple.go:233:5:staticcheck::QF1001: could apply De Morgan's law
+simple/simple.go:234:9:staticcheck::SA9003: empty branch
+simple/simple.go:234:12:staticcheck::QF1001: could apply De Morgan's law
+simple/simple.go:236:5:staticcheck::QF1001: could apply De Morgan's law
+simple/simple.go:237:9:staticcheck::SA9003: empty branch
+simple/simple.go:237:12:staticcheck::QF1001: could apply De Morgan's law
+simple/simple.go:237:12:staticcheck::SA4014: this condition occurs multiple times in this if/else if chain
+simple/simple.go:239:2:staticcheck::QF1003: could use tagged switch on a[i*2+1]
+simple/simple.go:240:9:staticcheck::SA9003: empty branch
+simple/simple.go:240:12:staticcheck::SA4014: this condition occurs multiple times in this if/else if chain
+simple/simple.go:242:2:staticcheck::QF1003: could use tagged switch on i
+simple/simple.go:243:9:staticcheck::SA9003: empty branch
+simple/simple.go:243:12:staticcheck::SA4014: this condition occurs multiple times in this if/else if chain
+simple/simple.go:250:6:staticcheck::SA4016: xs[i*2+1] | 0 always equals xs[i*2+1]
+simple/simple.go:251:6:staticcheck::SA4016: xs[i*2+1] & flagA always equals 0; flagA is defined as iota and has value 0, maybe flagA is meant to be 1 << iota?
+simple/simple.go:252:6:staticcheck::SA4016: xs[i]<<1 ^ 0 always equals xs[i] << 1
+simple/simple.go:253:6:staticcheck::SA4016: (i + 1) | 0 always equals (i + 1)
+simple/simple.go:254:6:staticcheck::SA4016: i * 2 & 0 always equals 0
+simple/simple.go:255:6:staticcheck::SA4016: gen[int, string](i) | flagA always equals gen[int, string](i); flagA is defined as iota and has value 0, maybe flagA is meant to be 1 << iota?
+simple/simple.go:259:2:staticcheck::SA4018: self-assignment of xs[i*2+1] to xs[i*2+1]
+simple/simple.go:260:2:staticcheck::SA4018: self-assignment of xs[i*2+1] to xs[i*2+1]
+simple/simple.go:262:2:staticcheck::SA4018: self-assignment of m[struct{ A int }{1}] to m[struct{ A int }{1}]
+simple/simple.go:267:6:staticcheck::SA4025: the integer division '2 / 3' results in zero
+simple/simple.go:268:10:staticcheck::SA4025: the integer division '2 / 3' results in zero
+simple/simple.go:274:2:staticcheck::SA4029: sort.StringSlice is a type, not a function, and sort.StringSlice(a) doesn't sort your values; consider using sort.Strings instead
+simple/simple.go:279:6:staticcheck::SA4030: math/rand.Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.Intn(1) therefore always returns 0
+simple/simple.go:280:6:staticcheck::SA4030: (*math/rand.Rand).Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.New(rand.NewSource(int64(2*3 + 1))).Intn(1) therefore always returns 0
+simple/simple.go:287:2:staticcheck::SA5001: should check error returned from fs[i*2+1]() before deferring f.Close()
+simple/simple.go:294:2:staticcheck::SA5001: should check error returned from gen[func(string) (*os.File, error), int](os.Open)() before deferring f.Close()
+static/static.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+static/static.go:20:2:staticcheck::QF1003: could use tagged switch on *p
+static/static.go:21:9:staticcheck::SA9003: empty branch
+static/static.go:23:2:staticcheck::QF1003: could use tagged switch on x.(int)
+static/static.go:24:9:staticcheck::SA9003: empty branch
+static/static.go:26:2:staticcheck::QF1003: could use tagged switch on xs[1:][0]
+static/static.go:27:9:staticcheck::SA9003: empty branch
+static/static.go:29:2:staticcheck::QF1003: could use tagged switch on m["a"].A
+static/static.go:30:9:staticcheck::SA9003: empty branch
+static/static.go:36:2:staticcheck::QF1002: could use tagged switch on *p
+static/static.go:40:2:staticcheck::QF1002: could use tagged switch on (*p)
+static/static.go:44:2:staticcheck::QF1003: could use tagged switch on (*p)
+static/static.go:45:9:staticcheck::SA9003: empty branch
+static/static.go:48:9:staticcheck::SA9003: empty branch
+static/static.go:54:2:staticcheck::SA4018: self-assignment of xs[pure(i)] to xs[pure(i)]
+static/static.go:55:2:staticcheck::SA4018: self-assignment of xs[len(xs)-1] to xs[len(xs)-1]
+static/static.go:56:2:staticcheck::SA4018: self-assignment of m[strings.ToLower("A")] to m[strings.ToLower("A")]
+static/static.go:57:2:staticcheck::SA4018: self-assignment of *p.p to *p.p
+static/static.go:58:2:staticcheck::SA4018: self-assignment of (*p).p to (*p).p
+static/static.go:59:2:staticcheck::SA4018: self-assignment of (xs[0]) to (xs[0])
+static/static.go:62:2:staticcheck::SA4018: self-assignment of i to i
+static/static.go:62:2:staticcheck::SA4018: self-assignment of p.xs to p.xs
+static/static.go:63:2:staticcheck::SA4018: self-assignment of xs[-i] to xs[-i]
+static/static.go:64:5:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+static/static.go:64:15:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+static/static.go:70:2:staticcheck::S1011: should replace loop with m[strings.ToLower(k)] = append(m[strings.ToLower(k)], src...)
+static/static.go:76:2:staticcheck::S1011: should replace loop with xs[len(xs)-1] = append(xs[len(xs)-1], src...)
+static/static.go:79:2:staticcheck::S1011: should replace loop with xs[i] = append(xs[i], src...)
+static/static.go:82:2:staticcheck::S1011: should replace loop with xs[0] = append(xs[0], xs[pure(i)]...)
+static/static.go:88:2:staticcheck::S1011: should replace loop with xs[1:][0] = append(xs[1:][0], src...)
+static/static.go:91:2:staticcheck::S1011: should replace loop with xs[i*2+1] = append(xs[i*2+1], src...)
+static/static.go:95:2:staticcheck::S1011: should replace loop with xs[i+1] = append(xs[i+1], src...)
+static/static.go:99:2:staticcheck::S1011: should replace loop with xs[i+1] = append(xs[i+1], append(src,\n	1, 2)...)
+static/static.go:106:2:staticcheck::S1001: should copy arrays using assignment instead of using a loop
+static/static.go:109:2:staticcheck::S1001: should copy arrays using assignment instead of using a loop
+static/static.go:112:2:staticcheck::S1001: should copy arrays using assignment instead of using a loop
+static/static.go:115:2:staticcheck::S1001: should copy arrays using assignment instead of using a loop
+static/static.go:118:2:staticcheck::S1001: should use copy(to, from[:]) instead of a loop
+static/static.go:121:2:staticcheck::S1001: should use copy(to[:], from) instead of a loop
+static/static.go:124:2:staticcheck::S1001: should copy arrays using assignment instead of using a loop
+static/static.go:127:2:staticcheck::S1001: should use copy(to[:], from) instead of a loop
+static/static.go:131:2:staticcheck::S1001: should use copy(to[:], from) instead of a loop
+static/static.go:137:18:staticcheck::S1019: should use make([]int, f()) instead
+static/static.go:138:18:staticcheck::S1019: should use make([]int, <-c) instead
+static/static.go:139:19:staticcheck::S1019: should use make([]int, n) instead
+static/static.go:140:18:staticcheck::S1019: should use make([]int, len(xs)) instead
+static/static.go:141:18:staticcheck::S1019: should use make([]int, xs[0]) instead
+static/static.go:143:18:staticcheck::S1019: should use make([]int, n *\n	2) instead
+static/static.go:145:18:staticcheck::S1019: should use make([]int, *&n) instead
+static/static.go:145:18:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+static/static.go:145:23:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+static/static.go:146:18:staticcheck::S1019: should use make([]int, len(xs[1:])) instead
+static/static.go:150:6:staticcheck::SA4030: math/rand.Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.Intn(1) therefore always returns 0
+static/static.go:151:6:staticcheck::SA4030: math/rand.Int31n(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.Int31n(1) therefore always returns 0
+static/static.go:152:6:staticcheck::SA4030: math/rand.Int63n(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.Int63n(1) therefore always returns 0
+static/static.go:153:6:staticcheck::SA4030: (*math/rand.Rand).Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r.Intn(1) therefore always returns 0
+static/static.go:154:6:staticcheck::SA4030: (*math/rand.Rand).Int31n(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r.Int31n(1) therefore always returns 0
+static/static.go:155:6:staticcheck::SA4030: (*math/rand.Rand).Int63n(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r.Int63n(1) therefore always returns 0
+static/static.go:156:6:staticcheck::SA4030: math/rand/v2.IntN(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.IntN(1) therefore always returns 0
+static/static.go:157:6:staticcheck::SA4030: math/rand/v2.N(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.N(1) therefore always returns 0
+static/static.go:158:6:staticcheck::SA4030: math/rand/v2.N(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.N[int64](1) therefore always returns 0
+static/static.go:159:6:staticcheck::SA4030: math/rand/v2.Uint64N(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.Uint64N(1) therefore always returns 0
+static/static.go:160:6:staticcheck::SA4030: math/rand/v2.Uint32N(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.Uint32N(1) therefore always returns 0
+static/static.go:161:6:staticcheck::SA4030: math/rand/v2.UintN(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.UintN(1) therefore always returns 0
+static/static.go:162:6:staticcheck::SA4030: math/rand/v2.Int64N(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.Int64N(1) therefore always returns 0
+static/static.go:163:6:staticcheck::SA4030: math/rand/v2.Int32N(n) generates a random value 0 <= x < n; that is, the generated values don't include n; r2.Int32N(1) therefore always returns 0
+static/static.go:164:6:staticcheck::SA4030: (*math/rand/v2.Rand).IntN(n) generates a random value 0 <= x < n; that is, the generated values don't include n; q.IntN(1) therefore always returns 0
+static/static.go:165:6:staticcheck::SA4030: (*math/rand/v2.Rand).Uint64N(n) generates a random value 0 <= x < n; that is, the generated values don't include n; q.Uint64N(1) therefore always returns 0
+static/static.go:166:6:staticcheck::SA4030: math/rand.Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; (rand.Intn)(1) therefore always returns 0
+static/static.go:167:6:staticcheck::SA4030: math/rand.Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; rand.Intn((1)) therefore always returns 0
+static/static.go:170:6:staticcheck::SA4030: (*math/rand.Rand).Intn(n) generates a random value 0 <= x < n; that is, the generated values don't include n; emb{r}.Intn(1) therefore always returns 0
+static/static.go:191:3:staticcheck::SA5001: should check error returned from s.open() before deferring f.Close()
+static/static.go:196:3:staticcheck::SA5001: should check error returned from i.Open() before deferring f.Close()
+static/static.go:201:3:staticcheck::SA5001: should check error returned from p() before deferring f.Close()
+static/static.go:206:3:staticcheck::SA5001: should check error returned from func() (*os.File, error) { return nil, nil }() before deferring f.Close()
+static/static.go:211:3:staticcheck::SA5001: should check error returned from os.Open() before deferring f.Close()
+static/static.go:216:3:staticcheck::SA5001: should check error returned from (os.Open)() before deferring f.Close()
+static/static.go:223:6:staticcheck::QF1005: could expand call to math.Pow
+static/static.go:224:6:staticcheck::QF1005: could expand call to math.Pow
+static/static.go:229:6:staticcheck::QF1005: could expand call to math.Pow
+static/static.go:231:6:staticcheck::QF1005: could expand call to math.Pow
+static/static.go:232:6:staticcheck::QF1005: could expand call to math.Pow
+static/static.go:233:6:staticcheck::S1030: should use (*bp).String() instead of string((*bp).Bytes())
+static/static.go:234:6:staticcheck::S1030: should use (*bb).String() instead of string((*bb).Bytes())
+static/static.go:235:6:staticcheck::S1030: should use (bp).String() instead of string((bp).Bytes())
+static/static.go:237:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+static/static.go:237:6:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+static/static.go:238:6:staticcheck::QF1009: probably want to use time.Time.Equal instead
+static/static.go:238:14:staticcheck::SA4001: *&x will be simplified to x. It will not copy x.
+static/static.go:242:9:staticcheck::QF1011: could omit type func(x struct {\n	// doc\n	A int // tail\n}) from declaration; it will be inferred from the right-hand side
+static/static.go:242:9:staticcheck::ST1023: should omit type func(x struct {\n	// doc\n	A int // tail\n}) from declaration; it will be inferred from the right-hand side
+static/static.go:246:9:staticcheck::QF1011: could omit type interface {\n	// doc M\n	M() // tail M\n\n	N()\n} from declaration; it will be inferred from the right-hand side
+static/static.go:246:9:staticcheck::ST1023: should omit type interface {\n	// doc M\n	M() // tail M\n\n	N()\n} from declaration; it will be inferred from the right-hand side
+static/static.go:254:9:staticcheck::QF1011: could omit type []struct {\n	A int /* c */\n} from declaration; it will be inferred from the right-hand side
+static/static.go:254:9:staticcheck::ST1023: should omit type []struct {\n	A int /* c */\n} from declaration; it will be inferred from the right-hand side
+static/static.go:257:9:staticcheck::QF1011: could omit type map[struct {\n	A int\n}]int from declaration; it will be inferred from the right-hand side
+static/static.go:257:9:staticcheck::ST1023: should omit type map[struct {\n	A int\n}]int from declaration; it will be inferred from the right-hand side
+static/static.go:260:9:staticcheck::QF1011: could omit type struct {\n	A string "//x"\n} from declaration; it will be inferred from the right-hand side
+static/static.go:260:9:staticcheck::ST1023: should omit type struct {\n	A string "//x"\n} from declaration; it will be inferred from the right-hand side
+static/static.go:262:6:staticcheck::S1003: should use strings.Contains(func() string {\n	// doc of x\n	var x int // tail of x\n\n	_ = x\n	type (\n		// doc of T\n		T int // tail of T\n	)\n	return ""\n}(), "a") instead
+static/static.go:291:3:staticcheck::QF1006: could lift into loop condition
+static/static.go:296:3:staticcheck::QF1006: could lift into loop condition
+static/static.go:301:3:staticcheck::QF1006: could lift into loop condition
+static/static.go:306:3:staticcheck::QF1006: could lift into loop condition
+static/static.go:306:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+static/static.go:311:3:staticcheck::QF1006: could lift into loop condition
+static/static.go:316:3:staticcheck::QF1006: could lift into loop condition
+static/static.go:321:3:staticcheck::QF1006: could lift into loop condition
+terms/terms.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+terms/terms.go:10:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to a
+terms/terms.go:13:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to !m
+terms/terms.go:16:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to x == y
+terms/terms.go:19:5:staticcheck::S1002: should omit comparison to bool constant, can be simplified to (b != false)
+terms/terms.go:19:14:staticcheck::S1002: should omit comparison to bool constant, can be simplified to b
+terms/terms.go:26:6:staticcheck::SA4016: a & 0 always equals 0
+terms/terms.go:27:6:staticcheck::SA4016: a | 0 always equals a
+terms/terms.go:28:6:staticcheck::SA4016: x ^ 0 always equals x
+terms/terms.go:29:6:staticcheck::SA4016: 'a' | 0 always equals 'a'
+terms/terms.go:30:9:staticcheck::SA4016: a ^ 0 always equals a
+terms/terms.go:30:16:staticcheck::SA4016: 3 & 0 always equals 0
+terms/terms.go:34:14:staticcheck::S1019: should use make(A) instead
+terms/terms.go:35:18:staticcheck::S1019: should use make([]int, n) instead
+terms/terms.go:37:21:staticcheck::S1019: should use make([]func(), n) instead
+terms/terms.go:42:6:staticcheck::SA4000: identical expressions on the left and right side of the '==' operator
+terms/terms.go:44:6:staticcheck::SA4000: identical expressions on the left and right side of the '&^' operator
+terms/terms.go:45:6:staticcheck::SA4000: identical expressions on the left and right side of the '&^' operator
+terms/terms.go:50:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+terms/terms.go:51:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+terms/terms.go:51:7:staticcheck::QF1001: could apply De Morgan's law
+terms/terms.go:52:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+terms/terms.go:53:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+terms/terms.go:53:7:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+terms/terms.go:54:6:staticcheck::SA4013: negating a boolean twice has no effect; is this a typo?
+terms/terms.go:54:8:staticcheck::QF1001: could apply De Morgan's law
+terms/terms.go:70:12:staticcheck::SA4014: this condition occurs multiple times in this if/else if chain
+terms/terms.go:78:12:staticcheck::SA4014: this condition occurs multiple times in this if/else if chain
+terms/terms.go:85:12:staticcheck::SA4014: this condition occurs multiple times in this if/else if chain
+terms/terms.go:92:12:staticcheck::SA4014: this condition occurs multiple times in this if/else if chain
+types/types.go:1:1:staticcheck::ST1000: at least one file in a package should have a package comment
+types/types.go:79:9:staticcheck::QF1011: could omit type func(int) string from declaration; it will be inferred from the right-hand side
+types/types.go:79:9:staticcheck::ST1023: should omit type func(int) string from declaration; it will be inferred from the right-hand side
+types/types.go:80:9:staticcheck::QF1011: could omit type struct {\n	A int\n} from declaration; it will be inferred from the right-hand side
+types/types.go:80:9:staticcheck::ST1023: should omit type struct {\n	A int\n} from declaration; it will be inferred from the right-hand side
+types/types.go:83:9:staticcheck::QF1011: could omit type interface {\n	M()\n} from declaration; it will be inferred from the right-hand side
+types/types.go:83:9:staticcheck::ST1023: should omit type interface {\n	M()\n} from declaration; it will be inferred from the right-hand side
+types/types.go:86:9:staticcheck::QF1011: could omit type G[int, string] from declaration; it will be inferred from the right-hand side
+types/types.go:86:9:staticcheck::ST1023: should omit type G[int, string] from declaration; it will be inferred from the right-hand side
+types/types.go:87:10:staticcheck::QF1011: could omit type [N*2 + 1]int from declaration; it will be inferred from the right-hand side
+types/types.go:87:10:staticcheck::ST1023: should omit type [N*2 + 1]int from declaration; it will be inferred from the right-hand side
+types/types.go:88:10:staticcheck::QF1011: could omit type struct {\n	// doc of A\n	A int // tail of A\n} from declaration; it will be inferred from the right-hand side
+types/types.go:88:10:staticcheck::ST1023: should omit type struct {\n	// doc of A\n	A int // tail of A\n} from declaration; it will be inferred from the right-hand side
+types/types.go:92:10:staticcheck::QF1011: could omit type func(\n	int,\n) string from declaration; it will be inferred from the right-hand side
+types/types.go:92:10:staticcheck::ST1023: should omit type func(\n	int,\n) string from declaration; it will be inferred from the right-hand side

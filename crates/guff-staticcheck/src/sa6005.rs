@@ -4,15 +4,15 @@
 
 use std::sync::OnceLock;
 
-use guff::ast::{BinaryExpr, CallExpr, Expr};
+use guff::ast::{CallExpr, Expr};
 use guff::node_mask;
 use guff::token::Token;
 use guff::walk::NodeRef;
-use guff_analysis::code::is_call_to_any;
+use guff_analysis::code::{is_call_to_any, unparen};
 use guff_analysis::passes::inspect;
-use guff_analysis::code;
 use guff_analysis::{match_pos, AnalysisResult, Analyzer, RunError, RunFn, Pass, Diagnostic, SuggestedFix, TextEdit};
 
+use crate::astutil::{call, ident, not, selector};
 use crate::render::render_node;
 
 fn is_to_lower_or_upper(pass: &Pass<'_>, call: &CallExpr) -> bool {
@@ -40,10 +40,10 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         if expr.op != Token::EQL && expr.op != Token::NEQ {
             return;
         }
-        let Expr::CallExpr(left) = expr.x.as_ref() else {
+        let Expr::CallExpr(left) = unparen(&expr.x) else {
             return;
         };
-        let Expr::CallExpr(right) = expr.y.as_ref() else {
+        let Expr::CallExpr(right) = unparen(&expr.y) else {
             return;
         };
         if !same_to_lower_or_upper(pass, left, right) {
@@ -54,13 +54,15 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         // v0.7.0 kept the message constant and negated only the edit, which
         // guff matched from 2026-08-27 until the 2.14.0 pin.
         let edit = (|| {
-            let (a, b) = (left.args.first()?, right.args.first()?);
-            let (at, bt) = (render_node(pass, a)?, render_node(pass, b)?);
-            let bang = if expr.op == Token::NEQ { "!" } else { "" };
+            let (a, b) = (unparen(left.args.first()?), unparen(right.args.first()?));
+            let mut with = call(selector(ident("strings"), "EqualFold"), vec![a.clone(), b.clone()]);
+            if expr.op == Token::NEQ {
+                with = not(with);
+            }
             Some(TextEdit {
                 pos: expr.x.pos().0 as u32,
                 end: expr.y.end().0 as u32,
-                new_text: format!("{bang}strings.EqualFold({at}, {bt})"),
+                new_text: render_node(pass, &with)?,
                 empty_non_nil: false,
             })
         })();

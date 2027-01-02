@@ -1,0 +1,9 @@
+package x
+
+import (
+	"io"
+
+	_ "example.com/m/a/internal/x/internal"
+)
+
+func F(err error) bool { return err == io.EOF }

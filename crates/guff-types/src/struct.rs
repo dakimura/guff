@@ -46,6 +46,11 @@ impl Struct {
         self.fields[i]
     }
 
+    /// The fields, in declaration order.
+    pub fn fields(&self) -> &[ObjectId] {
+        &self.fields
+    }
+
     /// The `i`'th field tag, or `""` if the field has no tag.
     pub fn tag(&self, i: usize) -> &str {
         if i < self.tags.len() {

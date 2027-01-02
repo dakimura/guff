@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Point Formula/guff.rb and the docs/INSTALL.md download example at a release.
+"""Point Formula/guff.rb and the versions in docs/INSTALL.md and docs/CI.md at a release.
 
     update_formula.py <repo-root> <version> <dir-with-*.tar.gz.sha256>
 
 <version> is without the leading "v". The .sha256 files are the ones
 release.yml uploads next to each tarball (`<sha>  guff_<ver>_<os>_<arch>.tar.gz`).
 Fails without writing anything if any of the four platforms is missing.
+
+In the docs the version the formula had before is replaced where it names something to
+install (vX, guff:X, guff_X_). A bare "guff X" says what a measurement was taken with
+and stays.
 """
 import pathlib
 import re
@@ -30,6 +34,11 @@ def main() -> int:
 
     formula = root / "Formula" / "guff.rb"
     s = formula.read_text()
+    m = re.search(r'version "([^"]+)"', s)
+    if not m:
+        print("Formula: no version line", file=sys.stderr)
+        return 1
+    old = m.group(1)
     s = re.sub(r'version "[^"]+"', f'version "{ver}"', s, count=1)
     for (os_, arch), sha in shas.items():
         # url "…/download/vX/guff_X_<os>_<arch>.tar.gz"  followed by its sha256 line
@@ -43,10 +52,11 @@ def main() -> int:
             return 1
     formula.write_text(s)
 
-    install = root / "docs" / "INSTALL.md"
-    t = install.read_text()
-    t = re.sub(r"releases/download/v[0-9][^/]*/guff_[0-9][^_]*_", f"releases/download/v{ver}/guff_{ver}_", t)
-    install.write_text(t)
+    # vX, guff:X (image) and guff_X_ (asset), whole versions only: 0.1.1 is not in 0.1.10.
+    pat = re.compile(r"(?:(?<=\bv)|(?<=guff:)|(?<=guff_))" + re.escape(old) + r"(?!\.?[0-9])")
+    for name in ("INSTALL.md", "CI.md"):
+        doc = root / "docs" / name
+        doc.write_text(pat.sub(ver, doc.read_text()))
     return 0
 
 

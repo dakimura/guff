@@ -1,0 +1,67 @@
+# Expected `--fix` result — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/fix/regen.sh goimports-siblings
+# Produced by running `golangci-lint run --fix` on compat/golden/cases/goimports-siblings/
+# and diffing the materialized tree before -> after.
+#
+# An absent file for a case means upstream's --fix changes nothing there, and
+# guff must change nothing either.
+# golangci-lint: 2.16.0
+
+--- a/globals/use.go
++++ b/globals/use.go
+@@ -1,5 +1,3 @@
+ package globals
+ 
+-import "os"
+-
+ var _ = Config.Name
+--- a/order/t.go
++++ b/order/t.go
+@@ -1,3 +1,5 @@
+ package order
+ 
++import "example.com/siblings/libb/lib"
++
+ var _ = lib.New()
+--- a/std/rand.go
++++ b/std/rand.go
+@@ -1,3 +1,5 @@
+ package std
+ 
++import mrand "math/rand"
++
+ var _ = mrand.Int()
+--- a/std/tmpl.go
++++ b/std/tmpl.go
+@@ -1,3 +1,5 @@
+ package std
+ 
++import "text/template"
++
+ var _ = template.New("")
+--- a/std/unused.go
++++ b/std/unused.go
+@@ -1,5 +1,5 @@
+ package std
+ 
+-import "text/template"
++import mrand "math/rand"
+ 
+ var _ = mrand.Int()
+--- a/tests/t.go
++++ b/tests/t.go
+@@ -1,3 +1,5 @@
+ package tests
+ 
++import "example.com/siblings/liba/lib"
++
+ var _ = lib.New()
+--- a/tests/u_test.go
++++ b/tests/u_test.go
+@@ -1,3 +1,5 @@
+ package tests
+ 
++import "example.com/siblings/libb/lib"
++
+ var _ = lib.New()

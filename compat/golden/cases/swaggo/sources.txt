@@ -1,2 +1,19 @@
 # The isolate fixture, so the two tiers cannot drift.
+#
+# All but bad.go are about the *line*. Upstream's formatter writes into the
+# buffer that `run` then compares its result with, so the line depends on how
+# the lengths of the comments change (see `overwritten` in
+# crates/guff-fmt/src/native/swaggo.rs).
 bad.go  compat/isolate/fixtures/swaggo/bad.go
+text_above.go     compat/isolate/fixtures/swaggo/text_above.go
+blank_above.go    compat/isolate/fixtures/swaggo/blank_above.go
+same_length.go    compat/isolate/fixtures/swaggo/same_length.go
+longer.go         compat/isolate/fixtures/swaggo/longer.go
+over_capacity.go  compat/isolate/fixtures/swaggo/over_capacity.go
+shorter.go        compat/isolate/fixtures/swaggo/shorter.go
+two_groups.go     compat/isolate/fixtures/swaggo/two_groups.go
+after_var.go      compat/isolate/fixtures/swaggo/after_var.go
+no_newline.go     compat/isolate/fixtures/swaggo/no_newline.go
+brackets.go       compat/isolate/fixtures/swaggo/brackets.go
+inside_body.go    compat/isolate/fixtures/swaggo/inside_body.go
+shapes_test.go    compat/isolate/fixtures/swaggo/shapes_test.go

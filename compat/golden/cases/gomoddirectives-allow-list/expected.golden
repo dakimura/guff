@@ -1,0 +1,10 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gomoddirectives-allow-list
+# Produced by running golangci-lint on compat/golden/cases/gomoddirectives-allow-list/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+go.mod:5:1:gomoddirectives::local replacement are not allowed: example.com/local
+go.mod:11:1:gomoddirectives::replacement are not allowed: example.com/not-listed

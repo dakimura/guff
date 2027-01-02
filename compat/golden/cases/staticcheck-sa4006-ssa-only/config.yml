@@ -1,0 +1,26 @@
+# Golden case: the four staticcheck checks that ask honnef's IR whether a value
+# has a use (SA4006, SA4009, SA4010, SA4017). guff builds go/ssa's IR and reads
+# it through guff-ssa's `irview`, which has the differences: partial lifting,
+# useless φs, blank stores, cells that go away. The fixture has one function or
+# more per difference.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+  settings:
+    staticcheck:
+      checks:
+        - SA4006
+        - SA4009
+        - SA4010
+        - SA4017
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m

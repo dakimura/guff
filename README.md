@@ -63,7 +63,7 @@ grafana, guff:           29s
 
 Same repository.
 Same config.
-101 linters at full parity; 14 partial.
+103 linters at full parity; 12 partial.
 ```
 
 ---
@@ -139,15 +139,17 @@ guff run ./...
 guff automatically reads:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```
 
 Compatibility:
 
-- ✅ 115 / 115 golangci-lint v2 linters implemented (101 at full parity, 14 partial)
+- ✅ 115 / 115 golangci-lint v2 linters implemented (103 at full parity, 12 partial)
 - ✅ Existing configurations supported
 - ✅ Multiple output formats
 - ✅ GitHub Actions annotations
@@ -271,6 +273,10 @@ guff cache status
 guff cache clean
 ```
 
+The type-checking part of the cache looks after itself: once a day guff drops
+entries unused for five days and brings the rest under 10 GB, spending at most
+about two seconds per run on it.
+
 Editors, pre-commit, lefthook: [`docs/EDITORS.md`](docs/EDITORS.md).
 
 ---
@@ -294,7 +300,7 @@ jobs:
         with:
           go-version: stable
 
-      - uses: dakimura/guff@v0.12.0
+      - uses: dakimura/guff@v0.12.1
         with:
           args: run --out-format=github-actions ./...
 ```
@@ -317,7 +323,7 @@ The official Docker image already includes Go.
 docker run --rm \
   -v "$PWD":/app \
   -w /app \
-  ghcr.io/dakimura/guff:0.12.0 \
+  ghcr.io/dakimura/guff:0.12.1 \
   run ./...
 ```
 
@@ -331,7 +337,7 @@ docker run --rm \
   -v "$(go env GOCACHE)":/root/.cache/go-build \
   -e GOMODCACHE=/go/pkg/mod \
   -e GOCACHE=/root/.cache/go-build \
-  ghcr.io/dakimura/guff:0.12.0 \
+  ghcr.io/dakimura/guff:0.12.1 \
   run ./...
 ```
 
@@ -344,8 +350,10 @@ guff supports existing `golangci-lint` configuration files.
 Search order:
 
 ```
-.golangci.yml
+.golangci.json
+.golangci.toml
 .golangci.yaml
+.golangci.yml
 .guff.yml
 .guff.yaml
 ```
@@ -393,15 +401,15 @@ v1 → v2: `guff migrate`.
 
 # Supported Linters
 
-guff implements the golangci-lint v2 linter set: 101 linters are at full
-parity and 14 are partial. Partial linters ship, but can diverge from
+guff implements the golangci-lint v2 linter set: 103 linters are at full
+parity and 12 are partial. Partial linters ship, but can diverge from
 golangci-lint on edge cases; see [`docs/COMPARE.md`](docs/COMPARE.md).
 
 Current compatibility:
 
 ```
 115 / 115 linters implemented
-101 full parity, 14 partial
+103 full parity, 12 partial
 ```
 
 Examples:

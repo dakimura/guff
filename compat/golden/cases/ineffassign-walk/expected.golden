@@ -1,0 +1,43 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh ineffassign-walk
+# Produced by running golangci-lint on compat/golden/cases/ineffassign-walk/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+walk/ranges.go:10:2:ineffassign::ineffectual assignment to k
+walk/ranges.go:17:2:ineffassign::ineffectual assignment to i
+walk/ranges.go:17:5:ineffassign::ineffectual assignment to j
+walk/ranges.go:24:2:ineffassign::ineffectual assignment to i
+walk/ranges.go:32:2:ineffassign::ineffectual assignment to s
+walk/ranges.go:40:2:ineffassign::ineffectual assignment to p
+walk/ranges.go:49:7:ineffassign::ineffectual assignment to k
+walk/ranges.go:62:3:ineffassign::ineffectual assignment to x
+walk/ranges.go:70:3:ineffassign::ineffectual assignment to n
+walk/ranges.go:75:2:ineffassign::ineffectual assignment to k
+walk/ranges.go:77:5:ineffassign::ineffectual assignment to v
+walk/ranges.go:78:12:ineffassign::ineffectual assignment to v
+walk/types.go:21:2:ineffassign::ineffectual assignment to r
+walk/types.go:29:2:ineffassign::ineffectual assignment to r
+walk/types.go:36:2:ineffassign::ineffectual assignment to a
+walk/types.go:45:2:ineffassign::ineffectual assignment to r
+walk/types.go:52:2:ineffassign::ineffectual assignment to a
+walk/types.go:58:2:ineffassign::ineffectual assignment to a
+walk/types.go:64:2:ineffassign::ineffectual assignment to a
+walk/types.go:72:2:ineffassign::ineffectual assignment to a
+walk/types.go:78:2:ineffassign::ineffectual assignment to a
+walk/types.go:84:2:ineffassign::ineffectual assignment to a
+walk/types.go:90:2:ineffassign::ineffectual assignment to a
+walk/types.go:91:2:ineffassign::ineffectual assignment to a
+walk/types.go:97:2:ineffassign::ineffectual assignment to a
+walk/types.go:98:2:ineffassign::ineffectual assignment to a
+walk/types.go:104:2:ineffassign::ineffectual assignment to a
+walk/types.go:105:2:ineffassign::ineffectual assignment to a
+walk/types.go:115:2:ineffassign::ineffectual assignment to later
+walk/types.go:124:2:ineffassign::ineffectual assignment to later
+walk/typeswitch.go:37:9:ineffassign::ineffectual assignment to x
+walk/typeswitch.go:51:9:ineffassign::ineffectual assignment to x
+walk/typeswitch.go:72:3:ineffassign::ineffectual assignment to x
+walk/typeswitch.go:82:10:ineffassign::ineffectual assignment to x
+walk/typeswitch.go:96:3:ineffassign::ineffectual assignment to x

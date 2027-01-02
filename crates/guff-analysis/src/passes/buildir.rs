@@ -2,16 +2,21 @@
 //!
 //! Port of `honnef.co/go/tools/internal/passes/buildir`.
 
+use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::sync::OnceLock;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use guff::ast::Expr;
 use guff_ssa::ids::FuncId;
 use guff_ssa::mode::BuilderMode;
 use guff_ssa::program::Program;
 use guff_ssa::ids::PackageId;
+use guff_ssa::irview::IrView;
 use guff_ssa::source::ExprValueIndex;
 use guff_ssa::ssautil::build_package_for_analysis;
+use guff_ssa::value::Value;
 use guff_types::PackageId as TypePackageId;
 
 use crate::analyzer::{AnalysisResult, Analyzer, RunError, RunFn};
@@ -32,10 +37,14 @@ pub struct BuildIrResult {
     expr_values: OnceLock<ExprValueIndex>,
     /// Built on first use — see [`Self::src_funcs_with_methods`].
     src_funcs_all: OnceLock<Vec<FuncId>>,
+    /// See [`Self::ir_src_funcs`].
+    ir_src_funcs: OnceLock<Vec<FuncId>>,
     /// Built on first use — see [`Self::expr_values_with_methods`].
     expr_values_all: OnceLock<ExprValueIndex>,
     /// Built on first use — see [`Self::call_sites`].
     call_sites: OnceLock<crate::callcheck::CallSites>,
+    /// The views asked for last, newest at the end — see [`Self::view`].
+    views: Arc<Mutex<VecDeque<(FuncId, Arc<IrView>)>>>,
     /// `GUFF_DEBUG_RSS` only: releases this program's bytes from the live
     /// SSA total when the last clone of the result is dropped.
     rss_live: Option<Arc<SsaLiveGuard>>,
@@ -77,8 +86,10 @@ impl BuildIrResult {
             src_funcs,
             expr_values: OnceLock::new(),
             src_funcs_all: OnceLock::new(),
+            ir_src_funcs: OnceLock::new(),
             expr_values_all: OnceLock::new(),
             call_sites: OnceLock::new(),
+            views: Arc::default(),
             rss_live: None,
         }
     }
@@ -101,6 +112,23 @@ impl BuildIrResult {
             .get_or_init(|| collect_src_funcs_with_methods(&self.prog, self.pkg))
     }
 
+    /// honnef's `buildir.IR.SrcFuncs`, which every staticcheck port walks:
+    /// [`Self::src_funcs_with_methods`] and the package initializer with the
+    /// literals written in it. `buildssa` collects declarations from the syntax
+    /// and so never sees `var cmd = &cobra.Command{Run: func(…) {…}}` or a
+    /// Ginkgo `var _ = Describe("…", func() {…})`; go/ir takes the list of
+    /// functions it created.
+    pub fn ir_src_funcs(&self) -> &[FuncId] {
+        self.ir_src_funcs.get_or_init(|| {
+            let mut funcs = self.src_funcs_with_methods().to_vec();
+            if let Some(init) = self.prog.packages.get(self.pkg).init {
+                funcs.push(init);
+                collect_anon_funcs(&self.prog, init, &mut funcs);
+            }
+            funcs
+        })
+    }
+
     /// Expression → SSA value index over [`Self::src_funcs`]. Shared by every
     /// analyzer that runs on this package, since the runner hands them all the
     /// same `Arc<BuildIrResult>`.
@@ -109,7 +137,7 @@ impl BuildIrResult {
             .get_or_init(|| ExprValueIndex::build(&self.prog, &self.src_funcs))
     }
 
-    /// [`Self::expr_values`] over [`Self::src_funcs_with_methods`].
+    /// [`Self::expr_values`] over [`Self::ir_src_funcs`].
     ///
     /// `expr_values` inherits whatever `buildir_src_methods` left in
     /// `src_funcs`, and outside a contextcheck run that is members only — so an
@@ -130,10 +158,10 @@ impl BuildIrResult {
     /// were previously absent.
     pub fn expr_values_with_methods(&self) -> &ExprValueIndex {
         self.expr_values_all
-            .get_or_init(|| ExprValueIndex::build(&self.prog, self.src_funcs_with_methods()))
+            .get_or_init(|| ExprValueIndex::build(&self.prog, self.ir_src_funcs()))
     }
 
-    /// Every resolved static call site in [`Self::src_funcs_with_methods`],
+    /// Every resolved static call site in [`Self::ir_src_funcs`],
     /// in walk order, with its rendered call-target name. Built once on first
     /// ask.
     ///
@@ -156,6 +184,67 @@ impl BuildIrResult {
         build: impl FnOnce() -> crate::callcheck::CallSites,
     ) -> &crate::callcheck::CallSites {
         self.call_sites.get_or_init(build)
+    }
+
+    /// Function `fid` as honnef's IR has it, for the checks that ask whether a
+    /// value has a use. See [`guff_ssa::irview`].
+    ///
+    /// Only the last few are kept: a check asks about one function after the
+    /// other, and a view can hold a copy of the body. Keeping all of them cost
+    /// nats-server 5% more memory.
+    pub fn view(&self, fid: FuncId) -> Arc<IrView> {
+        const KEEP: usize = 8;
+        let find = |views: &VecDeque<(FuncId, Arc<IrView>)>| {
+            views.iter().rev().find(|(f, _)| *f == fid).map(|(_, v)| v.clone())
+        };
+        if let Some(v) = find(&self.views.lock().expect("views lock")) {
+            return v;
+        }
+        let view = Arc::new(IrView::build(&self.prog, fid));
+        let mut views = self.views.lock().expect("views lock");
+        if views.len() == KEEP {
+            views.pop_front();
+        }
+        views.push_back((fid, view.clone()));
+        view
+    }
+
+    /// `fn.ValueForExpr(e)` in [`Self::view`] of the function that holds `e`,
+    /// methods included.
+    pub fn view_value(&self, e: &Expr) -> Option<(FuncId, Value)> {
+        let ev = self.expr_values_with_methods().get(e)?;
+        let view = self.view(ev.func);
+        let v = if view.is_split() { view.value_for_expr(e)? } else { ev.value };
+        Some((ev.func, view.resolve(v)))
+    }
+
+    /// Whether `ir.EnclosingFunction` finds `fid` for the syntax in it. It looks
+    /// the declaration up among the package's members, which a function named
+    /// `_` is not one of. From there it follows function literals only, so the
+    /// body of a range-over-func loop — a function of its own — counts as the
+    /// function around it, which knows nothing of the values inside, and a
+    /// literal in such a body is not found at all.
+    pub fn is_enclosing_func(&self, fid: FuncId) -> bool {
+        let mut f = self.prog.functions.get(fid);
+        loop {
+            if f.is_range_yield() {
+                return false;
+            }
+            match f.parent {
+                Some(p) => f = self.prog.functions.get(p),
+                None => return f.name != "_",
+            }
+        }
+    }
+
+    /// `fn.ValueForExpr(id)`, `isAddr` included, for an identifier by its node
+    /// id. (See [`Self::view_value`].)
+    pub fn view_ident(&self, id: u32) -> Option<(FuncId, Value, bool)> {
+        let ev = self.expr_values_with_methods().get_id(id)?;
+        let view = self.view(ev.func);
+        let (v, is_addr) =
+            if view.is_split() { view.value_for_id(id)? } else { (ev.value, ev.is_addr) };
+        Some((ev.func, view.resolve(v), is_addr))
     }
 }
 
@@ -203,8 +292,6 @@ fn collect_src_funcs_members_only(prog: &Program, pkg: PackageId) -> Vec<FuncId>
 /// Methods are absent from `Package.members`, so this is required for
 /// contextcheck on receivers like `(*ReadyChecker).IsReady` (helm).
 pub fn collect_src_funcs_with_methods(prog: &Program, pkg: PackageId) -> Vec<FuncId> {
-    use std::collections::HashSet;
-
     let mut seen = HashSet::new();
     let mut named: Vec<(String, FuncId)> = Vec::new();
     for (fid, f) in prog.functions.iter() {
@@ -269,7 +356,9 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
     let fset = pass.fset().clone();
     let timing = std::env::var_os("GUFF_DEBUG_CACHE").is_some();
     let t0 = timing.then(std::time::Instant::now);
-    // GLOBAL_DEBUG emits DebugRefs needed by ValueForExpr (SA4006/SA4031).
+    // GLOBAL_DEBUG emits DebugRefs needed by ValueForExpr (SA4006, SA4023,
+    // SA4031, SA9008) and by `guff_ssa::irview` (those, SA4009, SA4010, SA4017
+    // and SA9007).
     // When those checks are off, skip the extra IR — settings default to true
     // so unset bags (unit tests) stay conservative.
     let mut mode = if pass
@@ -282,10 +371,14 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
         BuilderMode::default()
     };
     // staticcheck builds honnef's IR, which fills a partial array literal in
-    // place (SA4006 then never reports `ar = [3]int{g()}`). The go/ssa
-    // linters that also read this IR (nilness, nilerr, unparam, …) see no
-    // difference there: indexing a local array addresses it either way.
+    // place (SA4006 then never reports `ar = [3]int{g()}`). Of the go/ssa
+    // linters that also read this IR, unusedwrite and unparam read those
+    // functions from `LiftNotes::go_ssa_body`.
+    // DEFERRED: nilness should too.
     mode |= BuilderMode::IR_IN_PLACE_PARTIAL_ARRAYS;
+    if pass.settings::<bool>("buildir_go_ssa_body").copied().unwrap_or(true) {
+        mode |= BuilderMode::KEEP_GO_SSA_BODY;
+    }
     // honnef's IR evaluates every element of a composite literal before the
     // one store of its `CompositeValue`; x/tools v0.52's go/ssa interleaves
     // the element stores with their evaluation. This IR is staticcheck's.

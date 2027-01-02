@@ -1,0 +1,4 @@
+package p
+
+// X is a variable.
+var X = 1

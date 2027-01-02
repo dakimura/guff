@@ -160,6 +160,35 @@ fn copylocks_ignores_sizeof_family() {
     );
 }
 
+/// What counts as a lock, how its path reads, and which expressions copy one.
+/// The full set of forms is golden case `govet-copylocks-shapes`; the two type
+/// errors here cannot be (golangci-lint reports nothing else for the package).
+#[test]
+fn copylocks_finds_locks_the_way_upstream_does() {
+    let dir = support::testdata("copylocks");
+    let stub = dir.join("stub/sync/mutex.go");
+    let pkg = support::typecheck_with_deps(
+        "copylocks",
+        &dir.join("shapes_unit.go"),
+        &[("sync", &stub)],
+    );
+    let messages = support::run_analyzer(copylocks_analyzer(), &pkg);
+    assert_eq!(
+        messages,
+        vec![
+            "array passes lock by value: S contains sync.Mutex",
+            "terms passes lock by value: A contains S contains sync.Mutex",
+            "terms passes lock by value: B contains ~struct{m sync.Mutex} contains sync.Mutex",
+            "approx passes lock by value: M contains ~sync.Mutex",
+            "assignment copies lock value to xs[0]: S contains sync.Mutex",
+            "assignment copies lock value to *dst: S contains sync.Mutex",
+            "assignment copies lock value to v: (S, bool) contains S contains sync.Mutex",
+            "range var m[\"k\"] copies lock: S contains sync.Mutex",
+        ],
+        "{messages:#?}"
+    );
+}
+
 #[test]
 fn copylocks_allows_pointer_param() {
     let dir = support::testdata("copylocks");
@@ -736,17 +765,21 @@ fn inline_exp_gate_reads_the_module_cache_declaration() {
     for (fixture, want) in [("inline_exp_modcache_old", 0), ("inline_exp_modcache_new", 1)] {
         let dir = support::testdata(fixture);
         let stub = dir.join("exp/maps/maps.go");
-        let pkg = support::typecheck_with_deps(
+        let mut pkg = support::typecheck_with_deps(
             "example.com/govet/inlineexpmodcache",
             &dir.join("bad.go"),
             &[("golang.org/x/exp/maps", &stub)],
         );
-        let messages = support::run_analyzer(inline_analyzer(), &pkg);
-        assert_eq!(
-            messages.len(),
-            want,
-            "{fixture}: expected {want} finding(s), got {messages:?}"
-        );
+        // The directory the load found, then `go list` when it found none.
+        for asked in ["load", "go list"] {
+            let messages = support::run_analyzer(inline_analyzer(), &pkg);
+            assert_eq!(
+                messages.len(),
+                want,
+                "{fixture} ({asked}): expected {want} finding(s), got {messages:?}"
+            );
+            support::forget_dep_dir(&mut pkg, "golang.org/x/exp/maps");
+        }
     }
 }
 
@@ -754,11 +787,13 @@ fn inline_exp_gate_reads_the_module_cache_declaration() {
 fn inline_flags_exp_maps_clone_type_param_gap() {
     let dir = support::testdata("inline_exp");
     let stub = dir.join("stub/golang.org/x/exp/maps/maps.go");
-    let pkg = support::typecheck_with_deps(
+    let mut pkg = support::typecheck_with_deps(
         "example.com/govet/inline_exp",
         &dir.join("bad.go"),
         &[("golang.org/x/exp/maps", &stub)],
     );
+    // No source to read and no module to ask: the table answers.
+    support::forget_dep_dir(&mut pkg, "golang.org/x/exp/maps");
     let messages = support::run_analyzer(inline_analyzer(), &pkg);
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert_eq!(
@@ -1795,8 +1830,8 @@ fn sigchanyzer_flags_unbuffered_notify() {
         "example.com/govet/sigchanyzer",
         &dir.join("bad.go"),
         &[
-            ("os/signal", &dir.join("stub/os/signal/signal.go")),
             ("os", &dir.join("stub/os/os.go")),
+            ("os/signal", &dir.join("stub/os/signal/signal.go")),
         ],
     );
     let messages = support::run_analyzer(sigchanyzer_analyzer(), &pkg);
@@ -1814,8 +1849,8 @@ fn sigchanyzer_allows_inline_make() {
         "example.com/govet/sigchanyzer/inlinemake",
         &dir.join("inline_make.go"),
         &[
-            ("os/signal", &dir.join("stub/os/signal/signal.go")),
             ("os", &dir.join("stub/os/os.go")),
+            ("os/signal", &dir.join("stub/os/signal/signal.go")),
         ],
     );
     assert!(support::run_analyzer(sigchanyzer_analyzer(), &pkg).is_empty());
@@ -1828,8 +1863,8 @@ fn sigchanyzer_allows_buffered_channel() {
         "example.com/govet/sigchanyzer/ok",
         &dir.join("ok.go"),
         &[
-            ("os/signal", &dir.join("stub/os/signal/signal.go")),
             ("os", &dir.join("stub/os/os.go")),
+            ("os/signal", &dir.join("stub/os/signal/signal.go")),
         ],
     );
     assert!(support::run_analyzer(sigchanyzer_analyzer(), &pkg).is_empty());

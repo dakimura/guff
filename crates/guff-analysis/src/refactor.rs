@@ -17,7 +17,9 @@
 //! consulted only for a dot import, where the question is not whether the
 //! package is in scope but whether *that name* is.
 
-use guff::ast::{Decl, File, ImportSpec};
+use guff::ast::{BlockStmt, Decl, File, ImportSpec, Stmt};
+use guff::position::Pos;
+use guff::walk::{self, NodeRef};
 use guff_types::arena::{ObjectArena, ObjectData, ObjectId, ScopeArena, ScopeId};
 use guff_types::api::Info;
 use guff_types::scope::{innermost, lookup_parent};
@@ -253,87 +255,182 @@ fn first_import_spec(gd: &guff::ast::GenDecl) -> Option<&ImportSpec> {
     })
 }
 
-/// The edits to remove `pos..end`, taking the whole line when the range has the
-/// line to itself.
+/// The edits that delete the statement `pos..end` of `file`, with the comments
+/// and the line that go with it; empty where upstream does not recognize the
+/// context (a labeled statement, an `else` branch, the communication of a
+/// `select` case, the `.(type)` of a type switch).
 ///
-/// Scoped port of `refactor.DeleteStmt`. Upstream spends ~150 lines deciding
-/// how much of the surrounding line goes with a statement, because it has to
-/// separate three cases that a `token.Pos` alone cannot: a sibling statement on
-/// the same line (`a(); b()`), a comment that belongs to the statement, and a
-/// comment that belongs to its neighbour. It does that with the parent node and
-/// the file's comment list.
-///
-/// This asks two questions of the text instead. The line goes when nothing but
-/// whitespace precedes the range on it, and nothing but whitespace or a `//`
-/// comment follows. Upstream is explicit that a trailing comment goes with its
-/// statement — "it removes whole lines like `stmt // comment`" — and declining
-/// there is not the safe choice it looks like: it strands the comment on a line
-/// whose code is gone.
-///
-/// A sibling statement (`a(); b()`) or an enclosing brace on the line is what
-/// makes upstream keep it, and those are what the whitespace test rejects.
-///
-/// DEFERRED: block comments around the range, and upstream's finer runs that
-/// trim *part* of a line's comments. Both need comment positions, which the
-/// analysis pipeline does not parse (see [`add_import_edits`]); declining is
-/// conservative for them because a `/* */` neighbour may not be the statement's.
-pub fn delete_with_line(file: &File, src: Option<&[u8]>, pos: u32, end: u32) -> Vec<TextEdit> {
-    let narrow = || {
-        vec![TextEdit {
-            pos,
-            end,
-            new_text: String::new(),
-            empty_non_nil: false,
-        }]
+/// Port of `refactor.DeleteStmt`. A statement alone on its lines takes the
+/// lines. When a piece of its parent is on the same line — `{`, `case x:`,
+/// `if`, `for` — only the statement goes, with the comments between the two.
+/// When a sibling is, the comments on that side stay: the syntax tree does not
+/// say on which side of the `;` they are.
+pub fn delete_stmt(pass: &Pass<'_>, file: &File, pos: u32, end: u32) -> Vec<TextEdit> {
+    let Some(src) = file_source(pass, file) else {
+        // A package that kept no source (unit tests): the statement alone.
+        return stmt_context(file, pos, end)
+            .map(|_| deletion(pos, end))
+            .into_iter()
+            .collect();
     };
-    let Some(src) = src else {
-        return narrow();
+    delete_stmt_in(file, src, pos, end)
+}
+
+fn deletion(pos: u32, end: u32) -> TextEdit {
+    TextEdit {
+        pos,
+        end,
+        new_text: String::new(),
+        empty_non_nil: false,
+    }
+}
+
+/// What `DeleteStmt` reads off the statement's parent. Offsets into the source.
+#[derive(Default)]
+struct StmtContext {
+    /// The parent's syntax before and after the statement, on any line.
+    around: Option<(usize, usize)>,
+    /// The end of the previous sibling and the start of the next one, on any
+    /// line.
+    prev: Option<usize>,
+    next: Option<usize>,
+}
+
+/// The context of the statement `pos..end`; `None` when its parent is not one
+/// `DeleteStmt` handles.
+fn stmt_context(file: &File, pos: u32, end: u32) -> Option<StmtContext> {
+    let (pos, end) = (Pos(i64::from(pos)), Pos(i64::from(end)));
+    let off = |p: Pos| usize::try_from(p.0 - file.file_start.0).unwrap_or(0);
+    let is_target = |s: &Stmt| s.pos() == pos && s.end() == end;
+    let is_boxed = |s: &Option<Box<Stmt>>| s.as_deref().is_some_and(is_target);
+    let in_list = |list: &[Stmt], before: Option<&Stmt>, around: (Pos, Pos)| {
+        let i = list.iter().position(is_target)?;
+        let prev = if i > 0 { Some(&list[i - 1]) } else { before };
+        Some(StmtContext {
+            around: Some((off(around.0), off(around.1))),
+            prev: prev.map(|s| off(s.end())),
+            next: list.get(i + 1).map(|s| off(s.pos())),
+        })
     };
+    let head = |from: Pos, body: &BlockStmt| StmtContext {
+        around: Some((off(from), off(body.lbrace))),
+        ..StmtContext::default()
+    };
+
+    let decl = file.decls.iter().find(|d| d.pos() <= pos && end <= d.end())?;
+    // `Some(None)`: found, in a context that is not handled.
+    let mut found: Option<Option<StmtContext>> = None;
+    walk::preorder_stack(walk::decl_ref(decl), &mut Vec::new(), |n, stack| {
+        if found.is_some() {
+            return false;
+        }
+        // A clause's list ends at the brace of the switch or select.
+        let clause_end = || match stack.last() {
+            Some(NodeRef::BlockStmt(b)) => b.rbrace,
+            _ => Pos(0),
+        };
+        found = match n {
+            NodeRef::BlockStmt(b) => {
+                if pos < b.lbrace || b.end() < end {
+                    return false;
+                }
+                in_list(&b.list, None, (b.lbrace, b.rbrace)).map(Some)
+            }
+            NodeRef::CaseClause(c) => in_list(&c.body, None, (c.colon, clause_end())).map(Some),
+            NodeRef::CommClause(c) if is_boxed(&c.comm) => Some(None),
+            NodeRef::CommClause(c) => {
+                in_list(&c.body, c.comm.as_deref(), (c.colon, clause_end())).map(Some)
+            }
+            NodeRef::ForStmt(f) if is_boxed(&f.init) || is_boxed(&f.post) => {
+                let mut ctx = head(f.for_, &f.body);
+                if let Some(cond) = &f.cond {
+                    if is_boxed(&f.init) {
+                        ctx.next = Some(off(cond.pos()));
+                    } else {
+                        ctx.prev = Some(off(cond.end()));
+                    }
+                }
+                Some(Some(ctx))
+            }
+            NodeRef::IfStmt(i) if is_boxed(&i.init) => Some(Some(head(i.if_, &i.body))),
+            NodeRef::IfStmt(i) if is_boxed(&i.else_) => Some(None),
+            NodeRef::SwitchStmt(s) if is_boxed(&s.init) => Some(Some(head(s.switch, &s.body))),
+            NodeRef::TypeSwitchStmt(s) if is_target(&s.assign) => Some(None),
+            NodeRef::TypeSwitchStmt(s) if is_boxed(&s.init) => Some(Some(head(s.switch, &s.body))),
+            NodeRef::LabeledStmt(l) if is_target(&l.stmt) => Some(None),
+            _ => None,
+        };
+        found.is_none()
+    });
+    found.flatten()
+}
+
+fn delete_stmt_in(file: &File, src: &[u8], pos: u32, end: u32) -> Vec<TextEdit> {
     let base = file.file_start.0;
-    let (Ok(start_off), Ok(end_off)) = (
+    let (Ok(start), Ok(stop)) = (
         usize::try_from(i64::from(pos) - base),
         usize::try_from(i64::from(end) - base),
     ) else {
-        return narrow();
+        return Vec::new();
     };
-    if end_off > src.len() || start_off > end_off {
-        return narrow();
+    if stop > src.len() || start > stop {
+        return Vec::new();
     }
-
-    // Back to the start of the line holding `pos`.
-    let line_start = src[..start_off]
-        .iter()
-        .rposition(|&b| b == b'\n')
-        .map_or(0, |i| i + 1);
-    // Forward to just past the newline ending the line holding `end`.
-    let rest = &src[end_off..];
-    let line_end = match rest.iter().position(|&b| b == b'\n') {
-        Some(i) => end_off + i + 1,
-        None => src.len(),
-    };
-    let trailing_end = if line_end > end_off && src[line_end - 1] == b'\n' {
-        line_end - 1
-    } else {
-        line_end
+    let Some(ctx) = stmt_context(file, pos, end) else {
+        return Vec::new();
     };
 
-    let before = &src[line_start..start_off];
-    let after = &src[end_off..trailing_end];
-    // A `//` comment after the statement belongs to it and goes with the line;
-    // anything else after it is code that must not.
-    let after_ok = match after.iter().position(|b| !b.is_ascii_whitespace()) {
-        None => true,
-        Some(i) => after[i..].starts_with(b"//"),
-    };
-    if !before.iter().all(u8::is_ascii_whitespace) || !after_ok {
-        return narrow();
+    // A line is named by the offset it starts at; the newline is its last byte.
+    let line = |off: usize| memchr::memrchr(b'\n', &src[..off.min(src.len())]).map_or(0, |i| i + 1);
+    let (start_line, stop_line) = (line(start), line(stop));
+    let line_end = memchr::memchr(b'\n', &src[stop..]).map_or(src.len(), |i| stop + i);
+
+    let left_syntax = ctx.around.map(|(l, _)| l).filter(|&l| line(l) == start_line);
+    let right_syntax = ctx.around.map(|(_, r)| r).filter(|&r| line(r) == stop_line);
+    let left_stmt = ctx.prev.filter(|&p| line(p) == start_line);
+    let right_stmt = ctx.next.filter(|&n| line(n) == stop_line);
+
+    // The comments on the statement's first and last lines, on either side of
+    // it. Only the ones next to the parent's syntax are ever looked at.
+    let (mut left_comments, mut right_comments) = (Vec::new(), Vec::new());
+    let has_slash = |b: &[u8]| memchr::memchr(b'/', b).is_some();
+    if (left_syntax.is_some() && left_stmt.is_none() && has_slash(&src[start_line..start]))
+        || (right_syntax.is_some() && right_stmt.is_none() && has_slash(&src[stop..line_end]))
+    {
+        for c in guff::scanner::comment_tokens(None, src) {
+            let (from, to) = (c.offset, c.offset + c.text.len());
+            if to <= start && line(to) == start_line {
+                left_comments.push((from, to));
+            } else if from >= stop && line(from) == stop_line {
+                right_comments.push((from, to));
+            }
+        }
     }
-    vec![TextEdit {
-        pos: u32::try_from(line_start as i64 + base).unwrap_or(pos),
-        end: u32::try_from(line_end as i64 + base).unwrap_or(end),
-        new_text: String::new(),
-        empty_non_nil: false,
-    }]
+
+    let left_edit = match (left_stmt, left_syntax) {
+        (Some(_), _) => start,
+        (None, Some(syntax)) => left_comments
+            .iter()
+            .map(|c| c.0)
+            .filter(|&from| from > syntax)
+            .min()
+            .map_or(start, |from| from.min(start)),
+        (None, None) => start_line,
+    };
+    let right_edit = match (right_stmt, right_syntax) {
+        (Some(_), _) => stop,
+        (None, Some(syntax)) => right_comments
+            .iter()
+            .map(|c| c.1)
+            .filter(|&to| to <= syntax)
+            .max()
+            .unwrap_or(stop),
+        // The newline stays when something else is left on the line.
+        (None, None) if left_syntax.is_some() || left_stmt.is_some() => line_end,
+        (None, None) => (line_end + 1).min(src.len()),
+    };
+    let at = |off: usize| u32::try_from(off as i64 + base).unwrap_or(pos);
+    vec![deletion(at(left_edit), at(right_edit))]
 }
 
 /// Where the first declaration's doc comment starts, read from the source text.
@@ -502,62 +599,62 @@ mod tests {
         );
     }
 
-    /// A statement alone on its line takes the line with it.
-    #[test]
-    fn delete_with_line_takes_the_whole_line() {
-        let src = "package p\n\nfunc f() {\n\tone()\n\ttwo()\n}\n";
-        let file = parse(src);
-        let at = src.find("one()").expect("in source");
+    /// Every deletion is written as the source with the statement between `«`
+    /// and `»`, and what is left of it.
+    fn delete(marked: &str) -> String {
+        let (before, rest) = marked.split_once('«').expect("«");
+        let (stmt, after) = rest.split_once('»').expect("»");
+        let wrap = |s: &str| format!("package p\n\nfunc f() {{\n{s}\n}}\n");
+        let src = wrap(&format!("{before}{stmt}{after}"));
+        let file = parse(&src);
         let base = file.file_start.0 as usize;
-        let edits = delete_with_line(
-            &file,
-            Some(src.as_bytes()),
-            (at + base) as u32,
-            (at + base + "one()".len()) as u32,
-        );
-        assert_eq!(apply(src, &file, &edits), "package p\n\nfunc f() {\n\ttwo()\n}\n");
+        let at = wrap("").len() - "\n}\n".len() + before.len() + base;
+        let edits = delete_stmt_in(&file, src.as_bytes(), at as u32, (at + stmt.len()) as u32);
+        if edits.is_empty() {
+            return "none".into();
+        }
+        let out = apply(&src, &file, &edits);
+        let body = &out[wrap("").len() - "\n}\n".len()..];
+        body.strip_suffix("\n}\n").unwrap_or(body).to_string()
     }
 
-    /// A sibling statement on the same line means the line stays: deleting it
-    /// would take the neighbour too.
+    /// The expectations are upstream's edits, read from golangci-lint 2.16.0's
+    /// json for the same shapes (golden case `govet-delete-stmt`).
     #[test]
-    fn delete_with_line_keeps_a_shared_line() {
-        let src = "package p\n\nfunc f() {\n\tone(); two()\n}\n";
-        let file = parse(src);
-        let at = src.find("one()").expect("in source");
-        let base = file.file_start.0 as usize;
-        let edits = delete_with_line(
-            &file,
-            Some(src.as_bytes()),
-            (at + base) as u32,
-            (at + base + "one()".len()) as u32,
-        );
-        assert_eq!(apply(src, &file, &edits), "package p\n\nfunc f() {\n\t; two()\n}\n");
-    }
-
-    /// A trailing comment goes with the statement it annotates.
-    ///
-    /// Upstream says so outright — "it removes whole lines like `stmt //
-    /// comment`" — and keeping the line is not the cautious choice it appears
-    /// to be: it leaves the comment behind explaining code that is gone.
-    /// `compat/fix` caught this as govet writing one line more than upstream,
-    /// after this test had been asserting the opposite.
-    #[test]
-    fn delete_with_line_takes_a_trailing_comment_with_the_line() {
-        let src = "package p\n\nfunc f() {\n\tone() // why\n\ttwo()\n}\n";
-        let file = parse(src);
-        let at = src.find("one()").expect("in source");
-        let base = file.file_start.0 as usize;
-        let edits = delete_with_line(
-            &file,
-            Some(src.as_bytes()),
-            (at + base) as u32,
-            (at + base + "one()".len()) as u32,
-        );
-        assert_eq!(
-            apply(src, &file, &edits),
-            "package p\n\nfunc f() {\n\ttwo()\n}\n"
-        );
+    fn delete_stmt_takes_what_upstream_takes() {
+        for (marked, want) in [
+            // Alone on its lines: the lines go, comments included.
+            ("\ta()\n\t«b()»\n\tc()", "\ta()\n\tc()"),
+            ("\ta()\n\t«b()» // why\n\tc()", "\ta()\n\tc()"),
+            ("\ta()\n\t/* x */ «b()» /* y */ // z\n\tc()", "\ta()\n\tc()"),
+            ("\ta()\n\t«b(\n\t)»\r\n\tc()", "\ta()\n\tc()"),
+            // A sibling on the line: the comments on its side stay.
+            ("\t«a()»; b()", "; b()"),
+            ("\ta(); «b()»\n\tc()", "\ta(); \n\tc()"),
+            ("\ta() /* x */; /* y */ «b()» // z\n\tc()", "\ta() /* x */; /* y */ \n\tc()"),
+            ("\ta(); «b()» /* x */; c()", "\ta();  /* x */; c()"),
+            // The parent's syntax on the line: the comments up to it go.
+            ("\t{ /* x */ «a()» /* y */ }", "\t{  }"),
+            ("\t{ «a()» // x\n\t}", "\t{ \n\t}"),
+            ("\t{ // x\n\t\t«a()» }", "\t{ // x\n }"),
+            ("\tswitch {\n\tcase x: «a()» /* y */ }", "\tswitch {\n\tcase x:  }"),
+            ("\tselect {\n\tcase <-c: «a()»; b()\n\t}", "\tselect {\n\tcase <-c: ; b()\n\t}"),
+            ("\tselect {\n\tcase <-c: /* x */ «a()»\n\t}", "\tselect {\n\tcase <-c: /* x */ \n\t}"),
+            ("\tif /* x */ «a()» /* y */; c {\n\t}", "\tif ; c {\n\t}"),
+            ("\tfor /* x */ «a()» /* y */; c; {\n\t}", "\tfor  /* y */; c; {\n\t}"),
+            ("\tfor ; c; /* x */ «a()» /* y */ {\n\t}", "\tfor ; c; /* x */  {\n\t}"),
+            ("\tfor ; ; /* x */ «a()» /* y */ {\n\t}", "\tfor ; ;  {\n\t}"),
+            ("\tswitch «a()»; {\n\t}", "\tswitch ; {\n\t}"),
+            // Inside a function literal, its own block counts.
+            ("\tfunc() { «a()» }()", "\tfunc() {  }()"),
+            // Contexts upstream does not edit.
+            ("L:\n\t«a()»", "none"),
+            ("\tselect {\n\tcase «<-c»:\n\t}", "none"),
+            ("\tif c {\n\t} else «{\n\t}»", "none"),
+            ("\tswitch «x.(type)» {\n\t}", "none"),
+        ] {
+            assert_eq!(delete(marked), want, "{marked:?}");
+        }
     }
 
     /// A blank line detaches a comment from the declaration below it, and a

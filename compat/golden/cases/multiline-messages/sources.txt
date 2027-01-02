@@ -1,0 +1,16 @@
+# Source files materialized into the case work dir before each run.
+# Format: <dest-name>  <repo-relative-source-path>   (two or more spaces between)
+critic/critic.go  crates/guff-lint/tests/testdata/multiline_messages/critic.go
+mixed/mixed.go  crates/guff-lint/tests/testdata/multiline_messages/mixed.go
+forbid/forbid.go  crates/guff-lint/tests/testdata/multiline_messages/forbid.go
+modern/modern.go  crates/guff-lint/tests/testdata/multiline_messages/modern.go
+dep/dep.go  crates/guff-lint/tests/testdata/multiline_messages/dep.go
+decls/decls.go  crates/guff-lint/tests/testdata/multiline_messages/decls.go
+suitehelper/suite_test.go  crates/guff-lint/tests/testdata/multiline_messages/suite_test.go
+testify/go.mod  compat/golden/cases/testifylint-mock/testify.go.mod
+testify/testify.go  crates/guff-style/tests/testdata/testifylint/stub/github.com/stretchr/testify/testify.go
+testify/mock/mock.go  crates/guff-style/tests/testdata/testifylint/stub/github.com/stretchr/testify/mock/mock.go
+testify/assert/assert.go  crates/guff-style/tests/testdata/testifylint/stub/github.com/stretchr/testify/assert/assert.go
+testify/require/require.go  crates/guff-style/tests/testdata/testifylint/stub/github.com/stretchr/testify/require/require.go
+testify/suite/suite.go  crates/guff-style/tests/testdata/testifylint/stub/github.com/stretchr/testify/suite/suite.go
+forbid/ungofmted.go  crates/guff-lint/tests/testdata/multiline_messages/ungofmted.go

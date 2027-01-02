@@ -1,0 +1,18 @@
+# Golden case: the modernize fixes that delete a statement with
+# refactor.DeleteStmt (forvar, waitgroupgo, errorsastype, testingcontext)
+# where it shares its line, forvar's `if x := x; cond` form, and the names
+# testingcontext takes for a test (`Test_foo` and `Test1`, not `Testfoo`).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - modernize
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
