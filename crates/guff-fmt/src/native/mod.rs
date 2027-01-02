@@ -105,6 +105,11 @@ pub struct NativeOptions {
     pub gci_local_module: Option<String>,
     /// Real path hint (goimports `-srcdir`).
     pub filename: String,
+    /// The source is known to be what gofmt prints for it, so gci and goimports
+    /// need not print it to find that out ([`Formatter::format_gofmted_or_defer`]).
+    ///
+    /// [`Formatter::format_gofmted_or_defer`]: crate::Formatter::format_gofmted_or_defer
+    pub gofmted: bool,
 }
 
 /// Role in B-10's shared skip-object parse (native gci, gofumpt, goimports).
@@ -167,7 +172,14 @@ pub fn format_shared(
 
     let wants_gofmt = matches!(goimports_plan, Some(goimports::ParsedOutcome::Gofmt))
         || matches!(gci_plan, Some(gci::SharedPlan::Gofmt | gci::SharedPlan::GofmtTwice));
-    let gofmt = if wants_gofmt {
+    let comments_at = |file: &guff::ast::File| -> Vec<guff::Pos> {
+        file.comments.iter().flat_map(|g| g.list.iter().map(|c| c.slash)).collect()
+    };
+    let written_at = gofumpt.map(|_| comments_at(&file));
+    let gofmted = [gci, gofumpt, goimports].into_iter().flatten().any(|o| o.gofmted);
+    let gofmt = if wants_gofmt && gofmted {
+        Some(src.to_vec())
+    } else if wants_gofmt {
         timing::timed(Stage::Gci, || go_format::source_parsed(&fset, &mut file).ok())
     } else {
         None
@@ -176,8 +188,12 @@ pub fn format_shared(
     // Printing sorted the imports of the shared tree, and moved the positions
     // of their comments with them. gofumpt's rules look at both and upstream
     // gives it an unsorted tree, so it only shares one the sort left alone: a
-    // file that gofmt prints back as it was.
-    let gofumpt_can_share = gofmt.as_deref().is_none_or(|out| out == src);
+    // file that gofmt prints back as it was, with no comment moved. The sort
+    // puts the comment of an import right behind its path, even if that takes
+    // it back over the one blank that gofmt writes there; `//x`, which gofumpt
+    // makes `// x`, then ends a line earlier than it does upstream.
+    let gofumpt_can_share = gofmt.as_deref().is_none_or(|out| out == src)
+        && written_at.is_none_or(|at| at == comments_at(&file));
 
     // goimports and gci both format once more than gofmt does.
     let wants_twice = matches!(goimports_plan, Some(goimports::ParsedOutcome::Gofmt))
@@ -323,5 +339,61 @@ mod tests {
         }
         // Each of them must have been compared, not deferred every time.
         assert!(gci > 100 && gofumpt > 100 && goimports > 100, "{gci} {gofumpt} {goimports}");
+    }
+
+    /// gci and goimports leave their gofmt out for a source that gofmt leaves
+    /// alone. That may not change an answer, and an unchanged answer of
+    /// `gofmt -s` has to mean an unchanged one of gofmt.
+    #[test]
+    fn gofmted_answers_match_the_full_ones() {
+        let cases = concat!(env!("CARGO_MANIFEST_DIR"), "/../../compat/fmt/cases");
+        let opts = NativeOptions {
+            filename: "p.go".into(),
+            gci_sections: vec!["standard".into(), "default".into(), "prefix(example.com)".into()],
+            local_prefixes: vec!["example.com".into()],
+            ..Default::default()
+        };
+        let gofmted = NativeOptions { gofmted: true, ..opts.clone() };
+        let (mut kept, mut changed) = ([0, 0], [0, 0]);
+        for case in std::fs::read_dir(cases).unwrap() {
+            let path = case.unwrap().path().join("input.go");
+            let Ok(input) = std::fs::read(&path) else { continue };
+            for src in [guff::format::source(&input), guff::format::source_simplified(&input)] {
+                let Ok(src) = src else { continue };
+                if guff::format::source_simplified(&src).unwrap() != src {
+                    continue;
+                }
+                let name = path.display();
+                assert_eq!(guff::format::source(&src).unwrap(), src, "{name}");
+                let shared = format_shared(&src, "p.go", Some(&gofmted), None, Some(&gofmted));
+                let shared = shared.unwrap_or_default();
+                let goimports = |o| goimports::format_outcome(&src, o).unwrap();
+                for (k, full, quick, shared) in [
+                    (0, gci::format(&src, &opts).ok(), gci::format(&src, &gofmted).ok(), shared.gci),
+                    (
+                        1,
+                        outcome_bytes(goimports(&opts)),
+                        outcome_bytes(goimports(&gofmted)),
+                        shared.goimports.map(|(out, _)| out),
+                    ),
+                ] {
+                    assert_eq!(quick, full, "{name}");
+                    assert!(shared.is_none() || shared == full, "{name}");
+                    if full.as_ref() == Some(&src) {
+                        kept[k] += 1;
+                    } else if full.is_some() {
+                        changed[k] += 1;
+                    }
+                }
+            }
+        }
+        assert!(kept.iter().all(|n| *n > 50) && changed.iter().all(|n| *n > 5), "{kept:?} {changed:?}");
+    }
+
+    fn outcome_bytes(outcome: goimports::FormatOutcome) -> Option<Vec<u8>> {
+        match outcome {
+            goimports::FormatOutcome::Formatted(out, _) => Some(out),
+            goimports::FormatOutcome::NeedsResolver => None,
+        }
     }
 }

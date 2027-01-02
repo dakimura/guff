@@ -228,6 +228,7 @@ fn format_inner_impl(
     let (outcome, basis) = analyze_parsed(&fset, &file, src, opts, alone)?;
     Ok(match outcome {
         ParsedOutcome::NeedsResolver => FormatOutcome::NeedsResolver,
+        ParsedOutcome::Gofmt if opts.gofmted => FormatOutcome::Formatted(src.to_vec(), basis),
         ParsedOutcome::Gofmt => {
             FormatOutcome::Formatted(gofmt_again(src, gofmt_parsed(&fset, &mut file)?)?, basis)
         },

@@ -41,6 +41,27 @@ pub struct Goimports {
 }
 
 impl Goimports {
+    /// `gofmted`: see [`Formatter::format_gofmted_or_defer`].
+    fn format_as(
+        &self,
+        filename: &str,
+        src: &[u8],
+        gofmted: bool,
+    ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
+        if !self.use_native() {
+            return self.format_subprocess(filename, src).map(|out| Some((out, Basis::Module)));
+        }
+        let opts = NativeOptions { gofmted, ..self.native_opts(filename) };
+        match native::goimports::format_outcome(src, &opts) {
+            Ok(FormatOutcome::Formatted(out, basis)) => Ok(Some((out, basis))),
+            Ok(FormatOutcome::NeedsResolver) => Ok(None),
+            Err(e) => match self.format_subprocess(filename, src) {
+                Ok(out) => Ok(Some((out, Basis::Module))),
+                Err(_) => Err(e),
+            },
+        }
+    }
+
     pub fn new(options: GoimportsOptions) -> Self {
         Self {
             options,
@@ -254,17 +275,15 @@ impl Formatter for Goimports {
         filename: &str,
         src: &[u8],
     ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
-        if !self.use_native() {
-            return self.format_subprocess(filename, src).map(|out| Some((out, Basis::Module)));
-        }
-        match native::goimports::format_outcome(src, &self.native_opts(filename)) {
-            Ok(FormatOutcome::Formatted(out, basis)) => Ok(Some((out, basis))),
-            Ok(FormatOutcome::NeedsResolver) => Ok(None),
-            Err(e) => match self.format_subprocess(filename, src) {
-                Ok(out) => Ok(Some((out, Basis::Module))),
-                Err(_) => Err(e),
-            },
-        }
+        self.format_as(filename, src, false)
+    }
+
+    fn format_gofmted_or_defer(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
+        self.format_as(filename, src, true)
     }
 
     fn format_deferred(&self, files: &[(&str, &[u8])]) -> Vec<Result<Vec<u8>, FormatError>> {

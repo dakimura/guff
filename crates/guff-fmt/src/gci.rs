@@ -22,7 +22,7 @@ use std::process::{Command, Stdio};
 use crate::native::{self, NativeOptions};
 use crate::fmt_cache::native_or_tool;
 use crate::runner::FormatError;
-use crate::Formatter;
+use crate::{Basis, Formatter};
 
 pub const NAME: &str = "gci";
 
@@ -167,27 +167,15 @@ impl Formatter for Gci {
     }
 
     fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
-        let out = if self.use_native() {
-            native::format(native::NativeKind::Gci, src, &self.native_opts(filename))?
-        } else {
-            // The binary leaves a file with at most one import as it is;
-            // golangci-lint's wrapper formats every file (`native::gci`).
-            let out = self.format_subprocess(filename, src)?;
-            native::format(native::NativeKind::Gofmt, &out, &NativeOptions {
-                filename: filename.to_string(),
-                ..Default::default()
-            })?
-        };
+        self.format_as(filename, src, false)
+    }
 
-        if self.options.no_inline_comments || self.options.no_prefix_comments {
-            Ok(strip_import_comments(
-                &out,
-                self.options.no_inline_comments,
-                self.options.no_prefix_comments,
-            ))
-        } else {
-            Ok(out)
-        }
+    fn format_gofmted_or_defer(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
+        self.format_as(filename, src, true).map(|out| Some((out, Basis::Source)))
     }
 
     fn refuses(&self, filename: &str, src: &[u8], formatted: &[u8]) -> Option<String> {
@@ -219,6 +207,37 @@ impl Formatter for Gci {
 }
 
 impl Gci {
+    /// `gofmted`: see [`Formatter::format_gofmted_or_defer`].
+    fn format_as(
+        &self,
+        filename: &str,
+        src: &[u8],
+        gofmted: bool,
+    ) -> Result<Vec<u8>, FormatError> {
+        let out = if self.use_native() {
+            let opts = NativeOptions { gofmted, ..self.native_opts(filename) };
+            native::format(native::NativeKind::Gci, src, &opts)?
+        } else {
+            // The binary leaves a file with at most one import as it is;
+            // golangci-lint's wrapper formats every file (`native::gci`).
+            let out = self.format_subprocess(filename, src)?;
+            native::format(native::NativeKind::Gofmt, &out, &NativeOptions {
+                filename: filename.to_string(),
+                ..Default::default()
+            })?
+        };
+
+        if self.options.no_inline_comments || self.options.no_prefix_comments {
+            Ok(strip_import_comments(
+                &out,
+                self.options.no_inline_comments,
+                self.options.no_prefix_comments,
+            ))
+        } else {
+            Ok(out)
+        }
+    }
+
     fn format_subprocess(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
         let bin = self.binary.as_deref().unwrap_or("gci");
         let temp = stage_temp(filename, src)?;

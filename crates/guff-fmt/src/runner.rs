@@ -985,11 +985,21 @@ fn format_src(
 ) -> Result<(PartialLines, Basis), FormatError> {
     use crate::timing::{self, Stage};
 
+    // gofmt goes first when it is in the set. Most files are as it prints them,
+    // and for those gci and goimports need not print the file again only to
+    // find the same (PERF_TASKS_V9 §V9-153). An error waits for its turn: the
+    // one of the first formatter of the list is the one to report.
+    let mut gofmt = formatters.iter().position(|f| f.vouches_for_gofmt()).map(|i| {
+        let out = timing::timed(Stage::Format, || formatters[i].format_or_defer(path_str, src));
+        (i, out)
+    });
+    let gofmted = matches!(&gofmt, Some((_, Ok(Some((out, _))))) if out == src);
+
     // Prefer a shared skip-object parse when two or more of native gci,
     // gofumpt and goimports are in the set (B-10 parse share, V9-94). Other formatters still run on `src`. Its
     // stages time themselves from inside (`Stage::SharedParse` / `Gci` /
     // `Gofumpt`), so there is no wrapper timer here to nest with them.
-    let shared = try_shared_gci_gofumpt(formatters, path_str, src);
+    let shared = try_shared_gci_gofumpt(formatters, path_str, src, gofmted);
 
     let mut out = Vec::with_capacity(formatters.len());
     let mut all = Basis::Source;
@@ -999,7 +1009,16 @@ fn format_src(
             all = all.max(basis);
             continue;
         }
-        let formatted = timing::timed(Stage::Format, || formatter.format_or_defer(path_str, src))?;
+        let formatted = match gofmt.take_if(|(k, _)| *k == i) {
+            Some((_, formatted)) => formatted,
+            None => timing::timed(Stage::Format, || {
+                if gofmted {
+                    formatter.format_gofmted_or_defer(path_str, src)
+                } else {
+                    formatter.format_or_defer(path_str, src)
+                }
+            }),
+        }?;
         let Some((formatted, basis)) = formatted else {
             out.push((i, None));
             all = Basis::Module;
@@ -1022,6 +1041,7 @@ fn try_shared_gci_gofumpt(
     formatters: &[Box<dyn Formatter>],
     path_str: &str,
     src: &[u8],
+    gofmted: bool,
 ) -> Option<Vec<Option<(Vec<i64>, Basis)>>> {
     use crate::native::SharedSkipObject;
 
@@ -1041,6 +1061,9 @@ fn try_shared_gci_gofumpt(
     let participants = [&gci, &gofumpt, &goimports].into_iter().flatten().count();
     if participants < 2 {
         return None;
+    }
+    for (_, o) in [&mut gci, &mut gofumpt, &mut goimports].into_iter().flatten() {
+        o.gofmted = gofmted;
     }
     let out = crate::native::format_shared(
         src,
@@ -1303,6 +1326,10 @@ mod tests {
             ("gcionly.go", "package p\n\nimport (\n\t\"example.com/m/q\"\n\t\"fmt\"\n)\n\nfunc J() { fmt.Println(q.Q) }\n"),
             ("single.go", "package p\n\nimport \"fmt\"\n\nfunc K()  { fmt.Println( 1 ) }\n"),
             ("noimports.go", "package p\n\nfunc L()   {\n  var x  = 1\n  _ = x\n}\n"),
+            // The `//` is without a space, and a path without a dot stands in the
+            // group below.
+            ("comment.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"os\" //needed for args\n\n\t\"corp/lib\"\n)\n\nfunc O() { fmt.Println(os.Args, lib.X) }\n"),
+            ("simplify.go", "package p\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc N() { fmt.Println([][]int{[]int{1}}, os.Args) }\n"),
             ("fumpt.go", "package p\n\nimport (\n\t\"fmt\"\n)\n\nfunc M() {\n\n\tvar (\n\t\ta = 1\n\t)\n\tfmt.Println(a)\n}\n"),
         ];
         let gci = || -> Box<dyn Formatter> {
@@ -1317,11 +1344,15 @@ mod tests {
                 local_prefixes: vec!["example.com/m".into()],
             }))
         };
+        let gofmt = || -> Box<dyn Formatter> { Box::new(crate::Gofmt::default()) };
         let sets: Vec<Vec<Box<dyn Formatter>>> = vec![
             vec![gci(), gofumpt(), goimports()],
             vec![goimports(), gci()],
             vec![gofumpt(), goimports()],
             vec![gci(), gofumpt()],
+            vec![gci(), gofmt()],
+            vec![gofmt(), goimports()],
+            vec![gci(), gofmt(), gofumpt(), goimports()],
         ];
         for (name, src) in shapes {
             let path = dir.path().join("p").join(name);

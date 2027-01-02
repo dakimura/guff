@@ -1,0 +1,34 @@
+# Golden case: gofumpt next to gci, with a comment behind an import.
+#
+# guff formats with both from one parse. gci's answer ends in gofmt, which sorts
+# the imports of the tree and moves their comments up to the path; gofumpt has to
+# judge the tree as it was written, as it does upstream. Given the moved one it
+# took `"corp/lib"` for an import of a later group and reported one line early.
+#
+# kept, named: `//x` becomes `// x` and reaches into the next line, so the group
+#              below counts as the same one.
+# joined:      the comment is as gofumpt wants it, and `"corp/lib"` does count as
+#              of a later group. Rewriting the groups drops the comment (the fix
+#              tier), upstream as here.
+# quiet:       nothing to do.
+version: "2"
+
+linters:
+  default: none
+
+formatters:
+  enable:
+    - gci
+    - gofumpt
+  settings:
+    gofumpt:
+      # Not the module's own, whose packages are never taken for std.
+      module-path: other
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
