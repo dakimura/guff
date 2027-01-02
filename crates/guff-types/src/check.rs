@@ -323,7 +323,11 @@ pub struct WorkerOverlays {
 /// structs that no longer compare identical — and `index_expr` learning to
 /// instantiate `T[A]` in expression position, which turns a cached `invalid`
 /// into a real type.
-pub const SEED_OVERLAY_SCHEMA: u32 = 7;
+///
+/// 7 → 8: a type declared by an instance of a type still being declared
+/// (`type Bar[Q any] Foo[Q]`) was cached with an invalid underlying, and its
+/// right-hand side is now kept.
+pub const SEED_OVERLAY_SCHEMA: u32 = 8;
 
 /// On-disk envelope wrapping a [`WorkerOverlays`] payload with a schema tag,
 /// so [`WorkerOverlays::decode`] can reject stale/foreign blobs up front

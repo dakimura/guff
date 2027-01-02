@@ -42754,6 +42754,8 @@ e2e は `cli_test.rs` の `cli_run_reports_type_errors_in_files_given_as_argumen
      100 個が待つ形で 7.0 GB・4 秒になった。共有すると 26 MB・0.01 秒。
    - 終わらない展開（必ずエラーになるプログラム）は、そうと分かった後は 1 回につき 100 instance で止める（`MAX_ENDLESS`）。
      待っている型と組み合わさると、宣言 4 つで 9 秒かかる形があった。残りは使うときに展開する。
+   - 依存 package の型は `$GUFF_CACHE/seed` に残り、鍵に guff の版は入らない。`SEED_OVERLAY_SCHEMA` を 8 に上げた。上げないと、
+     更新した後も依存の `Bar` は壊れたままになる。
 2. **generic 関数を generic 関数に渡す `f(g)`**: 推論した型引数の signature に、型パラメータの一覧が残っていた。上流の `infer` は、
    もう generic でない signature から一覧を外す（go.dev/issue/59953）。
 3. **`const` の中の関数リテラルの `iota`**: 本体は後で検査するので、リテラルを見た時点の値を渡す（go.dev/issue/22345）。
