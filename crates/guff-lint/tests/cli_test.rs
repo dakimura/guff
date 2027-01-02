@@ -3650,7 +3650,11 @@ issues:\n  max-same-issues: 0\n  max-issues-per-linter: 0\n  uniq-by-line: false
                 .env("GUFF_CACHE", root.join("guff-cache"))
                 .output()
                 .expect("spawn guff run");
-            let stdout = String::from_utf8_lossy(&out.stdout).replace('\\', "/");
+            let mut stdout = String::from_utf8_lossy(&out.stdout).replace('\\', "/");
+            if cfg!(windows) {
+                // `PathShortener` leaves the separator there: `at \a\a.go:4:2`.
+                stdout = stdout.replace(" at /a/a.go:", " at a/a.go:");
+            }
             let mut got: Vec<&str> =
                 stdout.lines().filter(|l| l.starts_with("a/a") && !l.ends_with(": undefined: nope)")).collect();
             if *name == "directory" {
