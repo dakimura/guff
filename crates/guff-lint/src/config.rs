@@ -382,7 +382,7 @@ pub struct RunConfig {
     #[serde(default)]
     pub concurrency: Option<i32>,
     #[serde(default, rename = "issues-exit-code")]
-    pub issues_exit_code: Option<i32>,
+    pub issues_exit_code: Option<i64>,
     #[serde(default, rename = "modules-download-mode")]
     pub modules_download_mode: Option<String>,
     /// golangci-lint's lock against a second instance. guff takes none, so

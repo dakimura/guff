@@ -42657,3 +42657,19 @@ golden: `typecheck-syntax`・`-testfile`・`-line`・`-cgo`・`-lexical`、`type
 `break` のラベル）、受け手の数が違うメソッドと本体の無い generic メソッド（型エラー側の位置と件数）、`vendor/` と module cache の依存、ファイル引数での型エラー（上流は `# command-line-arguments` を捨てて
 go/types の行を出す。guff は捨てない）、`a [a.test]` と、`a` を import する `b` の両方が root のときにどちらが残るか。
 依存の報告はキャッシュに cwd からの相対パスで入るので、別のディレクトリから 2 回目を実行すると前のパスのまま出る（main から）。
+
+### 2027-01-02（続き）— `run` の整数フラグを Go の int として読む
+
+`--issues-exit-code`・`--max-issues-per-linter`・`--max-same-issues` は上流では pflag の int（`strconv.ParseInt(s, 0, 64)`）。
+guff は 10 進の i32 で読んでいたので、`--issues-exit-code=010` は 8 でなく 10 で終わり、`08` を通し、`0x2`・`1_000`・
+int32 を超える値・空白区切りの負の数（`--max-same-issues -1`）は終了コード 3 で断っていた。
+
+- 終了コードは下位 8 bit だけが残る（4294967298 → 2）。設定の `run.issues-exit-code` も i32 に丸めていて 255 になっていたので、i64 で読む。
+- 大きい `-j`／`run.concurrency`: `-j 100000` は panic（スレッドを作れない）、設定の `2147483648` はスレッドを作り続けて
+  終わらなかった。worker 数は 256（CPU がそれより多ければ CPU の数）で切る。
+
+測定（2.16.0）: フラグと設定の 287 形で、一致しなかったのが 118 から 11 に減った（118 のうち 15 は大きい並列数で、
+main の guff では危険なので走らせていない）。残る 11 は、上流がスレッドを作れずに落ちる、`procresize` で fatal になる、
+または 20 秒で終わらない並列数で、guff は普通に走る。
+
+e2e は `run_flags_test.rs`（golden はフラグを渡せない）。
