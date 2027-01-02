@@ -5321,6 +5321,32 @@ goimports を自分の設定で有効にしているのは、この中では kub
 
 **残り**: COMPAT-HARDENING の同日の項。
 
+### V9-152 — `run.concurrency: 0` で、解析を 1 スレッドで動かすのをやめる（**完了 / 2027-01-02。grafana の repo 設定・`--no-cache` で wall 8.8s → 3.4s**）
+
+`concurrency: 0` は golangci-lint の既定値で、「CPU を全部使う」という意味です（`commands/run.go` は 0 なら `runtime.GOMAXPROCS` を呼ばず、負の数は `GOMAXPROCS` が無視します）。guff は設定に書かれた `0` を「ワーカー 0 本」と読み、`workers <= 1` の直列の経路に入っていました。`-j 0` も同じです。設定に書いていない repo は `None` なので影響がありません。corpus でこう書いているのは grafana だけです。
+
+**直し方**
+- `guff-runner` の `worker_count`: `Some(0)` を `None` と同じに扱います。
+- `-j`: 上流と同じ Go の int として読みます（`-1`・`0x2`・`010`・`1_0`）。main は負の数・`0x2`・`1_0` を使い方のエラーにし、`010` を 10 と読んでいました（上流は 8）。
+
+**実測**（開発機 10 core、grafana の repo 設定、`--no-cache`、main と交互に各 4 回の中央値）:
+
+| | main | 新 |
+|---|---|---|
+| wall | 8.80s | 3.45s |
+| CPU（user+sys） | 13.4s | 19.7s |
+| instructions | 169.5G | 170.2G |
+| cycles | 51.5G | 66.8G |
+| peak RSS | 3460 MiB | 3516 MiB |
+
+仕事量（instructions）は同じです。CPU 時間と cycles は増えます。並列にした分、遅いコアとメモリの取り合いが加わるためと見ていますが、切り分けてはいません。
+
+**同一性**: grafana の出力は main とバイト単位で同じ（repo 設定のまま 252 行、件数の上限なしで 459 行）。`-j` の 15 形と設定の 3 形で、終了コードは 2.16.0 と同じ。
+
+**見つけ方**: corpus の全 repo の wall と user を並べ、CPU の割に wall が長い repo を見ました。instructions だけを見ていると、この種の無駄は出ません。
+
+**残り**: `--issues-exit-code`・`--max-issues-per-linter`・`--max-same-issues` も上流では Go の int ですが、guff は 10 進だけを受けます（コードを読んだだけで、上流とは比べていません）。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

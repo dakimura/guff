@@ -195,7 +195,7 @@ a warning and that linter's defaults, where golangci-lint refuses to start.
 | `run.allow-parallel-runners` / `allow-serial-runners` | ✅ | Nothing to do: guff takes no lock. The flags are accepted too. |
 | `run.go` | ✅ | Type-checker language version and gofumpt `-lang`. As in golangci-lint, a value that is not a version, or is newer than the Go the matching golangci-lint release was built with, is an error; so is a newer `go`/`toolchain` line in go.mod when `run.go` is unset. |
 | `run.timeout` | ✅ | No limit by default, like golangci-lint v2. |
-| `run.concurrency` | ✅ | Same as `-j`. |
+| `run.concurrency` | ✅ | Same as `-j`. `0` (the default) or less means every CPU. |
 | `run.issues-exit-code` | ✅ | |
 | `run.modules-download-mode` | ✅ | Passed to go as `-mod=<mode>` (`mod` / `readonly` / `vendor`). |
 | `run.relative-path-mode` | ✅ | |

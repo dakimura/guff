@@ -21,7 +21,7 @@ pub struct RunnerOptions {
     /// Worker count for the action DAG (`-j` / `run.concurrency`).
     ///
     /// Ignored when [`Self::sequential`] is true or when set to `Some(1)`.
-    /// `None` uses [`std::thread::available_parallelism`].
+    /// `None` and `Some(0)` use [`std::thread::available_parallelism`].
     pub concurrency: Option<usize>,
     /// After analysis, drop syntax and type artifacts from non-root packages.
     ///
