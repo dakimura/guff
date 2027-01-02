@@ -162,8 +162,9 @@ struct SumTypeDecl {
     /// `tspec.Pos()` (the type name) in the analysis `FileSet`. Invalid for a
     /// definition rebuilt from an imported fact, as upstream's `token.NoPos`.
     pos: Pos,
-    /// `fset.Position(pos).String()` — the file by its full path; shortened
-    /// only when the message is built.
+    /// `fset.Position(pos).String()` — the file by its full path. The
+    /// `PathShortener` of the run cuts the working directory off; the message
+    /// is cached, and the next run may be in another one.
     location: String,
 }
 
@@ -174,24 +175,6 @@ struct SumTypeDef {
     iface: TypeId,
     /// Variant TypeName objects.
     variants: Vec<ObjectId>,
-}
-
-/// golangci-lint's `PathShortener` processor, which rewrites the text of every
-/// issue: the working directory (symlinks resolved, `fsutils.Getwd`) followed
-/// by `/`, then the bare directory, are removed wherever they appear. A path
-/// that does not spell the resolved directory — `/tmp/...` on macOS, where
-/// `/tmp` is a symlink — stays absolute, as it does upstream.
-fn shorten_paths(text: &str) -> String {
-    static WD: OnceLock<Option<String>> = OnceLock::new();
-    let wd = WD.get_or_init(|| {
-        let wd = std::env::current_dir().ok()?;
-        let wd = std::fs::canonicalize(&wd).unwrap_or(wd);
-        wd.to_str().map(str::to_string)
-    });
-    let Some(wd) = wd else {
-        return text.to_string();
-    };
-    text.replace(&format!("{wd}/"), "").replace(wd.as_str(), "")
 }
 
 /// `findSumTypeDecls`: every `GenDecl` documented by a `//sumtype:decl` line,
@@ -789,12 +772,12 @@ fn check_switch(
     names.sort();
     pending.push((
         swtch.switch.0 as u32,
-        shorten_paths(&format!(
+        format!(
             "exhaustiveness check failed for sum type \"{}\" (from {}): missing cases for {}",
             def.decl.type_name,
             def.decl.location,
             names.join(", ")
-        )),
+        ),
     ));
 }
 

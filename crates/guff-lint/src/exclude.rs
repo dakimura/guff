@@ -1593,7 +1593,16 @@ pub fn process_diagnostics(
 fn shortener_wd() -> Option<String> {
     let wd = std::env::current_dir().ok()?;
     let wd = std::fs::canonicalize(&wd).unwrap_or(wd);
-    Some(wd.to_str()?.to_string())
+    Some(without_verbatim_prefix(wd.to_str()?).to_string())
+}
+
+/// `C:\m` for the `\\?\C:\m` that `canonicalize` returns on Windows: no path in a
+/// message has the prefix, nor has what Go's `EvalSymlinks` returns.
+fn without_verbatim_prefix(path: &str) -> &str {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest,
+        _ => path,
+    }
 }
 
 /// `PathShortener.Process`: `wd + "/"` and then `wd` itself, every occurrence.
@@ -1772,6 +1781,17 @@ mod tests {
         let mut text = "in /w/m and /w/mm/x.go and /tmp/x.go".to_string();
         shorten_paths_in_text(&mut text, "/w/m");
         assert_eq!(text, "in  and m/x.go and /tmp/x.go");
+    }
+
+    #[test]
+    fn path_shortener_knows_a_windows_directory_without_its_verbatim_prefix() {
+        assert_eq!(without_verbatim_prefix(r"\\?\C:\m\a"), r"C:\m\a");
+        assert_eq!(without_verbatim_prefix(r"\\?\UNC\host\share"), r"\\?\UNC\host\share");
+        assert_eq!(without_verbatim_prefix("/w/m"), "/w/m");
+        // Upstream cuts `wd + "/"`, which is not there, and then `wd`.
+        let mut text = r"at C:\m\a\a.go:3:7".to_string();
+        shorten_paths_in_text(&mut text, without_verbatim_prefix(r"\\?\C:\m\a"));
+        assert_eq!(text, r"at \a.go:3:7");
     }
 
     /// Like [`issue`], but on an explicit line. `uniq-by-line` keys on

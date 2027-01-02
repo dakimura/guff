@@ -25,20 +25,22 @@ pub fn sharp_q(s: &str) -> String {
 }
 
 /// Port of golangci-lint's `fsutils.ShortestRelPath(path, "")`: the path
-/// relative to the process working directory, with symlinks resolved. Falls
-/// back to the path as given when either step fails, as there is nothing better
-/// to say.
+/// relative to the process working directory, with symlinks resolved
+/// (`../a/b.go` for a file outside it). Falls back to the path as given when a
+/// step fails, as there is nothing better to say.
 pub fn shortest_rel_path(path: &str) -> String {
-    let p = std::path::Path::new(path);
-    let resolved = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let Ok(wd) = std::env::current_dir() else {
+    let wd = std::env::current_dir().and_then(std::fs::canonicalize);
+    let (Ok(wd), Ok(to)) = (wd, std::fs::canonicalize(path)) else {
         return path.to_string();
     };
-    let wd = std::fs::canonicalize(&wd).unwrap_or(wd);
-    match resolved.strip_prefix(&wd) {
-        Ok(rel) => rel.to_string_lossy().into_owned(),
-        Err(_) => resolved.to_string_lossy().into_owned(),
+    // `filepath.Rel`.
+    let shared = wd.components().zip(to.components()).take_while(|(a, b)| a == b).count();
+    if shared == 0 {
+        return path.to_string();
     }
+    let up = wd.components().skip(shared).map(|_| std::path::Component::ParentDir);
+    let rel: std::path::PathBuf = up.chain(to.components().skip(shared)).collect();
+    rel.to_string_lossy().into_owned()
 }
 
 /// `goanalysis.GetGoFilePosition` of a file's package clause, in the form the
