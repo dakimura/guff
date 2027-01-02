@@ -42597,7 +42597,17 @@ lint していない依存がコンパイルできないとき、上流はその
 （下の残り）。k3s の 68 package を 1 つずつ lint し、61 で出力がバイト単位で一致。残る 7 つは、module cache に
 ある依存が macOS でコンパイルできない形で、guff は module cache の依存をコンパイルしない（既知の制限）。
 
-golden: `typecheck-dep-own-errors`（47 件）、`-dot`、`-cgo`。
+- **引数にエラーがある呼び出しの結果の型**（レビューで見つかった）: go/types の `arguments` は、どのエラーでも
+  `rsig = sig` のまま返る。`var s string = f(1)`（引数不足）も `f(missing, 1)` も、代入のエラーが並んで出る。
+  結果が無効になるのは、推論できなかった型パラメータを含むときだけ。個数・`...`・無効な引数・推論の失敗の全部を
+  揃えた（`tests/call_error_result.rs`）。main も個数と `...` と推論の失敗では黙っていた。
+- **同じ行に 2 件載るとき**: `extractErrors` は包むエラーを最後に足す。既定の `uniq-by-line` では、連鎖で失敗した
+  import の行に `\tother declaration of b` が残り、直接失敗した import の行には `could not import` が残る。
+
+golden: `typecheck-dep-own-errors`（73 件）、`-line`（`uniq-by-line` は既定値）、`-dot`、`-cgo`。
+
+上流は最初に失敗した root で全体を cancel するので、失敗する root が 2 つあると、件数の上限でどちらが残るかは
+上流でも実行ごとに変わる（同じ深さの 2 root を 6 回測って両方出た）。guff は root の順に出す。
 
 残り: 循環の `\tA refers to B` 行（上流は 1 行ずつ issue）、推論できない型引数の文言
 （`in call to f, cannot infer T (declared at …)`）、依存の構文エラーの文言（go/parser のまま）。

@@ -18,6 +18,7 @@ cases lint them with both tools.
 | `depcgo/` | `r` → `dep/b` → `dep/a`, and cgo fails on `a` (an unknown `C.name`) |
 | `depcgounrun/` | the same chain, all three with cgo, and `a` does not compile: cgo never runs on `b` and `r`, so both have a raw `import "C"` left (`could not import C (cgo preprocessing failed)`), and `r`'s own cgo error does not show |
 | `depownerrors/` | `r` imports `dep/a`, which does not compile, twice, and `dep/none.v3`, which does not exist, and has some forty errors of its own: each is an issue, at go/types' position. Nothing is said of what the failed packages lack, except that `none` is undefined (the name is guessed from the path). `dep/b` and `dep/c` both fail over `dep/a`: `extractErrors` keeps one of them, the shorter |
+| `depownline/` | both imports fail and both names are declared again, under the default `uniq-by-line`. `dep/a`'s failure shows on its line; on `dep/b`'s the `other declaration of b` does, because `extractErrors` appends an error that wraps another one last |
 | `depowndot/` | the same import as `.` and, in a `_test.go` file, as `_` |
 | `depowncgo/` | the same under cgo: cgo never ran, though it would have succeeded, so `C.x` is not looked up either |
 | `cgoroot/` | not a dependency: cgo fails on the root `p` (`typecheck-cgo`) |

@@ -324,25 +324,9 @@ impl Checker {
         // Check arguments. For a generic callee, `arguments` infers the type
         // arguments from the call's argument types and returns the instantiated
         // (non-generic) signature; for an ordinary callee it returns `sig`.
-        let sig_in = sig;
-        let sig = match self.arguments(call, sig, &partial_targs) {
-            Some(s) => s,
-            None => {
-                // Upstream's `arguments` hands the signature back on an
-                // argument-count or `...` error, so an explicitly instantiated
-                // callee (`F[int](1, 2)`) still gets its instantiated type.
-                if was_generic
-                    && crate::signature::signature_type_params(&self.types, sig_in)
-                        .is_none_or(|l| l.is_empty())
-                {
-                    self.record_type_and_value(&call.fun, OperandMode::Value, sig_in, None);
-                }
-                x.mode = OperandMode::Invalid;
-                x.typ = Some(self.invalid_type());
-                x.expr = Some(call_e);
-                return ExprKind::Statement;
-            }
-        };
+        // When it reported an error it returns `sig` as well: the call keeps
+        // its result type.
+        let sig = self.arguments(call, sig, &partial_targs);
 
         // Update the recorded type of `call.Fun` to its instantiated type: the
         // identifier of an inferred call `F(1)` and the `IndexExpr` of
@@ -398,8 +382,9 @@ impl Checker {
                 if !sig_tparams.is_empty()
                     && crate::infer::is_parameterized(&self.types, &self.objects, &sig_tparams, t)
                 {
+                    // `x.invalidate()` resets the mode only: an enclosing call
+                    // prints the type (`have (P)`).
                     x.mode = OperandMode::Invalid;
-                    x.typ = Some(self.invalid_type());
                 }
             }
         }
@@ -774,8 +759,8 @@ impl Checker {
     }
 
     /// Count-check and `assignment`-check a call's arguments against `sig`,
-    /// returning the (possibly instantiated) signature to read results from, or
-    /// `None` (after reporting an error) on a count / `...` / inference failure.
+    /// returning the (possibly instantiated) signature to read results from: on
+    /// a count / `...` / inference failure, which it reports, `sig` itself.
     ///
     /// Simplified `Checker.arguments`. For a **generic callee** the type
     /// arguments are inferred from the argument types via [`crate::infer`] and
@@ -790,9 +775,9 @@ impl Checker {
         call: &'a CallExpr,
         sig: TypeId,
         partial_targs: &[TypeId],
-    ) -> Option<TypeId> {
+    ) -> TypeId {
         if !matches!(self.types.get(sig), TypeData::Signature(_)) {
-            return None;
+            return sig;
         }
         let nargs = call.args.len();
 
@@ -868,10 +853,10 @@ impl Checker {
         partial_targs: &[TypeId],
         mut args: Vec<Operand<'a>>,
         atargs: Vec<Vec<TypeId>>,
-    ) -> Option<TypeId> {
+    ) -> TypeId {
         let (params, variadic) = match self.types.get(sig) {
             TypeData::Signature(s) => (s.params(), s.variadic()),
-            _ => return None,
+            _ => return sig,
         };
         let npars = tuple_len(&self.types, params);
         let ddd = call.ellipsis.0 != 0;
@@ -888,7 +873,7 @@ impl Checker {
                     crate::exprstring::expr_string(&call.args[0])
                 ),
             );
-            return None;
+            return sig;
         }
 
         // `...` is only valid in a call to a variadic function, reported at
@@ -902,7 +887,7 @@ impl Checker {
                     crate::exprstring::expr_string(&call.fun)
                 ),
             );
-            return None;
+            return sig;
         }
 
         // Argument count requirements (see the table in Go's `arguments`).
@@ -945,7 +930,7 @@ impl Checker {
                 ),
                 &[format!("have {}", have), format!("want {}", want)],
             );
-            return None;
+            return sig;
         }
 
         // For a generic callee, infer the type arguments from the argument
@@ -986,10 +971,13 @@ impl Checker {
                 partial_targs,
                 &atargs,
             ) {
-                Ok(s) => s,
-                // Inference stopped: `arguments` returns early, with the
-                // generic signature when upstream's `rsig` is still `sig`.
-                Err(rsig) => return rsig,
+                Some(s) => s,
+                // Inference stopped: `arguments` returns early with `rsig`
+                // still the generic `sig`, and `callExpr` types the call from
+                // it, invalidating the result only when it mentions the type
+                // parameters. So `var s string = f(undefined, 1)` with
+                // `f[P any](p, q P) int` still reports the assignment.
+                None => return sig,
             }
         } else {
             sig
@@ -1009,7 +997,7 @@ impl Checker {
             let ptyp = self.param_type(rparams, rnpars, rvariadic, ddd, i);
             self.assignment_in(&mut args[i], Some(ptyp), &context);
         }
-        Some(rsig)
+        rsig
     }
 
     /// Evaluate a call argument written as an explicit (possibly *partial*)
@@ -1074,7 +1062,9 @@ impl Checker {
 
     /// Infer the type arguments of a generic callee `sig` from the call's
     /// argument operands and return the instantiated (non-generic) signature.
-    /// Reports `CannotInferTypeArgs` and returns `None` on failure.
+    /// Returns `None` when inference fails, after reporting
+    /// `CannotInferTypeArgs`; for an invalid argument, which was reported
+    /// before, nothing more is reported.
     ///
     /// Equivalent to the inference slice of `Checker.arguments`. `partial_targs`
     /// are the callee's explicitly written type arguments when the call wrote
@@ -1097,7 +1087,7 @@ impl Checker {
         ddd: bool,
         partial_targs: &[TypeId],
         atargs: &[Vec<TypeId>],
-    ) -> Result<TypeId, Option<TypeId>> {
+    ) -> Option<TypeId> {
         // Build the parameter tuple matching the call's argument count
         // (variadic functions need their tail expanded — `infer` requires
         // `params.len() == args.len()`).
@@ -1261,7 +1251,7 @@ impl Checker {
         // `infer`: with every type argument given there is nothing to infer, and
         // an invalid argument was reported before.
         if targs_in.iter().any(Option::is_none) && args.iter().any(|a| a.mode == OperandMode::Invalid) {
-            return Err(None);
+            return None;
         }
         let typ_table = self.typ.clone();
         // Go enables shared-method interface inference for go1.21+ (an unset
@@ -1302,12 +1292,7 @@ impl Checker {
                 Code::CannotInferTypeArgs,
                 format!("in call to {}, {}", fun, msg),
             );
-            // Upstream's `arguments` returns with `rsig` still the generic
-            // `sig`, and `callExpr` types the call from it — invalidating the
-            // result only when it mentions the type parameters. So
-            // `var s string = fr(q.U{})` with `fr[X q.I](X) int` still reports
-            // the assignment.
-            return Err(Some(sig));
+            return None;
         }
         match result {
             InferResult::Ok(targs) => {
@@ -1360,7 +1345,7 @@ impl Checker {
                 // — has nothing of its own to instantiate; the inference existed
                 // only to type the argument, which the loop above just did.
                 if callee_ntparams == 0 {
-                    return Ok(sig);
+                    return Some(sig);
                 }
                 let callee_targs: Vec<TypeId> =
                     targs.iter().copied().take(callee_ntparams).collect();
@@ -1398,7 +1383,7 @@ impl Checker {
                 // `F(args)`) to its inferred type arguments and instantiated
                 // signature.
                 self.record_func_instance(&call.fun, targs, sig, inst);
-                Ok(inst)
+                Some(inst)
             }
             InferResult::Failed(_) => {
                 self.error(
@@ -1406,7 +1391,7 @@ impl Checker {
                     Code::CannotInferTypeArgs,
                     "cannot infer type arguments in call".to_string(),
                 );
-                Err(None)
+                None
             }
         }
     }

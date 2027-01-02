@@ -45,3 +45,37 @@ L:
 		break
 	}
 }
+
+// A call with an error in its arguments keeps its result type, unless that
+// depends on the type arguments.
+
+func count[P any](p, q P) int { return 0 }
+
+func same[P any](p, q P) P { return p }
+
+func noresult[P any](p, q P) {}
+
+func vari(a ...int) int { return 0 }
+
+func pair() (int, int) { return 0, 0 }
+
+func results() {
+	var (
+		_ string = count(missing, 1)
+		_ string = same(missing, 1)
+		_ string = two(missing, 1)
+		_ string = two(1)
+		_ string = two(1, 2, 3)
+		_ string = two([]int{1}...)
+		_ string = vari(pair()...)
+		_ string = count(1)
+		_ string = count[int](1)
+		_ string = same(1)
+		_ string = same[int](1)
+	)
+	n := count(missing, 1)
+	n.foo()
+	_ = noresult(missing, 1)
+	m := two(1)
+	m.foo()
+}

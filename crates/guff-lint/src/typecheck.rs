@@ -612,13 +612,31 @@ fn stack_crusher(msg: &str) -> &str {
     msg
 }
 
-/// What [`issues_from_import_failures`] finds.
-#[derive(Debug, Default)]
-pub struct ImportFailures {
-    /// The `could not import` ones.
-    pub issues: Vec<Issue>,
-    /// The roots they are on, each with the import paths that fail.
-    pub importers: Vec<(Arc<Package>, Vec<String>)>,
+/// A root that some imports fail on, found by [`issues_from_import_failures`].
+#[derive(Debug)]
+pub struct FailedImporter {
+    pub root: Arc<Package>,
+    /// The import paths that fail.
+    pub paths: Vec<String>,
+    /// The `could not import` issues.
+    direct: Vec<Issue>,
+    /// Those of them whose reason is an error with a position, such as a failed
+    /// import in the dependency.
+    chained: Vec<Issue>,
+}
+
+/// The issues of `importers`, with `own` the other errors of each root by its
+/// id. Root by root, each in the order of `extractErrors`: it appends the errors
+/// that wrap another one last. An import and the `\tother declaration of x` of
+/// its name share a line, and `uniq-by-line` keeps the first.
+pub fn issues_of_importers(importers: Vec<FailedImporter>, mut own: HashMap<String, Vec<Issue>>) -> Vec<Issue> {
+    let mut out = Vec::new();
+    for importer in importers {
+        out.extend(importer.direct);
+        out.extend(own.remove(&importer.root.id).unwrap_or_default());
+        out.extend(importer.chained);
+    }
+    out
 }
 
 /// `could not import P (…)` on the roots whose dependencies failed to list —
@@ -637,8 +655,8 @@ pub fn issues_from_import_failures(
     roots: &[Arc<Package>],
     all: &[Arc<Package>],
     withdrawn: &WithdrawnErrors,
-) -> ImportFailures {
-    let mut out = ImportFailures::default();
+) -> Vec<FailedImporter> {
+    let mut out = Vec::new();
     if !all
         .iter()
         .chain(roots)
@@ -693,17 +711,22 @@ pub fn issues_from_import_failures(
             continue;
         }
         let failing = failures.failing_imports(root);
-        if !failing.is_empty() {
-            out.importers.push((Arc::clone(root), failing.iter().map(|f| f.path.clone()).collect()));
+        if failing.is_empty() {
+            continue;
         }
-        let failing = one_per_cause(failing, |f| format!("{}:{}:{}: {}", f.file, f.line, f.column, f.text));
-        for spec in failing {
+        let paths = failing.iter().map(|f| f.path.clone()).collect();
+        let (mut direct, mut chained) = (Vec::new(), Vec::new());
+        let full = |f: &FailedImport| format!("{}:{}:{}: {}", f.file, f.line, f.column, f.text);
+        for spec in one_per_cause(failing, full) {
             let key = (spec.file.clone(), spec.line, spec.column, spec.text.clone());
             if !seen.insert(key) {
                 continue;
             }
-            out.issues.push(typecheck_issue(spec.file, spec.line, spec.column, spec.text));
+            let full = full(&spec);
+            let to = if stack_crusher(&full) == full { &mut direct } else { &mut chained };
+            to.push(typecheck_issue(spec.file, spec.line, spec.column, spec.text));
         }
+        out.push(FailedImporter { root: Arc::clone(root), paths, direct, chained });
     }
     out
 }
@@ -720,26 +743,27 @@ pub fn issues_from_import_failures(
 /// A root is checked once more for this, whatever the issue cache or the first
 /// check had: which imports fail is known only after both.
 pub fn own_errors_of_importers(
-    importers: &[(Arc<Package>, Vec<String>)],
+    importers: &[FailedImporter],
     all: &[Arc<Package>],
     env: &guff_packages::TypecheckEnv,
     base: &Path,
-) -> Vec<Issue> {
+) -> HashMap<String, Vec<Issue>> {
     if importers.is_empty() {
-        return Vec::new();
+        return HashMap::new();
     }
     let mut env = env.clone();
     env.compile_errors = false;
     env.syntax_only_run = false;
     env.broken_imports =
-        Arc::new(importers.iter().map(|(root, paths)| (root.id.clone(), paths.clone())).collect());
-    let ids: Vec<String> = importers.iter().map(|(root, _)| root.id.clone()).collect();
+        Arc::new(importers.iter().map(|i| (i.root.id.clone(), i.paths.clone())).collect());
+    let ids: Vec<String> = importers.iter().map(|i| i.root.id.clone()).collect();
     // `cmd/go` does not run cgo on a root with a failed import, whether or not
     // guff's own query did: the files are the user's.
     let uncooked: HashMap<&str, Arc<Package>> = importers
         .iter()
-        .filter(|(root, _)| root.has_cgo || !root.cgo_files.is_empty())
-        .map(|(root, _)| {
+        .map(|i| &i.root)
+        .filter(|root| root.has_cgo || !root.cgo_files.is_empty())
+        .map(|root| {
             let mut raw = Package::clone(root);
             raw.compiled_go_files = raw.go_files.clone();
             (root.id.as_str(), Arc::new(raw))
@@ -753,7 +777,7 @@ pub fn own_errors_of_importers(
         &with_uncooked
     };
     let mut seen: HashSet<(String, i64, i64, String)> = HashSet::new();
-    let mut out = Vec::new();
+    let mut out: HashMap<String, Vec<Issue>> = HashMap::new();
     for pkg in guff_packages::typecheck_roots(all, &ids, guff_packages::LoadMode::NEED_TYPES, &env) {
         let errors = pkg.errors.iter().filter(|e| e.kind == ErrorKind::Type).collect();
         for err in one_per_cause(errors, |e| e.to_string()) {
@@ -762,7 +786,7 @@ pub fn own_errors_of_importers(
                 continue;
             };
             if seen.insert((filename.clone(), line, column, msg.clone())) {
-                out.push(typecheck_issue(filename, line, column, msg));
+                out.entry(pkg.id.clone()).or_default().push(typecheck_issue(filename, line, column, msg));
             }
         }
     }
@@ -976,6 +1000,25 @@ pub fn keep_only_typecheck(issues: &mut Vec<Issue>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn import_issues(roots: &[Arc<Package>], all: &[Arc<Package>], withdrawn: &WithdrawnErrors) -> Vec<Issue> {
+        issues_of_importers(issues_from_import_failures(roots, all, withdrawn), HashMap::new())
+    }
+
+    #[test]
+    fn importers_report_one_after_the_other() {
+        let issue = |text: &str| typecheck_issue("r.go".into(), 1, 1, text.into());
+        let importer = |id: &str| FailedImporter {
+            root: Arc::new(Package { id: id.into(), ..Package::default() }),
+            paths: Vec::new(),
+            direct: vec![issue(&format!("{id} direct"))],
+            chained: vec![issue(&format!("{id} chained"))],
+        };
+        let own = ["y", "x"].map(|id| (id.to_string(), vec![issue(&format!("{id} own"))]));
+        let issues = issues_of_importers(vec![importer("x"), importer("y")], HashMap::from(own));
+        let texts: Vec<&str> = issues.iter().map(|i| i.text.as_str()).collect();
+        assert_eq!(texts, ["x direct", "x own", "x chained", "y direct", "y own", "y chained"]);
+    }
 
     #[test]
     fn errors_with_one_cause_show_once() {
@@ -1196,7 +1239,7 @@ mod tests {
         let r = pkg("x/r", vec![r_go.clone(), r2_go], vec![b.clone(), c.clone()], None);
         let all = vec![a.clone(), b.clone(), c, r.clone()];
 
-        let issues = issues_from_import_failures(&[r.clone()], &all, &WithdrawnErrors::default()).issues;
+        let issues = import_issues(&[r.clone()], &all, &WithdrawnErrors::default());
         // One issue per path, at its first spec; the middle position is absolute.
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!((issues[0].filename.as_str(), issues[0].line, issues[0].column),
@@ -1206,17 +1249,17 @@ mod tests {
             format!("could not import x/b ({}:3:8: could not import x/a (-: # x/a\nbad))", b_go.display())
         );
         // `b` a root too: it reports, and cancels `r`.
-        let issues = issues_from_import_failures(&[r.clone(), b.clone()], &all, &WithdrawnErrors::default()).issues;
+        let issues = import_issues(&[r.clone(), b.clone()], &all, &WithdrawnErrors::default());
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].filename, b_go.to_str().unwrap());
         // `a` a root: neither reports here (its own error is `issues_from_package_errors`'s).
-        assert!(issues_from_import_failures(&[r.clone(), b, a.clone()], &all, &WithdrawnErrors::default()).issues.is_empty());
+        assert!(import_issues(&[r.clone(), b, a.clone()], &all, &WithdrawnErrors::default()).is_empty());
         // With tests on, the linted variant is `x/a [x/a.test]` and `r`'s
         // chain reaches plain `x/a`: it is still cancelled (matched by path).
         let a_test = pkg("x/a [x/a.test]", vec![a_go], vec![], Some("# x/a [x/a.test]\nbad"));
         let mut all_t = all.clone();
         all_t.push(a_test.clone());
-        assert!(issues_from_import_failures(&[r.clone(), a_test], &all_t, &WithdrawnErrors::default()).issues.is_empty());
+        assert!(import_issues(&[r.clone(), a_test], &all_t, &WithdrawnErrors::default()).is_empty());
         assert_eq!(id_path("x/a [x/a.test]"), "x/a");
         assert_eq!(id_path("x/a_test [x/a.test]"), "x/a_test");
         // Its own error is the build's, which never ran: the import's shows.
@@ -1227,17 +1270,17 @@ mod tests {
         let roots = [r_debug];
         let builds = withdrawn_build_errors(&roots, &all);
         let mut withdrawn = WithdrawnErrors { builds, ..Default::default() };
-        assert_eq!(issues_from_import_failures(&roots, &all, &withdrawn).issues.len(), 1);
+        assert_eq!(import_issues(&roots, &all, &withdrawn).len(), 1);
         assert!(issues_from_package_errors(&roots, Path::new("/m"), &withdrawn).is_empty());
         // Not when another root failed first.
         withdrawn.cancelled.insert("x/r".into());
-        assert!(issues_from_import_failures(&roots, &all, &withdrawn).issues.is_empty());
+        assert!(import_issues(&roots, &all, &withdrawn).is_empty());
         // A root with its own `go list` error is never type-checked.
         let r_own = Arc::new(Package {
             errors: vec![guff_packages::Error { pos: "r.go:1:1".into(), msg: "own".into(), kind: ErrorKind::List }],
             ..(*r).clone()
         });
-        assert!(issues_from_import_failures(&[r_own], &all, &WithdrawnErrors::default()).issues.is_empty());
+        assert!(import_issues(&[r_own], &all, &WithdrawnErrors::default()).is_empty());
     }
 
     #[test]
@@ -1310,7 +1353,7 @@ mod tests {
             let (roots, all) = ([r.clone()], [a, r]);
             let withdrawn = WithdrawnErrors { builds: withdrawn_build_errors(&roots, &all), ..Default::default() };
             let mut issues = issues_from_package_errors(&roots, dir.path(), &withdrawn);
-            issues.extend(issues_from_import_failures(&roots, &all, &withdrawn).issues);
+            issues.extend(import_issues(&roots, &all, &withdrawn));
             issues.into_iter().map(|i| (i.line, i.text)).collect::<Vec<_>>()
         };
         // No `# x/r` line: cmd/go refuses the flag itself.
@@ -1332,7 +1375,7 @@ mod tests {
             cgo_failed: true,
             ..Package::default()
         });
-        let issues = issues_from_import_failures(&[r.clone()], &[r], &WithdrawnErrors::default()).issues;
+        let issues = import_issues(&[r.clone()], &[r], &WithdrawnErrors::default());
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!((issues[0].line, &issues[0].text), (3, &both[0].1));
     }

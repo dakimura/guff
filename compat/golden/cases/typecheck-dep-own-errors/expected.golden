@@ -32,6 +32,32 @@ r/more.go:41:7:typecheck::duplicate case nil in type switch
 r/more.go:41:12:typecheck::duplicate case int in type switch
 r/more.go:43:1:typecheck::label L declared and not used
 r/more.go:47:1:typecheck::missing return
+r/more.go:64:14:typecheck::cannot use count(missing, 1) (value of type int) as string value in variable declaration
+r/more.go:64:20:typecheck::undefined: missing
+r/more.go:65:19:typecheck::undefined: missing
+r/more.go:66:14:typecheck::cannot use two(missing, 1) (value of type int) as string value in variable declaration
+r/more.go:66:18:typecheck::undefined: missing
+r/more.go:67:14:typecheck::cannot use two(1) (value of type int) as string value in variable declaration
+r/more.go:67:19:typecheck::not enough arguments in call to two\n	have (number)\n	want (int, int)
+r/more.go:68:14:typecheck::cannot use two(1, 2, 3) (value of type int) as string value in variable declaration
+r/more.go:68:24:typecheck::too many arguments in call to two\n	have (number, number, number)\n	want (int, int)
+r/more.go:69:14:typecheck::cannot use two([]int{…}...) (value of type int) as string value in variable declaration
+r/more.go:69:26:typecheck::cannot use ... in call to non-variadic two
+r/more.go:70:14:typecheck::cannot use vari(pair()...) (value of type int) as string value in variable declaration
+r/more.go:70:25:typecheck::cannot use ... with 2-valued pair()
+r/more.go:71:14:typecheck::cannot use count(1) (value of type int) as string value in variable declaration
+r/more.go:71:21:typecheck::not enough arguments in call to count\n	have (number)\n	want (P, P)
+r/more.go:72:14:typecheck::cannot use count[int](1) (value of type int) as string value in variable declaration
+r/more.go:72:26:typecheck::not enough arguments in call to count[int]\n	have (number)\n	want (int, int)
+r/more.go:73:20:typecheck::not enough arguments in call to same\n	have (number)\n	want (P, P)
+r/more.go:74:14:typecheck::cannot use same[int](1) (value of type int) as string value in variable declaration
+r/more.go:74:25:typecheck::not enough arguments in call to same[int]\n	have (number)\n	want (int, int)
+r/more.go:76:13:typecheck::undefined: missing
+r/more.go:77:4:typecheck::n.foo undefined (type int has no field or method foo)
+r/more.go:78:6:typecheck::noresult(missing, 1) (no value) used as value
+r/more.go:78:15:typecheck::undefined: missing
+r/more.go:79:12:typecheck::not enough arguments in call to two\n	have (number)\n	want (int, int)
+r/more.go:80:4:typecheck::m.foo undefined (type int has no field or method foo)
 r/r.go:4:2:typecheck::"os" imported and not used
 r/r.go:6:2:typecheck::	other declaration of a
 r/r.go:6:2:typecheck::could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:5:23: cannot use "s" (untyped string constant) as int value in return statement)

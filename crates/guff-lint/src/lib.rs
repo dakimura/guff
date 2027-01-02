@@ -1122,11 +1122,10 @@ pub(crate) fn run_linters_on_graph(
     };
     let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
         withdrawn_errors.cancelled = crate::typecheck::cancelled_roots(&packages, all_packages);
-        let failures = crate::typecheck::issues_from_import_failures(roots, all_packages, &withdrawn_errors);
-        let mut issues = failures.issues;
+        let importers = crate::typecheck::issues_from_import_failures(roots, all_packages, &withdrawn_errors);
         let base = guff_build::getwd().unwrap_or_else(|_| std::path::PathBuf::from("."));
-        issues.extend(crate::typecheck::own_errors_of_importers(&failures.importers, all_packages, &env, &base));
-        issues
+        let own = crate::typecheck::own_errors_of_importers(&importers, all_packages, &env, &base);
+        crate::typecheck::issues_of_importers(importers, own)
     } else {
         Vec::new()
     };
