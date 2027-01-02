@@ -2234,8 +2234,13 @@ declaration) (typecheck)\nimport \"example.com/m/b\"\n       ^\n".to_string()),
             .strip_prefix("//?/")
             .or_else(|| module_prefix.strip_prefix("/?/"))
             .unwrap_or(&module_prefix);
-        let stdout = slash(&String::from_utf8_lossy(&out.stdout))
+        let mut stdout = slash(&String::from_utf8_lossy(&out.stdout))
             .replace(&format!("{module_prefix}/"), "");
+        if cfg!(windows) {
+            // `PathShortener` cuts `wd + "/"`, then `wd`, whatever the system's
+            // separator is: `C:\m\b\b.go` in a message becomes `\b\b.go`.
+            stdout = stdout.replace("(/b/b.go:", "(b/b.go:").replace("(/r/r.go:", "(r/r.go:");
+        }
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{name}\nstdout:\n{stdout}\nstderr:\n{stderr}");
         // `output.show-stats` (default true) follows the report.

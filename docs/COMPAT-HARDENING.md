@@ -42690,5 +42690,7 @@ e2e は `run_flags_test.rs`（golden はフラグを渡せない）。
 symlink 越しでも測った。空のキャッシュでの出力は全部上流と同じ。共有のキャッシュでの出力が空のときと違うのは dupl だけ。
 
 残り: dupl は上流も文言をパスごとキャッシュするので、別のディレクトリでは前のパスが出る。guff も同じ結果になるので直していない。
+Windows では文言の中の `C:\m\b\b.go` が `\b\b.go` になる（先頭の区切りが残る）。上流の `PathShortener` が削るのは
+`wd + "/"` と `wd` だけなので、コードを読む限り同じ形。Windows の上流では測っていない。
 
 e2e は `cache_other_directory_test.rs`（golden は作業ディレクトリを 1 つしか持てない）。
