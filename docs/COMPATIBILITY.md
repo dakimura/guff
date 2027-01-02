@@ -88,7 +88,7 @@ keeps the two in step. An interactive `guff run` mentions them once.
 | gomodguard | ✅ | Deprecated (v1). |
 | gomodguard_v2 | ✅ |  |
 | goprintffuncname | ✅ |  |
-| gosec | 🟡 | 51 of v2.30.0's 60 rules. Not implemented: G113, G116, G121, G307, G408, G701, G707, G708, G709. G122 and G124 are AST approximations of upstream's SSA analyzers; G104 audit mode is not implemented. |
+| gosec | 🟡 | 51 of v2.30.0's 60 rules. Not implemented: G113, G116, G121, G307, G408, G701, G707, G708, G709. G124 is an AST approximation of upstream's SSA analyzer; G104 audit mode is not implemented. |
 | gosmopolitan | ✅ |  |
 | govet | 🟡 | 44 of 46 analyzers (asmdecl and atomicalign are missing; golangci never reports either in practice). Only `findcall.name` and `shadow.strict` are read from settings, so e.g. `printf.funcs` is ignored. Small known differences in unusedwrite (generic method names), structtag (anonymous fields), shadow (dot imports) and lostcancel (`goto` in a no-return helper). |
 | grouper | ✅ |  |

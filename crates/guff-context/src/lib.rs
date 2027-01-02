@@ -2,7 +2,7 @@
 //!
 //! - [`noctx`] — buildir SSA static callees, as upstream's buildssa walk
 //! - [`fatcontext`] — nested context reassignment in loops / func lits
-//! - [`contextcheck`] — SSA + package facts (intra-package; cross-pkg DEFERRED)
+//! - [`contextcheck`] — SSA + package facts, across packages of the same module
 //! - [`sqlclosecheck`] — buildir SSA referrer walk (upstream buildssa; defer-only)
 
 mod bodyclose;

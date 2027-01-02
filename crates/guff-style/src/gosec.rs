@@ -53,14 +53,13 @@
 //!
 //! Message format matches golangci: `"Gxxx: <what>"`.
 //!
-//! DEFERRED: remaining rules (G113, G116–G117, G119–G121, G307
-//! config-gated, and the taint rules the
-//! engine has no table for — G701 SQL, G704 SSRF, G707–G709),
+//! DEFERRED: remaining rules (G113, G116, G121, G307 config-gated, G408, and
+//! the taint rules the engine has no table for — G701 SQL, G707–G709),
 //! full `gosec:disable` block directives / per-rule
 //! `config` map, G107 local
 //! string-lit TryResolve, G102 Ident const resolution, concurrency.
 //!
-//! Every rule above is gated against golangci-lint 2.12.2 at check level by
+//! Every rule above is gated against the pinned golangci-lint at check level by
 //! `compat/golden/cases/gosec` — including the **severity** golangci attaches
 //! to gosec findings and to no other linter's.
 

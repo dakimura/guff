@@ -4,9 +4,9 @@
 # allowshapes is here as the control for errorlint-upstream-allowed: with no
 # user pairs, every comparison in it except the default-table one is reported.
 #
-# Fix tier: pending, like `errorlint` (guff has no type-switch, value-switch or
-# blank-assertion rewrite yet). upstream's options/*.go do not import `errors`,
-# so the tree after --fix does not build for golangci-lint either.
+# Fix tier: compat/fix/expected/errorlint-upstream.diff. upstream's options/*.go
+# do not import `errors`, so the tree after --fix does not build for
+# golangci-lint either.
 version: "2"
 
 linters:
