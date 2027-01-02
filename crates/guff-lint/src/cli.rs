@@ -188,8 +188,8 @@ struct RunArgs {
 
     /// Exit code when at least one issue is found.
     /// Default: config `run.issues-exit-code`, else 1.
-    #[arg(long)]
-    issues_exit_code: Option<i32>,
+    #[arg(long, allow_hyphen_values = true, value_parser = go_int)]
+    issues_exit_code: Option<i64>,
 
     /// Build tags passed to `go list` (repeatable; merged with `run.build-tags`).
     #[arg(long = "build-tags", value_name = "TAGS", allow_hyphen_values = true)]
@@ -422,10 +422,10 @@ impl AcceptedArgs {
 #[derive(clap::Args, Default)]
 struct IssuesArgs {
     /// Maximum issues per linter; `0` means unlimited.
-    #[arg(long, value_name = "N")]
+    #[arg(long, value_name = "N", allow_hyphen_values = true, value_parser = issue_limit)]
     max_issues_per_linter: Option<i32>,
     /// Maximum issues with the same text; `0` means unlimited.
-    #[arg(long, value_name = "N")]
+    #[arg(long, value_name = "N", allow_hyphen_values = true, value_parser = issue_limit)]
     max_same_issues: Option<i32>,
     /// Report at most one issue per line.
     #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true", value_parser = go_bool)]
@@ -592,12 +592,22 @@ fn go_bool(s: &str) -> Result<bool, String> {
     }
 }
 
-/// `-j`: a pflag int. Like `runtime.GOMAXPROCS`, anything below 1 leaves the
-/// default, which is `0` here.
-fn worker_count(s: &str) -> Result<usize, String> {
+/// A pflag int (`strconv.ParseInt(s, 0, 64)`): `0x2`, `010` for 8, `1_000`.
+fn go_int(s: &str) -> Result<i64, String> {
     guff_gostd::strconv::parse_int(s, 0, 64)
-        .map(|n| usize::try_from(n).unwrap_or(0))
         .map_err(|e| guff_gostd::strconv::num_error("ParseInt", s, e))
+}
+
+/// `--max-issues-per-linter`, `--max-same-issues`: below 1 there is no limit,
+/// and no run has as many issues as an `i32` counts.
+fn issue_limit(s: &str) -> Result<i32, String> {
+    go_int(s).map(|n| n.clamp(i32::MIN.into(), i32::MAX.into()) as i32)
+}
+
+/// `-j`: like `runtime.GOMAXPROCS`, anything below 1 leaves the default, which
+/// is `0` here.
+fn worker_count(s: &str) -> Result<usize, String> {
+    go_int(s).map(|n| usize::try_from(n).unwrap_or(0))
 }
 
 #[derive(Parser)]
@@ -1090,7 +1100,8 @@ fn run_cmd(args: RunArgs, color: ColorWhen, verbose: bool, startup: Instant) -> 
         patterns,
         analyzers,
         sequential,
-        issues_exit_code: args.issues_exit_code.or(loaded.issues_exit_code).unwrap_or(1),
+        // `os.Exit` takes an int and the system keeps its low bits.
+        issues_exit_code: args.issues_exit_code.or(loaded.issues_exit_code).unwrap_or(1) as i32,
         build_tags,
         modules_download_mode: loaded.modules_download_mode,
         tests,
@@ -1316,7 +1327,7 @@ struct LoadedRun {
     /// Canonical fingerprint of the raw linter-settings YAML (cache salt).
     settings_fingerprint: String,
     timeout: Option<String>,
-    issues_exit_code: Option<i32>,
+    issues_exit_code: Option<i64>,
     concurrency: Option<usize>,
     /// `output.formats`, `--output.*` flags included.
     formats: Formats,

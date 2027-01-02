@@ -310,3 +310,90 @@ fn build_tags_split_as_cmd_go_splits_them() {
     assert_eq!(out.status.code(), Some(5), "{stderr}");
     assert!(stderr.contains("context loading failed: no go files to analyze"), "{stderr}");
 }
+
+/// `--issues-exit-code`, `--max-issues-per-linter` and `--max-same-issues` are
+/// pflag ints: `strconv.ParseInt(s, 0, 64)`, and a value after a space may
+/// start with a minus.
+#[test]
+fn int_flags_are_go_ints() {
+    let m = Module::new("linters: {default: none, enable: [errcheck]}\n");
+    let run = |args: &[&str]| {
+        let (code, issues) = m.lint(args);
+        (code, issues.len())
+    };
+    // The system keeps the low 8 bits of an exit code.
+    for (value, want) in [
+        ("2", 2),
+        ("+2", 2),
+        ("010", 8),
+        ("0_7", 7),
+        ("0x2", 2),
+        ("0o7", 7),
+        ("0b1", 1),
+        ("1_000", 232),
+        ("0x0", 0),
+        ("-1", 255),
+        ("-0x1", 255),
+        ("-256", 0),
+        ("2147483648", 0),
+        ("4294967298", 2),
+        ("-2147483649", 255),
+        ("9223372036854775807", 255),
+        ("-9223372036854775808", 0),
+    ] {
+        assert_eq!(run(&[&format!("--issues-exit-code={value}")]), (want, 4), "{value}");
+        assert_eq!(run(&["--issues-exit-code", value]), (want, 4), "{value}");
+    }
+    // Below 1 there is no limit.
+    for (value, want) in [
+        ("0b1", 1),
+        ("0x2", 2),
+        ("03", 3),
+        ("1_000", 4),
+        ("0x0", 4),
+        ("-1", 4),
+        ("-0x1", 4),
+        ("2147483648", 4),
+        ("4294967298", 4),
+        ("-2147483649", 4),
+        ("9223372036854775807", 4),
+        ("-9223372036854775808", 4),
+    ] {
+        for flag in ["--max-issues-per-linter", "--max-same-issues"] {
+            assert_eq!(run(&[&format!("{flag}={value}")]), (1, want), "{flag}={value}");
+            assert_eq!(run(&[flag, value]), (1, want), "{flag} {value}");
+        }
+    }
+    for flag in ["--issues-exit-code", "--max-issues-per-linter", "--max-same-issues"] {
+        for bad in ["", "08", "1.5", "abc", " 1", "_1", "1__0", "9223372036854775808"] {
+            m.refused(&[flag, bad], "strconv.ParseInt: parsing ");
+        }
+    }
+}
+
+/// The config's `issues-exit-code` is a Go int too.
+#[test]
+fn issues_exit_code_of_the_config_is_not_cut_to_32_bits() {
+    for (value, want) in [
+        ("2147483648", 0),
+        ("4294967296", 0),
+        ("4294967298", 2),
+        ("-2147483649", 255),
+        ("'2147483648'", 0),
+        ("'010'", 8),
+    ] {
+        let m = Module::new(&format!(
+            "linters: {{default: none, enable: [errcheck]}}\nrun: {{issues-exit-code: {value}}}\n"
+        ));
+        let (code, issues) = m.lint(&[]);
+        assert_eq!((code, issues.len()), (want, 4), "{value}");
+    }
+}
+
+/// guff starts as many workers as it is asked for, within reason: the system
+/// refuses threads after some thousands.
+#[test]
+fn a_huge_concurrency_runs() {
+    Module::new(V2).check(&["-j", "100000"], DEFAULT);
+    Module::new("run: {concurrency: 2147483648}\n").check(&[], DEFAULT);
+}
