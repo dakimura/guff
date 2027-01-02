@@ -97,6 +97,11 @@ pub struct TypecheckEnv {
     /// (`WithLoadForGoAnalysis`); otherwise nothing is compiled and a type
     /// error is never seen (issue #332). Default `false`.
     pub compile_errors: bool,
+    /// By package id, the import paths whose import fails although guff may
+    /// well resolve them (`guff_types::Checker::broken_imports`). Filled for the
+    /// second check of the roots that import a package that does not build,
+    /// whose own errors golangci-lint prints next to `could not import …`.
+    pub broken_imports: Arc<HashMap<String, Vec<String>>>,
 }
 
 impl Default for TypecheckEnv {
@@ -110,6 +115,7 @@ impl Default for TypecheckEnv {
             skip_object_resolution: false,
             syntax_only_run: false,
             compile_errors: false,
+            broken_imports: Arc::default(),
         }
     }
 }
@@ -140,6 +146,7 @@ impl TypecheckEnv {
             skip_object_resolution: false,
             syntax_only_run: false,
             compile_errors: false,
+            broken_imports: Arc::default(),
         }
     }
 
@@ -855,6 +862,7 @@ pub fn typecheck_package_with_seed(
     let conf = TypeConfig {
         sizes: Some(sizes),
         go_version: root_go_version(pkg, env),
+        go_types_positions: env.broken_imports.contains_key(&pkg.id),
         ..TypeConfig::default()
     };
     let t_seed = detail::start(acct);
@@ -868,6 +876,11 @@ pub fn typecheck_package_with_seed(
     // (needed for cross-package facts like contextcheck).
     if !pkg.pkg_path.is_empty() {
         check.packages.get_mut(check.pkg).set_path(pkg.pkg_path.clone());
+    }
+
+    for path in env.broken_imports.get(&pkg.id).into_iter().flatten() {
+        // The caller words the reason: nothing below keeps this error.
+        check.broken_imports.insert(path.clone(), String::new());
     }
 
     let mut importer = ExportImporter::with_fset(fset.clone());
@@ -920,6 +933,7 @@ pub fn typecheck_package_with_seed(
     let type_errors: Vec<(guff::position::Position, std::borrow::Cow<str>)> = check
         .errors
         .iter()
+        .filter(|err| err.code != guff_types::Code::BrokenImport)
         .map(|err| {
             let msg = match err.at {
                 0 => err.msg.as_str().into(),
@@ -2562,6 +2576,7 @@ mod tests {
             skip_object_resolution: false,
             syntax_only_run: false,
             compile_errors: false,
+            broken_imports: Arc::default(),
         };
         assert_eq!(env.sizes().word_size, 4);
     }

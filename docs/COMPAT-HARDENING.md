@@ -42574,3 +42574,50 @@ golden は `funcbody-go116`・`godebug-go116`・`godebug-goflags`・`typecheck-d
 残り（main から同じ）:
 - 構文エラーの root で、cmd/compile の `syntax error: …` の行を出さない。
 - cgo のファイルの型エラーで、`C.one`・`C.int` を `_Cfunc_one`・`_Ctype_int` と書く。
+
+### 2027-01-02 — 壊れた package を import する root 自身の型エラーを出していなかった
+
+lint していない依存がコンパイルできないとき、上流はその root を最後まで型検査する。失敗した import には
+中身の無い偽の package（go/types の `imp.fake`）を当て、`pkg.Errors` を全部 issue にする。guff は
+`could not import` しか出していなかった。
+
+- **guff-types**: `Checker::broken_imports`。失敗する path を渡すと `importPackage` の `err != nil` の枝と同じに
+  なる（名前は path から推測、selector の失敗と「使っていない」は黙る、以後の `invalid type` を含むエラーは落ちる）。
+- **guff-lint**: `own_errors_of_importers`。どの import が失敗するかは型検査の後で分かるので、該当する root だけを
+  もう一度検査する。壊れた木でしか走らない。issue cache に hit した root でも毎回検査する。
+- **位置**: この経路のエラーは go/types のもので、コンパイラ（types2）の位置ではない。
+  `Config.go_types_positions` を足した（`s[1:]` は先頭、引数不足は `)`、`...`、`<-`、`cannot index` など）。
+- **`extractErrors` の移植**: 同じ原因を包むエラーは、一番短い 1 件だけ残る（`one_per_cause`）。k3s の `pkg/etcd` は
+  8 個の import が 1 つの package のせいで失敗し、上流は 2 件、guff は 8 件を出していた。
+- 測定で見つけて直した型検査の差（通常のコンパイルエラーの文面にも効く）: `switch` の重複の `previous case` 行、
+  無効なキーの後で map の値を見ない、型が無効な変数・結果への `nil`、無効な引数があるときの型推論、
+  文字列の 3-index slice の位置、`import init "x"`。
+
+測定（2.16.0、go1.27.5）: 手作りの 47 形を上限あり・なしの 2 設定、cold と warm で比べ、残る差は 2 形
+（下の残り）。k3s の 68 package を 1 つずつ lint し、61 で出力がバイト単位で一致。残る 7 つは、module cache に
+ある依存が macOS でコンパイルできない形で、guff は module cache の依存をコンパイルしない（既知の制限）。
+
+- **引数にエラーがある呼び出しの結果の型**（レビューで見つかった）: go/types の `arguments` は、どのエラーでも
+  `rsig = sig` のまま返る。`var s string = f(1)`（引数不足）も `f(missing, 1)` も、代入のエラーが並んで出る。
+  結果が無効になるのは、推論できなかった型パラメータを含むときだけ。個数・`...`・無効な引数・推論の失敗の全部を
+  揃えた（`tests/call_error_result.rs`）。main も個数と `...` と推論の失敗では黙っていた。
+- **同じ行に 2 件載るとき**: `extractErrors` は包むエラーを最後に足す。既定の `uniq-by-line` では、連鎖で失敗した
+  import の行に `\tother declaration of b` が残り、直接失敗した import の行には `could not import` が残る。
+
+- **無効な型の埋め込み**（2 回目のレビュー）: `hasAllMethods` は、埋め込みフィールドの型が無効なら「メソッドがある
+  かもしれない」とみなして黙る。guff の `implements` はこれを見ておらず、`type S struct{ a.T }` を interface に渡す
+  箇所の数だけ `does not implement` を出していた（代入・引数・return・変換・型引数の制約・型 assertion）。
+- **推論の失敗の文言**: step 1 で食い違った引数は `in call to f, type T of x does not match …` と名指しする。
+  固定文言だと、失敗した import の型を含むとき（`invalid type`）に上流が落とすものを落とせなかった。
+- `func init`／`func main` の引数・結果・型パラメータ、`complex`／`real`／`imag` の文言。`func init() ()` は go/types
+  だけが怒り、コンパイラは通す。
+
+golden: `typecheck-dep-own-errors`（119 件）、`-line`（`uniq-by-line` は既定値）、`-dot`、`-cgo`。
+
+上流は最初に失敗した root で全体を cancel するので、失敗する root が 2 つあると、件数の上限でどちらが残るかは
+上流でも実行ごとに変わる（同じ深さの 2 root を 6 回測って両方出た）。guff は root の順に出す。
+
+残り: 循環の `\tA refers to B` 行（上流は 1 行ずつ issue）、どの引数からも決まらない
+型引数の文言（`in call to f, cannot infer T (declared at …)`）、依存の構文エラーの文言（go/parser のまま）、
+コンパイラが `func() {…}` と書く関数リテラル（guff は go/types の `(func() literal)`）、`comparable` でない型引数を
+map のキーにしたときの `invalid map key type`（main から出していない）。

@@ -105,6 +105,7 @@ impl Checker {
                         &ie.x,
                         std::slice::from_ref(&*ie.index),
                         ie.x.pos().0 as u32,
+                        ie.lbrack,
                     );
                 } else {
                     // `index_expr` already fully evaluated `x` (ordinary
@@ -126,7 +127,7 @@ impl Checker {
                     x.expr = Some(call.fun.as_ref());
                     self.record(x, &call.fun);
                     partial_targs =
-                        self.func_inst_call(x, &ie.x, &ie.indices, ie.x.pos().0 as u32);
+                        self.func_inst_call(x, &ie.x, &ie.indices, ie.x.pos().0 as u32, ie.lbrack);
                 } else if x.mode == OperandMode::TypeExpr {
                     // `T[A, B](v)` — a conversion to an instantiated generic
                     // *type*, not a call. The single-argument form reaches this
@@ -198,7 +199,7 @@ impl Checker {
                     0 => {
                         let ts = self.type_str(t);
                         self.error(
-                            call.pos().0 as u32,
+                            crate::util::err_pos(call.pos(), call.rparen),
                             Code::WrongArgCount,
                             format!("missing argument in conversion to {}", ts),
                         );
@@ -323,25 +324,9 @@ impl Checker {
         // Check arguments. For a generic callee, `arguments` infers the type
         // arguments from the call's argument types and returns the instantiated
         // (non-generic) signature; for an ordinary callee it returns `sig`.
-        let sig_in = sig;
-        let sig = match self.arguments(call, sig, &partial_targs) {
-            Some(s) => s,
-            None => {
-                // Upstream's `arguments` hands the signature back on an
-                // argument-count or `...` error, so an explicitly instantiated
-                // callee (`F[int](1, 2)`) still gets its instantiated type.
-                if was_generic
-                    && crate::signature::signature_type_params(&self.types, sig_in)
-                        .is_none_or(|l| l.is_empty())
-                {
-                    self.record_type_and_value(&call.fun, OperandMode::Value, sig_in, None);
-                }
-                x.mode = OperandMode::Invalid;
-                x.typ = Some(self.invalid_type());
-                x.expr = Some(call_e);
-                return ExprKind::Statement;
-            }
-        };
+        // When it reported an error it returns `sig` as well: the call keeps
+        // its result type.
+        let sig = self.arguments(call, sig, &partial_targs);
 
         // Update the recorded type of `call.Fun` to its instantiated type: the
         // identifier of an inferred call `F(1)` and the `IndexExpr` of
@@ -397,8 +382,9 @@ impl Checker {
                 if !sig_tparams.is_empty()
                     && crate::infer::is_parameterized(&self.types, &self.objects, &sig_tparams, t)
                 {
+                    // `x.invalidate()` resets the mode only: an enclosing call
+                    // prints the type (`have (P)`).
                     x.mode = OperandMode::Invalid;
-                    x.typ = Some(self.invalid_type());
                 }
             }
         }
@@ -484,8 +470,10 @@ impl Checker {
         base: &Expr,
         index_exprs: &[Expr],
         pos: u32,
+        lbrack: guff::position::Pos,
     ) -> Vec<TypeId> {
-        self.func_inst_at(x, base, index_exprs, pos, pos, false, None, true)
+        let at_inst = crate::util::err_pos(guff::position::Pos(pos.into()), lbrack);
+        self.func_inst_at(x, base, index_exprs, pos, at_inst, false, None, true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -662,7 +650,7 @@ impl Checker {
 
         // got == want: verify constraints (soft error) and instantiate.
         if call_position && want > 0 {
-            self.verify_versionf(crate::util::start_pos(base).0 as u32, &go1_18(), "function instantiation");
+            self.verify_versionf(at_inst, &go1_18(), "function instantiation");
         }
         self.instantiate_signature(x, base, sig, &tparams, targs, index_exprs, pos)
     }
@@ -771,8 +759,8 @@ impl Checker {
     }
 
     /// Count-check and `assignment`-check a call's arguments against `sig`,
-    /// returning the (possibly instantiated) signature to read results from, or
-    /// `None` (after reporting an error) on a count / `...` / inference failure.
+    /// returning the (possibly instantiated) signature to read results from: on
+    /// a count / `...` / inference failure, which it reports, `sig` itself.
     ///
     /// Simplified `Checker.arguments`. For a **generic callee** the type
     /// arguments are inferred from the argument types via [`crate::infer`] and
@@ -787,9 +775,9 @@ impl Checker {
         call: &'a CallExpr,
         sig: TypeId,
         partial_targs: &[TypeId],
-    ) -> Option<TypeId> {
+    ) -> TypeId {
         if !matches!(self.types.get(sig), TypeData::Signature(_)) {
-            return None;
+            return sig;
         }
         let nargs = call.args.len();
 
@@ -865,10 +853,10 @@ impl Checker {
         partial_targs: &[TypeId],
         mut args: Vec<Operand<'a>>,
         atargs: Vec<Vec<TypeId>>,
-    ) -> Option<TypeId> {
+    ) -> TypeId {
         let (params, variadic) = match self.types.get(sig) {
             TypeData::Signature(s) => (s.params(), s.variadic()),
-            _ => return None,
+            _ => return sig,
         };
         let npars = tuple_len(&self.types, params);
         let ddd = call.ellipsis.0 != 0;
@@ -877,7 +865,7 @@ impl Checker {
         // `f()...` is not permitted if f() is multi-valued.
         if ddd && variadic && call.args.len() == 1 && nargs > 1 {
             self.error(
-                crate::util::start_pos(&call.fun).0 as u32,
+                crate::util::err_pos(crate::util::start_pos(&call.fun), call.ellipsis),
                 Code::InvalidDotDotDot,
                 format!(
                     "cannot use ... with {}-valued {}",
@@ -885,21 +873,21 @@ impl Checker {
                     crate::exprstring::expr_string(&call.args[0])
                 ),
             );
-            return None;
+            return sig;
         }
 
         // `...` is only valid in a call to a variadic function, reported at
         // the call in types2 (go/types: the `...`).
         if ddd && !variadic {
             self.error(
-                crate::util::start_pos(&call.fun).0 as u32,
+                crate::util::err_pos(crate::util::start_pos(&call.fun), call.ellipsis),
                 Code::NonVariadicDotDotDot,
                 format!(
                     "cannot use ... in call to non-variadic {}",
                     crate::exprstring::expr_string(&call.fun)
                 ),
             );
-            return None;
+            return sig;
         }
 
         // Argument count requirements (see the table in Go's `arguments`).
@@ -922,7 +910,8 @@ impl Checker {
                 let at = args[npars].pos();
                 ("too many", at)
             } else {
-                ("not enough", args.last().map_or(crate::util::start_pos(&call.fun).0, |a| a.pos()))
+                let last = args.last().map_or(crate::util::start_pos(&call.fun).0, |a| a.pos());
+                ("not enough", crate::util::err_pos(guff::position::Pos(last), call.rparen).into())
             };
             let have: Vec<Option<TypeId>> = args.iter().map(|a| a.typ).collect();
             let want: Vec<Option<TypeId>> = (0..npars)
@@ -941,7 +930,7 @@ impl Checker {
                 ),
                 &[format!("have {}", have), format!("want {}", want)],
             );
-            return None;
+            return sig;
         }
 
         // For a generic callee, infer the type arguments from the argument
@@ -954,11 +943,13 @@ impl Checker {
             _ => Vec::new(),
         };
         if !tparam_ids.is_empty() {
-            let what = match call.fun.as_ref() {
-                Expr::IndexExpr(_) | Expr::IndexListExpr(_) => "function instantiation",
-                _ => "implicit function instantiation",
+            let (what, at) = match call.fun.as_ref() {
+                Expr::IndexExpr(ix) => ("function instantiation", ix.lbrack),
+                Expr::IndexListExpr(ix) => ("function instantiation", ix.lbrack),
+                _ => ("implicit function instantiation", call.lparen),
             };
-            self.verify_versionf(crate::util::start_pos(&call.fun).0 as u32, &go1_18(), what);
+            let at = crate::util::err_pos(crate::util::start_pos(&call.fun), at);
+            self.verify_versionf(at, &go1_18(), what);
         }
         // Inference runs when the *callee* is generic — and also when only an
         // **argument** is: `take(objMatches)`, a fully generic function value
@@ -980,10 +971,13 @@ impl Checker {
                 partial_targs,
                 &atargs,
             ) {
-                Ok(s) => s,
-                // Inference stopped: `arguments` returns early, with the
-                // generic signature when upstream's `rsig` is still `sig`.
-                Err(rsig) => return rsig,
+                Some(s) => s,
+                // Inference stopped: `arguments` returns early with `rsig`
+                // still the generic `sig`, and `callExpr` types the call from
+                // it, invalidating the result only when it mentions the type
+                // parameters. So `var s string = f(undefined, 1)` with
+                // `f[P any](p, q P) int` still reports the assignment.
+                None => return sig,
             }
         } else {
             sig
@@ -1003,7 +997,7 @@ impl Checker {
             let ptyp = self.param_type(rparams, rnpars, rvariadic, ddd, i);
             self.assignment_in(&mut args[i], Some(ptyp), &context);
         }
-        Some(rsig)
+        rsig
     }
 
     /// Evaluate a call argument written as an explicit (possibly *partial*)
@@ -1068,7 +1062,9 @@ impl Checker {
 
     /// Infer the type arguments of a generic callee `sig` from the call's
     /// argument operands and return the instantiated (non-generic) signature.
-    /// Reports `CannotInferTypeArgs` and returns `None` on failure.
+    /// Returns `None` when inference fails, after reporting
+    /// `CannotInferTypeArgs`; for an invalid argument, which was reported
+    /// before, nothing more is reported.
     ///
     /// Equivalent to the inference slice of `Checker.arguments`. `partial_targs`
     /// are the callee's explicitly written type arguments when the call wrote
@@ -1091,7 +1087,7 @@ impl Checker {
         ddd: bool,
         partial_targs: &[TypeId],
         atargs: &[Vec<TypeId>],
-    ) -> Result<TypeId, Option<TypeId>> {
+    ) -> Option<TypeId> {
         // Build the parameter tuple matching the call's argument count
         // (variadic functions need their tail expanded — `infer` requires
         // `params.len() == args.len()`).
@@ -1252,6 +1248,11 @@ impl Checker {
                 targs_in[start + j] = Some(*t);
             }
         }
+        // `infer`: with every type argument given there is nothing to infer, and
+        // an invalid argument was reported before.
+        if targs_in.iter().any(Option::is_none) && args.iter().any(|a| a.mode == OperandMode::Invalid) {
+            return None;
+        }
         let typ_table = self.typ.clone();
         // Go enables shared-method interface inference for go1.21+ (an unset
         // language version defaults to current, so this is on by default).
@@ -1282,7 +1283,8 @@ impl Checker {
             self.infer_unsatisfied(&renamed_tparams, &inferred, &notes)
         };
         // `call.Pos()`: the compiler's syntax tree puts a call at its `(`.
-        let at_call = call.lparen.0 as u32;
+        // go/types' starts with the function.
+        let at_call = crate::util::err_pos(call.lparen, call.fun.pos());
         if let Some(msg) = unsatisfied {
             let fun = crate::exprstring::expr_string(&call.fun);
             self.error(
@@ -1290,12 +1292,7 @@ impl Checker {
                 Code::CannotInferTypeArgs,
                 format!("in call to {}, {}", fun, msg),
             );
-            // Upstream's `arguments` returns with `rsig` still the generic
-            // `sig`, and `callExpr` types the call from it — invalidating the
-            // result only when it mentions the type parameters. So
-            // `var s string = fr(q.U{})` with `fr[X q.I](X) int` still reports
-            // the assignment.
-            return Err(Some(sig));
+            return None;
         }
         match result {
             InferResult::Ok(targs) => {
@@ -1348,7 +1345,7 @@ impl Checker {
                 // — has nothing of its own to instantiate; the inference existed
                 // only to type the argument, which the loop above just did.
                 if callee_ntparams == 0 {
-                    return Ok(sig);
+                    return Some(sig);
                 }
                 let callee_targs: Vec<TypeId> =
                     targs.iter().copied().take(callee_ntparams).collect();
@@ -1386,17 +1383,56 @@ impl Checker {
                 // `F(args)`) to its inferred type arguments and instantiated
                 // signature.
                 self.record_func_instance(&call.fun, targs, sig, inst);
-                Ok(inst)
+                Some(inst)
             }
-            InferResult::Failed(_) => {
-                self.error(
-                    call.pos().0 as u32,
-                    Code::CannotInferTypeArgs,
-                    "cannot infer type arguments in call".to_string(),
-                );
-                Err(None)
+            InferResult::Failed(inferred) => {
+                let (at, msg) = match notes.argument.zip(notes.argument.and_then(|(i, _)| arg_types[i])) {
+                    Some(((i, par), targ)) => {
+                        let why = self.argument_mismatch(&renamed_tparams, &inferred, par, targ, &args[i]);
+                        let fun = crate::exprstring::expr_string(&call.fun);
+                        (args[i].pos() as u32, format!("in call to {fun}, {why}"))
+                    }
+                    None => (
+                        at_call,
+                        "cannot infer type arguments in call".to_string(),
+                    ),
+                };
+                self.error(at, Code::CannotInferTypeArgs, msg);
+                None
             }
         }
+    }
+
+    /// What `infer` says of an argument of type `targ` that does not unify with
+    /// its parameter's type `par` (its `errorf` closure).
+    fn argument_mismatch(
+        &mut self,
+        tparams: &[TypeId],
+        inferred: &[Option<TypeId>],
+        par: TypeId,
+        targ: TypeId,
+        arg: &Operand<'_>,
+    ) -> String {
+        let expr = arg.expr.map(crate::exprstring::expr_string).unwrap_or_default();
+        let (targ, tpar) = (self.type_str(targ), self.type_str(par));
+        if inferred.iter().all(Option::is_none) {
+            let names: Vec<String> = tparams.iter().map(|&p| self.type_str(p)).collect();
+            // `typeParamsString`
+            let names = match names.as_slice() {
+                [one] => one.clone(),
+                [a, b] => format!("{a} and {b}"),
+                [init @ .., last] => format!("{}, and {last}", init.join(", ")),
+                [] => String::new(),
+            };
+            return format!("type {targ} of {expr} does not match {tpar} (cannot infer {names})");
+        }
+        let smap: crate::subst::SubstMap =
+            tparams.iter().zip(inferred).filter_map(|(&p, t)| t.map(|t| (p, t))).collect();
+        let got = crate::subst::subst(&mut self.types, &mut self.objects, &smap, None, &mut self.ctxt, par);
+        if got == par {
+            return format!("type {targ} of {expr} does not match {tpar}");
+        }
+        format!("type {targ} of {expr} does not match inferred type {} for {tpar}", self.type_str(got))
     }
 
     /// The message for a constraint violation `infer`'s step 2 ran into, if
@@ -1584,6 +1620,11 @@ impl Checker {
         let pkg_scope = self.packages.get(pkg).scope();
         let exp = match scope_lookup(&self.scopes, pkg_scope, sel) {
             Some(o) => o,
+            // Of an import that failed: the import is the error.
+            None if self.fake_packages.contains(&pkg) => {
+                self.set_selector_error(x, sel_expr);
+                return;
+            }
             None => {
                 // Upstream prints `ast.Expr(e)`: the qualifier as written, so
                 // an import alias, not the package's name.

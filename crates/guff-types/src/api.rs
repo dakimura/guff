@@ -56,6 +56,11 @@ pub struct Config {
     /// If set, `import "C"` is allowed and treated as importing package `"C"`.
     /// (Go: `Config.FakeImportC`.)
     pub fake_import_c: bool,
+
+    /// Report errors at go/types' positions instead of the compiler's, which
+    /// this checker has by default. They differ for a few expressions and for
+    /// errors about a whole call ([`crate::util::err_pos`]).
+    pub go_types_positions: bool,
     // IgnoreFuncBodies, IgnoreBranchErrors, ErrorURL, EnableAlias. Add from
     // api.go when a consumer needs them.
 }

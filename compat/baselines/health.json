@@ -127,6 +127,38 @@
     "fix-typecheck-dep-cgo-unrun": {
       "ill_typed": 1,
       "_why": "the fixture does not build on purpose: it measures the typecheck issue for a cgo failure"
+    },
+    "golden-typecheck-dep-own-errors": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "golden-typecheck-dep-own-errors-dot": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "golden-typecheck-dep-own-errors-line": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "golden-typecheck-dep-own-errors-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors-dot": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors-line": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
+    },
+    "fix-typecheck-dep-own-errors-cgo": {
+      "ill_typed": 1,
+      "_why": "the fixture does not build on purpose: it measures the typecheck issues of a root whose import fails"
     }
   }
 }

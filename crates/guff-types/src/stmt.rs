@@ -822,23 +822,21 @@ impl Checker {
             let vtyp = v.typ.unwrap_or_else(|| self.invalid_type());
             // Snapshot the previously-seen types for this key to avoid holding
             // a borrow of `seen` across the `Identical` calls on `self.types`.
-            let prev: Vec<TypeId> = seen
-                .get(&key)
-                .map(|list| list.iter().map(|(t, _)| *t).collect())
-                .unwrap_or_default();
-            let dup = prev.iter().any(|&other| {
+            let prev: Vec<(TypeId, u32)> = seen.get(&key).cloned().unwrap_or_default();
+            let dup = prev.iter().find(|&&(other, _)| {
                 identical(&mut self.types, &self.objects, &self.packages, vtyp, other)
             });
-            if dup {
+            if let Some(&(_, first)) = dup {
                 let vs = self.operand_string_of(&v);
-                self.error(
+                self.error_with_parts(
                     crate::util::start_pos(e).0 as u32,
                     Code::DuplicateCase,
                     format!("duplicate case {} in expression switch", vs),
+                    &[(first, "previous case".to_string())],
                 );
                 continue;
             }
-            seen.entry(key).or_default().push((vtyp, e.pos().0 as u32));
+            seen.entry(key).or_default().push((vtyp, crate::util::err_pos(crate::util::syntax_pos(e), e.pos())));
         }
     }
 
@@ -889,8 +887,8 @@ impl Checker {
                 }
             }
             // Look for duplicate types (quadratic, but type switches are small).
-            for (other, _pos) in seen.iter() {
-                let dup = match (t, *other) {
+            for &(other, first) in seen.iter() {
+                let dup = match (t, other) {
                     (None, None) => true,
                     (Some(a), Some(b)) => {
                         identical(&mut self.types, &self.objects, &self.packages, a, b)
@@ -902,15 +900,16 @@ impl Checker {
                         Some(ty) => self.type_str(ty),
                         None => "nil".to_string(),
                     };
-                    self.error(
+                    self.error_with_parts(
                         crate::util::start_pos(e).0 as u32,
                         Code::DuplicateCase,
                         format!("duplicate case {} in type switch", ts),
+                        &[(first, "previous case".to_string())],
                     );
                     continue 'outer;
                 }
             }
-            seen.push((t, e.pos().0 as u32));
+            seen.push((t, crate::util::start_pos(e).0 as u32));
             if let Some(sx) = sx {
                 if let Some(ty) = t {
                     self.type_assertion(e, sx, ty, true);
@@ -1120,7 +1119,7 @@ impl Checker {
                 self.generic_expr(&mut val, &s.value, None);
                 if ch.mode != OperandMode::Invalid && val.mode != OperandMode::Invalid {
                     // types2 reports at the statement's start (go/types: the `<-`).
-                    if let Some(elem) = self.chan_elem(ch.pos() as u32, &ch, false) {
+                    if let Some(elem) = self.chan_elem(crate::util::err_pos(guff::position::Pos(ch.pos()), s.arrow), &ch, false) {
                         self.assignment(&mut val, Some(elem), "send");
                     }
                 }
@@ -1308,7 +1307,7 @@ impl Checker {
                         }
                     }
                 } else {
-                    self.init_vars(&res, &s.results, Some(s.return_.0 as u32));
+                    self.init_vars(&res, &s.results, Some(s.return_.0 as u32), true);
                 }
             }
 

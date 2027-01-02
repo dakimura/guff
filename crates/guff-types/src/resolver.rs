@@ -198,16 +198,29 @@ impl Checker {
         // Resolve the package: `unsafe` directly, everything else via the
         // installed importer. An unresolvable path (no importer / unknown path)
         // leaves the import unbound.
-        let imported = match self.import_package(&path) {
+        let imported = match self
+            .import_broken(spec.path.value_pos.0 as u32, &path)
+            .or_else(|| self.import_package(&path))
+        {
             Some(p) => p,
             None => return,
         };
+        let fake = self.fake_packages.contains(&imported);
 
         // The local name is the explicit alias, or the imported package's name.
         let name = match &spec.name {
             Some(id) => id.name.clone(),
             None => self.packages.get(imported).name().to_string(),
         };
+
+        if name == "init" {
+            self.error(
+                spec.name.as_ref().map_or(spec.path.value_pos, |id| id.pos()).0 as u32,
+                Code::InvalidInitDecl,
+                "cannot import package as init - init must be a func",
+            );
+            return;
+        }
 
         // Dot-import (`import . "path"`): merge the imported package's exported
         // objects into the importing file's scope so they can be referred to
@@ -230,6 +243,9 @@ impl Checker {
                 None => self.record_implicit(spec.id, obj),
             }
             self.imports.push(obj);
+            if fake {
+                self.used_pkg_names.insert(obj);
+            }
 
             // Merge exported objects into the file scope, without reparenting
             // them (they belong to the imported package). A collision with an
@@ -278,6 +294,9 @@ impl Checker {
         self.declare(file_scope, obj, pos);
         // Track the import for the unused-import check (Go: `check.imports`).
         self.imports.push(obj);
+        if fake {
+            self.used_pkg_names.insert(obj);
+        }
         // Record the package name: an explicit alias binds a real identifier
         // (`recordDef`), while a name-less import synthesises the name from the
         // package (`recordImplicit`, keyed on the ImportSpec). (Go resolver.go.)
@@ -658,6 +677,31 @@ impl Checker {
                 // `func () f()`: report, then treat as a function.
                 self.error(r.pos().0 as u32, Code::BadRecv, "method has no receiver");
             }
+            // `func init` and `func main` take no type parameters, arguments or
+            // results.
+            let is_main = name == "main" && self.packages.get(self.pkg).name() == "main";
+            if name == "init" || is_main {
+                let code = if is_main { Code::InvalidMainDecl } else { Code::InvalidInitDecl };
+                if let Some(at) = tparam0 {
+                    self.error(at, code, format!("func {name} must have no type parameters"));
+                }
+                let has_params = fd.ty.params.as_ref().is_some_and(|p| !p.list.is_empty());
+                // go/types asks for the list, the compiler for what is in it:
+                // only the first objects to `func init() ()`.
+                let has_results = fd
+                    .ty
+                    .results
+                    .as_ref()
+                    .is_some_and(|r| self.conf.go_types_positions || !r.list.is_empty());
+                if has_params || has_results {
+                    let at = fd.name.pos().0 as u32;
+                    self.error(
+                        at,
+                        code,
+                        format!("func {name} must have no arguments and no return values"),
+                    );
+                }
+            }
             if name == "init" {
                 // init functions are invisible — not declared in pkg scope.
                 let pkg_scope = self.packages.get(self.pkg).scope();
@@ -674,10 +718,7 @@ impl Checker {
                 let pkg_scope = self.packages.get(self.pkg).scope();
                 self.declare(pkg_scope, obj, 0 /* nopos */);
             }
-            // `func init` / `func main` reject type parameters outright
-            // (InvalidInitDecl / InvalidMainDecl, not ported); every other
-            // function needs go1.18.
-            let is_main = name == "main" && self.packages.get(self.pkg).name() == "main";
+            // Every other function with type parameters needs go1.18.
             if let Some(at) = tparam0.filter(|_| name != "init" && !is_main) {
                 self.verify_versionf(at, &crate::version::go1_18(), "type parameter");
             }

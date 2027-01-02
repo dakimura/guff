@@ -1,0 +1,21 @@
+# Golden case: the other errors of a root one of whose imports fails, with the
+# import written as `.` (its names are undefined) and as `_`, in two files of
+# which one is a test.
+#
+# One failing root per case. The fixture is described in
+# crates/guff-golist/tests/testdata/importfail/README.md.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

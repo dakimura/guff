@@ -359,6 +359,7 @@ impl Checker {
             // type inference).
             let target = self.new_target(obj.typ(&self.objects));
             self.expr_with_target(&mut x, init, target);
+            self.invalidate_for(obj, typ_ptr.is_some(), &mut x);
             self.init_var(obj, &mut x, "variable declaration");
             return;
         }
@@ -375,7 +376,7 @@ impl Checker {
                 self.set_var_typ(l, t);
             }
         }
-        self.init_vars(lhs, std::slice::from_ref(init), None);
+        self.init_vars(lhs, std::slice::from_ref(init), None, typ_ptr.is_some());
     }
 
     /// Type-check a local declaration statement (`const` / `var` / `type`
@@ -543,7 +544,7 @@ impl Checker {
                                 self.set_var_typ(obj, t);
                             }
                         }
-                        self.init_vars(&lhs, &vs.values, None);
+                        self.init_vars(&lhs, &vs.values, None, vs.ty.is_some());
                     }
 
                     self.process_delayed(top);

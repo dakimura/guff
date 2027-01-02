@@ -312,8 +312,15 @@ fn the_go_line_of_a_local_module() {
             };
             let empty = TempDir::new().unwrap();
             let (cold, _) = t.run(empty.path());
-            // The report is on the second line of the one issue.
-            assert!(cold.len() == 1 && cold[0].contains(&too_old(lang)), "{step}: {cold:?}");
+            // The compiler's report, on the second line of the `could not
+            // import` issue, and the importer's own error: with no export
+            // data the package is named after its path, `o`, not `b`.
+            assert!(
+                cold.len() == 2
+                    && cold[0].contains(&too_old(lang))
+                    && cold[1] == "a/a.go:9:2: undefined: b (typecheck)",
+                "{step}: {cold:?}"
+            );
             let cache = t.tmp.path().join("cache");
             assert_eq!(t.run(&cache).0, cold, "{step}, first warm run");
             assert_eq!(t.run(&cache).0, cold, "{step}, second warm run");

@@ -75,7 +75,7 @@ impl Checker {
         if has_dots && id != BuiltinId::Append {
             // types2 `dddErrPos(call)` is the call itself (go/types: the `...`).
             self.error(
-                call.pos().0 as u32,
+                crate::util::err_pos(call.pos(), call.ellipsis),
                 Code::InvalidDotDotDot,
                 format!("invalid operation: invalid use of ... with built-in {}", bin.name),
             );
@@ -156,7 +156,7 @@ impl Checker {
             // parenthesis); `%v` of the call is its source form.
             let cs = crate::exprstring::expr_string_call(call);
             self.error(
-                call.pos().0 as u32,
+                crate::util::err_pos(call.pos(), call.rparen),
                 Code::WrongArgCount,
                 format!(
                     "invalid operation: {} arguments for {} (expected {}, found {})",
@@ -374,10 +374,11 @@ impl Checker {
         let yt = y.typ.unwrap_or_else(|| self.invalid_type());
         if !crate::predicates::identical(&mut self.types, &self.objects, &self.packages, xt, yt) {
             let (xs, ys) = (self.type_str(xt), self.type_str(yt));
+            let cs = crate::exprstring::expr_string_call(call);
             self.error(
                 x.pos() as u32,
                 Code::InvalidComplex,
-                format!("complex: mismatched types {} and {}", xs, ys),
+                format!("invalid operation: {} (mismatched types {} and {})", cs, xs, ys),
             );
             return false;
         }
@@ -396,7 +397,7 @@ impl Checker {
                 self.error(
                     x.pos() as u32,
                     Code::InvalidComplex,
-                    format!("arguments have type {}, expected floating-point", xs),
+                    format!("invalid argument: arguments have type {}, expected floating-point", xs),
                 );
                 return false;
             }
@@ -456,7 +457,7 @@ impl Checker {
                 self.error(
                     x.pos() as u32,
                     code,
-                    format!("argument has type {}, expected complex type", xs),
+                    format!("invalid argument: argument has type {}, expected complex type", xs),
                 );
                 return false;
             }

@@ -1122,7 +1122,10 @@ pub(crate) fn run_linters_on_graph(
     };
     let import_failures = if analyzers_type_check_roots(&opts.analyzers) {
         withdrawn_errors.cancelled = crate::typecheck::cancelled_roots(&packages, all_packages);
-        crate::typecheck::issues_from_import_failures(roots, all_packages, &withdrawn_errors)
+        let importers = crate::typecheck::issues_from_import_failures(roots, all_packages, &withdrawn_errors);
+        let base = guff_build::getwd().unwrap_or_else(|_| std::path::PathBuf::from("."));
+        let own = crate::typecheck::own_errors_of_importers(&importers, all_packages, &env, &base);
+        crate::typecheck::issues_of_importers(importers, own)
     } else {
         Vec::new()
     };
@@ -1395,7 +1398,8 @@ pub struct LintResult {
     /// re-analyzed. Positions are already resolved (no `FileSet` needed).
     pub cached_issues: Vec<Issue>,
     /// `typecheck` issues for roots whose dependencies failed to list
-    /// (`could not import P (…)`); positions resolved, paths absolute.
+    /// (`could not import P (…)`), with the other errors of those roots;
+    /// positions resolved, paths absolute.
     pub import_failures: Vec<Issue>,
     /// Errors of roots that upstream never sees, because a dependency failed.
     pub withdrawn_errors: crate::typecheck::WithdrawnErrors,

@@ -1,0 +1,23 @@
+# Golden case: the other errors of a root one of whose imports fails.
+# go/types checks such a root to the end, with a fake package for the import, and
+# golangci-lint prints each error as an issue: go/types' wording and positions
+# and no limit of ten. Nothing is said of what the fake package lacks. Two more
+# imports fail for one reason, and the one with the shorter message shows.
+#
+# One failing root per case. The fixture is described in
+# crates/guff-golist/tests/testdata/importfail/README.md.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errorlint
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+run:
+  timeout: 5m
+  tests: true

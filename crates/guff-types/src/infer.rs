@@ -553,6 +553,10 @@ pub struct Unsatisfied {
 /// Failure details [`infer_explained`] records alongside its [`InferResult`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InferNotes {
+    /// Step 1 could not unify this argument with its parameter, whose type
+    /// (with the given type arguments substituted) comes with it. Set only
+    /// together with [`InferResult::Failed`].
+    pub argument: Option<(usize, TypeId)>,
     /// Step 2's core-term unification failed (`infer.go`'s first `does not
     /// satisfy`, no cause). Set only together with [`InferResult::Failed`],
     /// which upstream returns at that point.
@@ -652,6 +656,7 @@ pub fn infer_explained(
                 arg,
                 UnifyMode::ASSIGN,
             ) {
+                notes.argument = Some((i, par_typ));
                 return InferResult::Failed(u.inferred(tparams));
             }
         }

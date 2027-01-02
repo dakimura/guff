@@ -241,13 +241,21 @@ impl Checker {
 
             // T[A] — single-argument generic instantiation (chunk 35a).
             Expr::IndexExpr(ix) => {
-                self.verify_versionf(crate::util::start_pos(e).0 as u32, &go1_18(), "type instantiation");
+                self.verify_versionf(
+                    crate::util::err_pos(crate::util::start_pos(e), ix.lbrack),
+                    &go1_18(),
+                    "type instantiation",
+                );
                 let args = std::slice::from_ref(ix.index.as_ref());
                 self.instantiated_type(&ix.x, args, ix.x.pos().0 as u32)
             }
             // T[A, B, ...] — multi-argument generic instantiation (chunk 35a).
             Expr::IndexListExpr(ix) => {
-                self.verify_versionf(crate::util::start_pos(e).0 as u32, &go1_18(), "type instantiation");
+                self.verify_versionf(
+                    crate::util::err_pos(crate::util::start_pos(e), ix.lbrack),
+                    &go1_18(),
+                    "type instantiation",
+                );
                 self.instantiated_type(&ix.x, &ix.indices, ix.x.pos().0 as u32)
             }
 

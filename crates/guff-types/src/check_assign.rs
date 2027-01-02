@@ -613,6 +613,15 @@ impl Checker {
         }
     }
 
+    /// The `!isValid(lhs.typ)` of `Checker.initVar`, for a variable with a
+    /// declared type. An undeclared one has the invalid type here where go/types
+    /// has nil, so [`Self::init_var`] cannot tell the two apart.
+    pub(crate) fn invalidate_for(&self, lhs: ObjectId, declared: bool, x: &mut Operand) {
+        if declared && lhs.typ(&self.objects).is_some_and(|t| !is_valid(&self.types, t)) {
+            x.mode = OperandMode::Invalid;
+        }
+    }
+
     /// Initialize a variable from operand `x`.
     ///
     /// Equivalent to `Checker.initVar`.
@@ -909,8 +918,19 @@ impl Checker {
     /// `return_stmt` is the position of the `return` keyword when this is a
     /// return statement (Go's `returnStmt` argument): a count mismatch with no
     /// result expressions is reported there.
-    pub fn init_vars(&mut self, lhs: &[ObjectId], rhs: &[Expr], return_stmt: Option<u32>) {
+    ///
+    /// `declared` says that the variables were given a type, which go/types sees
+    /// from `lhs.typ != nil`: an invalid one is an error reported before, and
+    /// nothing is assigned to it. Results are always declared.
+    pub fn init_vars(
+        &mut self,
+        lhs: &[ObjectId],
+        rhs: &[Expr],
+        return_stmt: Option<u32>,
+        declared: bool,
+    ) {
         let is_return = return_stmt.is_some();
+        let declared = declared || is_return;
         let (l, r) = (lhs.len(), rhs.len());
         let context = if is_return {
             "return statement"
@@ -930,6 +950,7 @@ impl Checker {
             let (mut values, comma_ok) = self.eval_multi(&rhs[0], l == 2 && !is_return);
             if values.len() == l {
                 for (i, x) in values.iter_mut().enumerate() {
+                    self.invalidate_for(lhs[i], declared, x);
                     self.init_var(lhs[i], x, context);
                 }
                 // Only record the comma-ok 2-tuple if both initializations
@@ -967,6 +988,7 @@ impl Checker {
                 // the target the type arguments come from.
                 let target = self.new_target(lhs[i].typ(&self.objects));
                 self.expr_with_target(&mut x, &rhs[i], target);
+                self.invalidate_for(lhs[i], declared, &mut x);
                 self.init_var(lhs[i], &mut x, context);
             }
             return;
@@ -1150,7 +1172,7 @@ impl Checker {
             self.record_def(id, Some(obj));
         }
 
-        self.init_vars(&lhs_vars, rhs, None);
+        self.init_vars(&lhs_vars, rhs, None, false);
 
         // Process function literals in rhs expressions before scope changes.
         self.process_delayed(top);

@@ -1,0 +1,12 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh typecheck-dep-own-errors-cgo
+# Produced by running golangci-lint on compat/golden/cases/typecheck-dep-own-errors-cgo/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+r/r.go:4:8:typecheck::could not import C (cgo preprocessing failed)
+r/r.go:6:8:typecheck::could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:3:23: cannot use "s" (untyped string constant) as int value in return statement)
+r/r.go:10:6:typecheck::declared and not used: s
+r/r.go:12:2:typecheck::undefined: missing
