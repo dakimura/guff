@@ -57,6 +57,18 @@ pub(super) fn forget() {
     super::absent::clear(&WORKSPACES);
 }
 
+/// Drops the names of packages, which a file that was written can have changed
+/// by its package clause or build constraints. What go.work and the go.mod
+/// files say stays.
+pub(crate) fn forget_names() {
+    let Some(all) = WORKSPACES.get() else { return };
+    for workspace in all.lock().unwrap_or_else(|e| e.into_inner()).values() {
+        if let Some(Some(workspace)) = workspace.get() {
+            workspace.known.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+    }
+}
+
 /// The workspace of the working directory, if `dir` is in it as well.
 ///
 /// `None` where that is not certain, or there is no go.work.

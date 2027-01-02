@@ -1,5 +1,6 @@
 //! Meta-formatter that chains enabled formatters (golangci `MetaFormatter`).
 
+use crate::context::Basis;
 use crate::gci::{Gci, GciOptions};
 use crate::gofmt::{Gofmt, GofmtOptions};
 use crate::gofumpt::{Gofumpt, GofumptOptions};
@@ -19,6 +20,27 @@ pub fn is_formatter(name: &str) -> bool {
 /// The order `MetaFormatter.Format` applies the formatters in, whatever the
 /// order they are enabled in: golines and gci have the last word.
 const CHAIN: [&str; 6] = ["gofmt", "gofumpt", "goimports", "swaggo", "gci", "golines"];
+
+/// What [`MetaFormatter`] makes of a file.
+pub(crate) struct Formatted {
+    pub(crate) out: Vec<u8>,
+    /// The formatters left out because they [`refuse`](Formatter::refuses)
+    /// their own answer.
+    pub(crate) refused: Vec<String>,
+    /// Lines for stderr, in the order of the chain.
+    pub(crate) warnings: Vec<String>,
+    /// The most that the answer of any of the formatters was made from.
+    pub(crate) basis: Basis,
+}
+
+impl Formatted {
+    fn print_warnings(self) -> Self {
+        for warning in &self.warnings {
+            eprintln!("{warning}");
+        }
+        self
+    }
+}
 
 /// Chains enabled formatters. When none are enabled, falls back to plain `gofmt`
 /// (golangci falls back to `go/format.Source`).
@@ -78,8 +100,13 @@ impl MetaFormatter {
         Ok(Self { formatters })
     }
 
+    #[cfg(test)]
+    pub(crate) fn of(formatters: Vec<Box<dyn Formatter>>) -> Self {
+        Self { formatters }
+    }
+
     pub fn format(&self, filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
-        self.format_chain(filename, src, None)
+        Ok(self.format_now(filename, src, false).print_warnings().out)
     }
 
     /// [`format`](Self::format) for a result that replaces the file. Leaves out
@@ -90,17 +117,33 @@ impl MetaFormatter {
         filename: &str,
         src: &[u8],
     ) -> Result<(Vec<u8>, Vec<String>), FormatError> {
-        let mut refused = Vec::new();
-        let out = self.format_chain(filename, src, Some(&mut refused))?;
-        Ok((out, refused))
+        let done = self.format_now(filename, src, true).print_warnings();
+        Ok((done.out, done.refused))
     }
 
-    fn format_chain(
+    /// Both of the above, with the warnings left to the caller.
+    pub(crate) fn format_now(&self, filename: &str, src: &[u8], to_write: bool) -> Formatted {
+        self.chain(filename, src, to_write, false).expect("nothing is put off")
+    }
+
+    /// [`format_now`](Self::format_now), or `None` where that takes an external
+    /// tool ([`Formatter::format_or_defer`]).
+    pub(crate) fn format_or_defer(
         &self,
         filename: &str,
         src: &[u8],
-        mut refused: Option<&mut Vec<String>>,
-    ) -> Result<Vec<u8>, FormatError> {
+        to_write: bool,
+    ) -> Option<Formatted> {
+        self.chain(filename, src, to_write, true)
+    }
+
+    fn chain(&self, filename: &str, src: &[u8], to_write: bool, defer: bool) -> Option<Formatted> {
+        let mut done = Formatted {
+            out: src.to_vec(),
+            refused: Vec::new(),
+            warnings: Vec::new(),
+            basis: Basis::Source,
+        };
         // golangci's `MetaFormatter.Format` runs `format.Source` — plain gofmt
         // — when no formatter is configured, and only falls back to the input
         // on error. `cli.rs::validate_formatters` already documents that
@@ -109,37 +152,65 @@ impl MetaFormatter {
         // text happened to carry.
         if self.formatters.is_empty() {
             let gofmt = crate::Gofmt::new(crate::GofmtOptions::plain());
-            return match gofmt.format(filename, src) {
-                Ok(data) => Ok(data),
+            match gofmt.format(filename, src) {
+                Ok(data) => done.out = data,
                 Err(e) => {
-                    eprintln!("guff fmt: (fmt) formatting {filename}: {e}");
-                    Ok(src.to_vec())
+                    done.warnings.push(format!("guff fmt: (fmt) formatting {filename}: {e}"));
                 }
-            };
+            }
+            return Some(done);
         }
-        let mut data = src.to_vec();
+        // Whether `done.out` is known to be what gofmt prints for it. gofmt is
+        // the first of the chain, and most files are as it prints them; gci and
+        // goimports then need not print them again (PERF_TASKS_V9 §V9-153).
+        let mut gofmted = false;
         let chain = CHAIN.iter().filter_map(|name| self.formatters.iter().find(|f| f.name() == *name));
         for formatter in chain {
-            match formatter.format(filename, &data) {
-                Ok(next) => {
-                    if let Some(refused) = refused.as_deref_mut() {
-                        if let Some(why) = formatter.refuses(filename, &data, &next) {
-                            eprintln!("guff fmt: ({}) formatting {filename}: {why}", formatter.name());
-                            refused.push(formatter.name().to_string());
+            let data = &done.out;
+            let answer = if gofmted {
+                formatter.format_gofmted_or_defer(filename, data)
+            } else {
+                formatter.format_or_defer(filename, data)
+            };
+            let answer = match answer {
+                Ok(None) if defer => return None,
+                Ok(None) => formatter.format(filename, data).map(|next| (next, Basis::Module)),
+                Ok(Some(answer)) => Ok(answer),
+                Err(e) => Err(e),
+            };
+            match answer {
+                Ok((next, basis)) => {
+                    done.basis = done.basis.max(basis);
+                    if to_write {
+                        if let Some(why) = formatter.refuses(filename, data, &next) {
+                            done.warnings.push(format!(
+                                "guff fmt: ({}) formatting {filename}: {why}",
+                                formatter.name()
+                            ));
+                            done.refused.push(formatter.name().to_string());
                             continue;
                         }
                     }
-                    data = next;
+                    if next != *data {
+                        // go/printer is not idempotent: what gofmt has just
+                        // changed it may change once more.
+                        gofmted = false;
+                        done.out = next;
+                    } else if formatter.vouches_for_gofmt() {
+                        gofmted = true;
+                    }
                 }
                 Err(e) => {
                     // Match golangci: log warning and keep previous bytes.
                     // Callers that want hard failure can use individual formatters.
-                    eprintln!("guff fmt: ({}) formatting {filename}: {e}", formatter.name());
-                    continue;
+                    done.warnings
+                        .push(format!("guff fmt: ({}) formatting {filename}: {e}", formatter.name()));
+                    // An error does not say what it was found out from.
+                    done.basis = Basis::Module;
                 }
             }
         }
-        Ok(data)
+        Some(done)
     }
 
     pub fn formatter_names(&self) -> Vec<&str> {

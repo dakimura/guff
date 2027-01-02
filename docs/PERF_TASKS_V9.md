@@ -5388,6 +5388,41 @@ wall の差は小さめです（−2〜−4%）。整形は package の読み込
 
 **残り**: `gofmt` と goimports の両方がある設定でも、パースはまだ 2 回です。gofmt の印字を共有の構文木から行えば 1 回になります。
 
+### V9-154 — `guff fmt` と `guff fmt --diff` を並列にし、gofmt 済みという答えを後段に渡す（**完了 / 2027-01-02。mimir で `--diff` の wall が gofmt+goimports 1.38s → 0.21s、gofmt だけで 0.62s → 0.12s。書き込みは 2.25s → 0.84s**）
+
+`run` の整形は前から並列でしたが、`fmt` は 1 ファイルずつでした（上流も直列）。10 コアの機械で、wall と user がほぼ同じでした。
+
+**やり方**（`crates/guff-fmt/src/runner.rs` の `process_all`）:
+
+- 先に木を歩いてファイルを並べ、1,024 本ずつ並列に整形します。出力・警告・書き込みは、歩いた順に行います。読めないファイルがあれば、直列のときと同じく、その手前までで終わります。
+- **書き込みは、後のファイルの答えを変えることがあります。** 同じファイルの別名（二重指定・リンク）と、goimports が読む周りのファイルです。書き込みがあった後は、答えが自分のソースだけで決まり（`Basis::Source`）、ソースが読んだときのままのファイルだけ、先に出した答えを使います。残りは順番が来てから整形し直します。
+- 書き込みのときは、外部の `goimports` が要るファイルを先回りしません。module cache の走査が無駄になりうるためです。
+- スタックは 64 MiB です。あふれるとプロセスごと落ち、他のファイルの結果も失うので、メインスレッドより大きくしました。
+- `GUFF_NATIVE_FMT=0` は直列のままです。外部の gci に渡すコピーを、外部の goimports が読んでしまうためです。
+
+**gofmt 済みの引き継ぎ**（`meta.rs`）: V9-153 の `format_gofmted_or_defer` を、`fmt` と `--fix` の連鎖でも使います。データが変わるまで有効です。
+
+**実測**（開発機、10 コア、`--no-config`、リポジトリ全体、main と交互に各 2 回の中央値）:
+
+| repo・formatter（`--diff`） | wall | user | instructions | peak RSS |
+|---|---|---|---|---|
+| mimir gofmt | 0.62s → 0.12s | 0.56s → 0.83s | 10.5G → 10.5G | 27 → 72 MiB |
+| mimir gofmt+gci | 1.37s → 0.25s | 1.31s → 1.85s | 23.4G → 22.2G | 33 → 98 MiB |
+| mimir gofmt+goimports | 1.38s → 0.21s | 1.29s → 1.40s | 23.8G → 16.9G（−29%） | 32 → 98 MiB |
+| mimir gofumpt+goimports+gci | 2.46s → 0.46s | 2.36s → 3.59s | 42.2G → 42.5G | 52 → 123 MiB |
+| prometheus gofmt+goimports | 0.79s → 0.11s | 0.76s → 0.80s | 13.8G → 9.6G（−30%） | 31 → 86 MiB |
+| prometheus gofumpt+goimports+gci | 1.28s → 0.23s | 1.24s → 1.88s | 22.3G → 22.5G | 42 → 112 MiB |
+
+mimir の `pkg` への書き込み（gofmt+goimports+gci、3 回）は 2.25s → 0.84s です。user が増えるのは、遅いコアも使うためと見ています。RSS は 2〜3 倍になりますが、`run` よりずっと小さい値です。1 ファイルだけの `fmt` は変わりません。
+
+**同一性**（stdout・stderr・終了コード・書いた後の木を main と比較）:
+
+- corpus 127 repo の `--diff`（gofmt+goimports と、6 つ全部）は全部同じ。16 repo の書き込みも、2 設定とも同じ。
+- 乱数の木: 二重指定、symlink、hard link、読めない・書けないファイル、構文エラー、generated、`rewrite-rules`、除外パスを混ぜた 2,250 本で差 0。
+- go.work のある乱数の木 3,700 本では、16 本が main と違いました。**すべて main の側が上流と違っていて**、15 本は新しい答えが 2.16.0 と同じです。残る 1 本は `goimports` が PATH に無いときの近似で、あれば上流と同じになります。原因は COMPAT-HARDENING の同日の節にあります。
+
+**教訓**: 先回りして計算すると、「最初に聞かれたときの答え」を覚える場所がすべて疑わしくなります。兄弟ファイルの記憶は見ていましたが、go.work の package 名の記憶（`Workspace::known`）は見落としていて、セルフレビューが見つけました。乱数の道具も、`GOFLAGS=-mod=mod` のせいで go.work が無視され、最初は何も測れていませんでした。わざと直す前の版を流して、差が出ることを確かめてから使ってください。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

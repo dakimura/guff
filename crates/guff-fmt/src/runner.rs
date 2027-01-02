@@ -12,7 +12,7 @@ use rayon::prelude::*;
 use crate::context::{Basis, Contexts};
 use crate::fmt_cache::FormatRecord;
 use crate::generated::{is_generated, GeneratedMode};
-use crate::meta::MetaFormatter;
+use crate::meta::{Formatted, MetaFormatter};
 use crate::native::goimports::SiblingMemo;
 use crate::Formatter;
 
@@ -220,9 +220,11 @@ impl Runner {
             paths.to_vec()
         };
 
-        for root in roots {
-            self.walk(&root, stdout, &mut stats)?;
-        }
+        // A walk that fails has the files before that point formatted.
+        let mut files = Vec::new();
+        let walked = roots.iter().try_for_each(|root| walk(root, &mut files));
+        self.process_all(&files, stdout, &mut stats)?;
+        walked?;
 
         Ok(stats)
     }
@@ -324,66 +326,91 @@ impl Runner {
             .collect())
     }
 
-    /// `goformat.Runner.walk`: `filepath.Walk` with `skipDir` and
-    /// `isGoFile`, nothing else.
+    /// Formats `files` with the result of doing so one after another, as
+    /// upstream does: the output, the warnings and the writes are in that
+    /// order, and end at the first file that fails.
     ///
-    /// The order and the spelling of each path are both observable — they are
-    /// the order of the `--diff` patches and the names in their headers — so
-    /// this follows `filepath.Walk` exactly: `Lstat` (symlinks are not
-    /// followed), entries in lexical order, and children named by
-    /// `filepath.Join`, which is how `.` yields `a.go` and not `./a.go`.
-    ///
-    /// It does not stop at a nested module. `guff run` does
-    /// ([`collect_go_files`]), because there golangci-lint's formatters see
-    /// only what `go list ./...` loaded; `golangci-lint fmt` walks the tree
-    /// and formats `nested/n.go` too.
-    fn walk(
+    /// The formatting itself is done in parallel, ahead of its turn. When
+    /// nothing is written that is all there is to it. A write can change what
+    /// a later file is formatted to: the file itself, if that is another name
+    /// for the one written, or what goimports reads of the files around it.
+    /// Such a file is formatted again when its turn comes.
+    fn process_all(
         &self,
-        root: &Path,
+        files: &[PathBuf],
         stdout: &mut dyn Write,
         stats: &mut RunStats,
     ) -> Result<(), FormatError> {
-        let meta = fs::symlink_metadata(root).map_err(FormatError::Walk)?;
-        let name = root
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| root.to_string_lossy().into_owned());
-        if meta.is_dir() {
-            if skip_dir(&name) {
-                return Ok(());
+        // Bounds what is held back in memory, and the work in vain when a file
+        // fails.
+        const BATCH: usize = 1024;
+
+        // The external gci is given a copy of the file, next to it, where an
+        // external goimports would come across it.
+        let tools = std::env::var_os("GUFF_NATIVE_FMT").is_some_and(|v| v == "0");
+        let threads = if tools { 1 } else { std::thread::available_parallelism().map_or(1, usize::from) };
+        let threads = threads.min(files.len());
+        let pool = (threads > 1)
+            .then(|| {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    // The parser and the printer recurse. Running out of stack
+                    // ends the process, and with it what other files were
+                    // about to be given, so this is more than a main thread
+                    // has; only what is used of it takes memory.
+                    .stack_size(64 * 1024 * 1024)
+                    .thread_name(|i| format!("guff-fmt-{i}"))
+                    .build()
+                    .ok()
+            })
+            .flatten();
+        let Some(pool) = pool else {
+            return files.iter().try_for_each(|path| self.finish(path, self.prepare(path)?, stdout, stats));
+        };
+        for batch in files.chunks(BATCH) {
+            let ahead: Vec<Option<Result<Prepared, FormatError>>> =
+                pool.install(|| batch.par_iter().map(|path| self.prepare_ahead(path)).collect());
+            let mut written = false;
+            for (path, ahead) in batch.iter().zip(ahead) {
+                let prepared = match ahead {
+                    Some(Ok(p)) if !written || p.stands(path) => p,
+                    Some(Err(e)) if !written => return Err(e),
+                    _ => self.prepare(path)?,
+                };
+                written |= matches!(prepared.result, FileResult::Rewritten(_)) && !self.opts.diff;
+                self.finish(path, prepared, stdout, stats)?;
             }
-            let mut names: Vec<String> = fs::read_dir(root)
-                .map_err(FormatError::Walk)?
-                .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
-                .collect::<Result<_, _>>()
-                .map_err(FormatError::Walk)?;
-            names.sort();
-            for child in names {
-                self.walk(&go_join(root, &child), stdout, stats)?;
-            }
-            return Ok(());
-        }
-        // isGoFile
-        if !name.starts_with('.') && name.ends_with(".go") {
-            self.process(root, stdout, stats)?;
         }
         Ok(())
     }
 
-    fn process(
+    /// Everything about a file but its effects.
+    fn prepare(&self, path: &Path) -> Result<Prepared, FormatError> {
+        let prepared = self.prepare_with(path, |name, input| {
+            Some(self.meta.format_now(name, input, !self.opts.diff))
+        })?;
+        Ok(prepared.expect("nothing is put off"))
+    }
+
+    /// [`prepare`](Self::prepare) before the turn of the file. `None` if that
+    /// is better left until then: each external goimports scans the module
+    /// cache, which is a lot to do in vain.
+    fn prepare_ahead(&self, path: &Path) -> Option<Result<Prepared, FormatError>> {
+        if self.opts.diff {
+            return Some(self.prepare(path));
+        }
+        self.prepare_with(path, |name, input| self.meta.format_or_defer(name, input, true))
+            .transpose()
+    }
+
+    fn prepare_with(
         &self,
         path: &Path,
-        stdout: &mut dyn Write,
-        stats: &mut RunStats,
-    ) -> Result<(), FormatError> {
+        format: impl FnOnce(&str, &[u8]) -> Option<Formatted>,
+    ) -> Result<Option<Prepared>, FormatError> {
         let path_str = path.to_string_lossy();
-        if self.opts.excludes(path) {
-            stats.skipped += 1;
-            return Ok(());
-        }
-        if !self.opts.include_tests && is_test_go_path(path) {
-            stats.skipped += 1;
-            return Ok(());
+        if self.opts.excludes(path) || (!self.opts.include_tests && is_test_go_path(path)) {
+            return Ok(Some(Prepared::skipped(None)));
         }
 
         let input = fs::read(path).map_err(|e| FormatError::Io {
@@ -393,52 +420,66 @@ impl Runner {
         })?;
 
         // Skip generated files (`formatters.exclusions.generated`).
-        if is_generated(&input, self.opts.generated) {
-            stats.skipped += 1;
-            return Ok(());
-        }
-        if !self.file_matches_build(path, &input) {
-            stats.skipped += 1;
-            return Ok(());
+        if is_generated(&input, self.opts.generated) || !self.file_matches_build(path, &input) {
+            return Ok(Some(Prepared::skipped(Some(input))));
         }
 
-        let output = self.siblings.with(|| {
-            if self.opts.diff {
-                self.meta.format(&path_str, &input)
-            } else {
-                self.meta.format_to_write(&path_str, &input).map(|(out, _)| out)
-            }
-        })?;
-        if output == input {
-            stats.unchanged += 1;
-            return Ok(());
-        }
-
-        if self.opts.diff {
+        let Some(formatted) = self.siblings.with(|| format(&path_str, &input)) else {
+            return Ok(None);
+        };
+        let Formatted { out, warnings, basis, .. } = formatted;
+        let result = if out == input {
+            FileResult::Unchanged
+        } else if self.opts.diff {
             // `goformat.Runner.process`: `rpdiff.Diff(name+".orig", input,
             // name, output)` with `name = filepath.ToSlash(path)`.
             let display = path_str.replace('\\', "/");
-            let patch = crate::godiff::diff(&format!("{display}.orig"), &input, &display, &output);
-            if self.opts.color {
-                stdout.write_all(crate::highlight::diff(&patch).as_bytes())
+            let patch = crate::godiff::diff(&format!("{display}.orig"), &input, &display, &out);
+            FileResult::Rewritten(if self.opts.color {
+                crate::highlight::diff(&patch).into_bytes()
             } else {
                 // The bytes as they are: a file need not be UTF-8.
-                stdout.write_all(&patch)
-            }
-            .map_err(FormatError::Walk)?;
-            stats.exit_code = 1;
-            stats.rewritten += 1;
-            return Ok(());
-        }
+                patch
+            })
+        } else {
+            FileResult::Rewritten(out)
+        };
+        // With `--diff` nothing is written, and so nothing compared with it.
+        let input = (!self.opts.diff).then_some(input);
+        Ok(Some(Prepared { input, warnings, basis, result }))
+    }
 
-        let written = fs::write(path, &output);
-        self.siblings.clear();
-        written.map_err(|e| FormatError::Io {
-            formatter: "guff-fmt".into(),
-            path: path_str.to_string(),
-            source: e,
-        })?;
-        stats.rewritten += 1;
+    /// Carries out what was [`prepare`](Self::prepare)d.
+    fn finish(
+        &self,
+        path: &Path,
+        prepared: Prepared,
+        stdout: &mut dyn Write,
+        stats: &mut RunStats,
+    ) -> Result<(), FormatError> {
+        for warning in &prepared.warnings {
+            eprintln!("{warning}");
+        }
+        match prepared.result {
+            FileResult::Skipped => stats.skipped += 1,
+            FileResult::Unchanged => stats.unchanged += 1,
+            FileResult::Rewritten(patch) if self.opts.diff => {
+                stdout.write_all(&patch).map_err(FormatError::Walk)?;
+                stats.exit_code = 1;
+                stats.rewritten += 1;
+            }
+            FileResult::Rewritten(output) => {
+                let written = fs::write(path, &output);
+                self.siblings.clear();
+                crate::native::goimports::forget_names();
+                written.map_err(|e| FormatError::Io {
+                    formatter: "guff-fmt".into(),
+                    path: path.to_string_lossy().to_string(),
+                    source: e,
+                })?;
+                stats.rewritten += 1;
+            }
+        }
         Ok(())
     }
 
@@ -456,6 +497,76 @@ impl Runner {
             // Malformed build lines: still format (golangci loads what it can).
             Err(_) => true,
         }
+    }
+}
+
+/// `goformat.Runner.walk`: `filepath.Walk` with `skipDir` and
+/// `isGoFile`, nothing else.
+///
+/// The order and the spelling of each path are both observable — they are
+/// the order of the `--diff` patches and the names in their headers — so
+/// this follows `filepath.Walk` exactly: `Lstat` (symlinks are not
+/// followed), entries in lexical order, and children named by
+/// `filepath.Join`, which is how `.` yields `a.go` and not `./a.go`.
+///
+/// It does not stop at a nested module. `guff run` does
+/// ([`collect_go_files`]), because there golangci-lint's formatters see
+/// only what `go list ./...` loaded; `golangci-lint fmt` walks the tree
+/// and formats `nested/n.go` too.
+fn walk(root: &Path, files: &mut Vec<PathBuf>) -> Result<(), FormatError> {
+    let meta = fs::symlink_metadata(root).map_err(FormatError::Walk)?;
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| root.to_string_lossy().into_owned());
+    if meta.is_dir() {
+        if skip_dir(&name) {
+            return Ok(());
+        }
+        let mut names: Vec<String> = fs::read_dir(root)
+            .map_err(FormatError::Walk)?
+            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, _>>()
+            .map_err(FormatError::Walk)?;
+        names.sort();
+        for child in names {
+            walk(&go_join(root, &child), files)?;
+        }
+        return Ok(());
+    }
+    // isGoFile
+    if !name.starts_with('.') && name.ends_with(".go") {
+        files.push(root.to_path_buf());
+    }
+    Ok(())
+}
+
+/// A file that is formatted but not written or printed yet.
+struct Prepared {
+    /// What was read of it; `None` if nothing was, and with `--diff`.
+    input: Option<Vec<u8>>,
+    warnings: Vec<String>,
+    basis: Basis,
+    result: FileResult,
+}
+
+enum FileResult {
+    Skipped,
+    Unchanged,
+    /// The new content, or with `--diff` the patch.
+    Rewritten(Vec<u8>),
+}
+
+impl Prepared {
+    fn skipped(input: Option<Vec<u8>>) -> Self {
+        Self { input, warnings: Vec::new(), basis: Basis::Source, result: FileResult::Skipped }
+    }
+
+    /// Whether this still is the answer for `path` after other files have been
+    /// written.
+    fn stands(&self, path: &Path) -> bool {
+        self.basis == Basis::Source
+            && self.input.as_ref().is_none_or(|input| fs::read(path).is_ok_and(|now| now == *input))
     }
 }
 
@@ -1091,7 +1202,7 @@ fn try_shared_gci_gofumpt(
 
 /// Gather formatter-eligible `.go` files under `root` (only directly in it
 /// unless `recursive`), applying the same directory skips as the in-place
-/// [`walk`](Runner::walk), and go's own: a name that starts with `_` is not
+/// [`walk`], and go's own: a name that starts with `_` is not
 /// part of any package. Per-file exclusion / generated checks stay in
 /// [`Runner::check_file`].
 fn collect_go_files(root: &Path, recursive: bool, out: &mut Vec<PathBuf>) -> Result<(), FormatError> {
@@ -1839,6 +1950,88 @@ mod tests {
         let t = fs::read_to_string(dir.join("t.go")).unwrap();
         assert!(t.contains("import mrand \"crypto/rand\""), "{t}");
         assert_eq!(run(&diff), "");
+    }
+
+    /// Adds a line with the number of lines so far, so that its answer for its
+    /// own answer is another one.
+    struct Appender;
+
+    impl Formatter for Appender {
+        fn name(&self) -> &str {
+            "gofmt"
+        }
+        fn format(&self, _filename: &str, src: &[u8]) -> Result<Vec<u8>, FormatError> {
+            let src = String::from_utf8_lossy(src);
+            Ok(format!("{src}// {}\n", src.lines().count()).into_bytes())
+        }
+    }
+
+    /// Files are formatted ahead of their turn, but one that an earlier write
+    /// has changed is formatted as it is by then.
+    #[test]
+    fn fmt_formats_a_file_named_twice_twice() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b) = (tmp.path().join("a.go"), tmp.path().join("b.go"));
+        fs::write(&a, "package a\n").unwrap();
+        fs::write(&b, "package b\n").unwrap();
+        let runner = Runner::new(MetaFormatter::of(vec![Box::new(Appender)]), RunnerOptions::default());
+        let stats = runner.run(&[a.clone(), b.clone(), a.clone()], &mut Vec::new()).unwrap();
+        assert_eq!(stats.rewritten, 3);
+        assert_eq!(fs::read_to_string(&a).unwrap(), "package a\n// 1\n// 2\n");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "package b\n// 1\n");
+    }
+
+    /// A file that cannot be read, or a root that is not there, ends the run
+    /// where it stands: what comes before is done, what comes after is not.
+    #[test]
+    fn fmt_ends_at_the_first_file_that_fails() {
+        for diff in [false, true] {
+            for missing in ["link.go", "none"] {
+                let tmp = tempfile::tempdir().unwrap();
+                let path = |name: &str| tmp.path().join(name);
+                for name in ["a.go", "b.go", "c.go"] {
+                    fs::write(path(name), "package p\n").unwrap();
+                }
+                // The walk takes it for a file. Elsewhere it is not there.
+                #[cfg(unix)]
+                std::os::unix::fs::symlink("nowhere", path("link.go")).unwrap();
+                let runner = Runner::new(
+                    MetaFormatter::of(vec![Box::new(Appender)]),
+                    RunnerOptions { diff, ..Default::default() },
+                );
+                let mut out = Vec::new();
+                let roots = ["a.go", "b.go", missing, "c.go"].map(path);
+                assert!(runner.run(&roots, &mut out).is_err());
+                let out = String::from_utf8(out).unwrap();
+                let formatted = |name: &str| match diff {
+                    true => out.contains(&format!("{name}.orig")),
+                    false => fs::read_to_string(path(name)).unwrap().contains("// 1"),
+                };
+                let done = ["a.go", "b.go", "c.go"].map(formatted);
+                assert_eq!(done, [true, true, false], "diff: {diff}, {missing}");
+            }
+        }
+    }
+
+    /// The patches come in the order of the walk, over more than one batch.
+    #[test]
+    fn fmt_diff_keeps_the_order_over_many_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("p");
+        fs::create_dir(&dir).unwrap();
+        for i in 0..1500 {
+            fs::write(dir.join(format!("f{i:04}.go")), "package p\n").unwrap();
+        }
+        let runner = Runner::new(
+            MetaFormatter::of(vec![Box::new(Appender)]),
+            RunnerOptions { diff: true, ..Default::default() },
+        );
+        let mut out = Vec::new();
+        assert_eq!(runner.run(&[dir], &mut out).unwrap().rewritten, 1500);
+        let out = String::from_utf8(out).unwrap();
+        let headers: Vec<&str> = out.lines().filter(|l| l.starts_with("diff ")).collect();
+        assert_eq!(headers.len(), 1500);
+        assert!(headers.is_sorted());
     }
 
     #[test]
