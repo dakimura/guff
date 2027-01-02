@@ -75,6 +75,14 @@ fn positions_are_those_asked_for() {
 }
 
 #[test]
+fn the_compiler_drops_the_parentheses_of_an_address() {
+    let src = "package p\nfunc f(n int) { _ = &(n + 1) }\n";
+    let text = "invalid operation: cannot take address of";
+    assert_eq!(errors(src, &[], true), [format!("2:22: {text} (n + 1) (value of type int)")]);
+    assert_eq!(errors(src, &[], false), [format!("2:23: {text} n + 1 (value of type int)")]);
+}
+
+#[test]
 fn an_embedded_field_of_invalid_type_may_have_the_method() {
     let decls = "package p\nimport \"m/a\"\ntype I interface{ M() }\ntype E struct{ a.T }\n\
                  type E2 struct{ *E }\ntype N struct{ t a.T }\nfunc g[P I](P) {}\n\

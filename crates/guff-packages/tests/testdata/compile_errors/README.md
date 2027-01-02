@@ -42,6 +42,14 @@ from another package (a dot-import), the `X refers to Y` lines of a cycle. A
 broken package that is only imported is reported on its
 importers as `could not import …` (issue #351, `typecheck-dep-compile`,
 `typecheck-dep-syntax`). The importer's other errors are
-go/types' (`typecheck-dep-own-errors`), and there the two missing pieces are the
-`X refers to Y` lines, each an issue of its own, and the wording of a type
-argument that cannot be inferred.
+go/types' (`typecheck-dep-own-errors`), and so are all errors of a package made
+of `.go` arguments (`cli_run_reports_type_errors_in_files_given_as_arguments`).
+There the missing pieces are the `X refers to Y` lines, each an issue of its own,
+and the wording of a type argument that cannot be inferred.
+
+Also missing, in either form (measured with 2.16.0): a `goto` into a block or
+over a declaration, an invalid map key type such as `map[func()]bool`, and a
+`const` in a function with more or fewer values than names, which guff takes for
+valid code. At package level such a `const` or `var` is reported at the first
+name, where upstream names and points at the value or the name too many. `~x` in
+an expression has another text and position.

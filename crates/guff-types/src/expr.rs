@@ -711,7 +711,9 @@ impl Checker {
                 let is_star_deref = matches!(operand, Expr::StarExpr(_));
                 if !is_composite_lit && !is_star_deref && x.mode != OperandMode::Variable {
                     // The compiler's parser drops the parentheses of `&(x)`.
-                    x.expr = Some(operand);
+                    if !self.conf.go_types_positions {
+                        x.expr = Some(operand);
+                    }
                     let xs = self.operand_string_of(x);
                     self.error(
                         x.pos() as u32,

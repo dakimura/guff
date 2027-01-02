@@ -58,6 +58,6 @@ pub use rss::{
 };
 pub use speculate::{start_seed_speculation, SpeculativeSeed, SpeculativeSeedJob};
 pub use typecheck::{
-    compiler_was_not_asked, dependency_compile_error, in_local_module, is_missing_body_report, needs_typecheck, package_module_key, typecheck_package, typecheck_package_with_seed, typecheck_packages,
+    compiler_was_not_asked, dependency_compile_error, in_local_module, is_given_as_files, is_missing_body_report, needs_typecheck, package_module_key, typecheck_package, typecheck_package_with_seed, typecheck_packages,
     typecheck_roots, typecheck_roots_with_prebuilt_seed, TypecheckEnv,
 };

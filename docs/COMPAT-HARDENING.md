@@ -42655,7 +42655,7 @@ golden: `typecheck-syntax`・`-testfile`・`-line`・`-cgo`・`-lexical`、`type
 
 残り: go/parser が通してコンパイラのパーサだけが拒む形（`switch t = t.(type)`、`<-chan<- int` の変換、
 `break` のラベル）、受け手の数が違うメソッドと本体の無い generic メソッド（型エラー側の位置と件数）、`vendor/` と module cache の依存、ファイル引数での型エラー（上流は `# command-line-arguments` を捨てて
-go/types の行を出す。guff は捨てない）、`a [a.test]` と、`a` を import する `b` の両方が root のときにどちらが残るか。
+go/types の行を出す。同日に修正、続き 4）、`a [a.test]` と、`a` を import する `b` の両方が root のときにどちらが残るか。
 依存の報告はキャッシュに cwd からの相対パスで入るので、別のディレクトリから 2 回目を実行すると前のパスのまま出る（同日に修正、下の節）。
 
 ### 2027-01-02（続き）— `run` の整数フラグを Go の int として読む
@@ -42707,3 +42707,33 @@ gofmt はこれを正しい位置に移し、`//go:build ignore` を足す。そ
 **直し方**: 書くたびに名前だけ捨てる（`workspace::forget_names`）。go.work と go.mod から決まることは残す。
 上流 2.16.0 で、先に名前を聞くファイルがある形と無い形を測った。e2e は `goimports_names_test.rs` の
 `a_name_does_not_outlive_the_file_that_gave_it`（fmt の golden は stdin の 1 ファイルしか持てない）。
+
+### 2027-01-02（続き 4）— ファイル引数（`guff run a/a.go`）の型エラーを go/types の 1 件ずつにする
+
+`.go` ファイルを引数にした package に型エラーがあると、guff は `a/a.go:1: : # command-line-arguments` に
+コンパイラの行を全部詰めた 1 件を出していた。上流の `parseLoadedPackagesErrors` は `# command-line-arguments` を含む
+エラーを捨てる。その package には `go list` のエラーが残らないので、`loadFromSource` が最後まで型検査し、go/types の
+エラーを 1 件ずつ出す。10 件の上限は無く、`other declaration of` も独立した 1 件になる。
+
+**直し方**: この package ではコンパイラの報告を作らず、go/types の位置で検査したエラーを出す
+（`type_errors_of_file_arguments`）。報告を捨てるだけだと、壊れたコードに 0 件・終了コード 0 を返してしまう。
+ディレクトリ引数（`./a`）の出力は変わらない。`&(n + 1)` の文言と位置も go/types に合わせた（壊れた import がある root にも効く）。
+
+測定（2.16.0、go1.27.5）: 手書きの 61 形×linter 構成 4 つで、不一致は 72 → 20。既存の `typecheck-*` の fixture を
+ファイル引数で渡した 194 通りでは 52 → 2。残りのうち typecheck に関わるのは、外部テスト（`package a_test`）も一緒に
+渡す形だけ。上流では先に失敗した package が run を止めるので、外部テスト側のエラーが出るかは競合で決まる。guff は両方出す。
+
+ほかに残る差（どれも main から、ファイル引数に限らない）: 型エラーのある package に対する ineffassign の指摘が、構文だけの構成で出ない
+（`declared and not used` の変数）。`//go:linkname` の付いた未使用の関数を unused が報告する。
+go.mod の `go` が手元の Go より新しいときの警告ログ。
+
+レビューで go1.27.5 の `internal/types/testdata` 373 ファイルを 1 つずつファイル引数で渡し、312 が一致した。
+見つかった型検査器の差（どれも main から。未着手、次の候補）:
+
+- **壊れたコードを通して終了コード 0**: ブロックの中や宣言を越える `goto`、`map[func(int)]bool`、関数の中の `const A, B = 1`・`const C = 1, 2`。
+- **正しいコードを壊れていると言う**: generic 関数を generic 関数に渡す `f(g)`、`type Bar[Q any] Foo[Q]` から `*Foo[R]` への変換、
+  `const` の中の関数リテラルでの `iota`。
+- **文言・位置**: package の `const`・`var` の個数の過不足（上流は余った値か足りない名前を指す）、`~x`、`f refers to A` の行、
+  `in call to N, cannot infer T (declared at …)`。
+
+e2e は `cli_test.rs` の `cli_run_reports_type_errors_in_files_given_as_arguments`（golden は `./...` しか渡せない）。
