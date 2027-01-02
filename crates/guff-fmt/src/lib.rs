@@ -104,6 +104,24 @@ pub trait Formatter: Send + Sync {
         self.format(filename, src).map(|out| Some((out, Basis::Source)))
     }
 
+    /// Whether an answer equal to the source means that plain gofmt leaves the
+    /// source alone too. `gofmt -s` qualifies: had it simplified anything, its
+    /// answer would parse to another tree than the source.
+    fn vouches_for_gofmt(&self) -> bool {
+        false
+    }
+
+    /// [`format_or_defer`](Self::format_or_defer) for a `src` that is known to
+    /// be what gofmt prints for it. The answer must be the same; a formatter
+    /// that ends in gofmt can leave that step out when it has changed nothing.
+    fn format_gofmted_or_defer(
+        &self,
+        filename: &str,
+        src: &[u8],
+    ) -> Result<Option<(Vec<u8>, Basis)>, FormatError> {
+        self.format_or_defer(filename, src)
+    }
+
     /// Formats the `(filename, src)` pairs [`format_or_defer`] put off, in
     /// order, each with the result [`format`](Self::format) would give.
     ///

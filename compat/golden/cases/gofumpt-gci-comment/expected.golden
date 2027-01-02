@@ -1,0 +1,11 @@
+# Golden finding set — generated, do not hand-edit.
+#
+# Regenerate with: ./compat/golden/regen.sh gofumpt-gci-comment
+# Produced by running golangci-lint on compat/golden/cases/gofumpt-gci-comment/.
+# key = path:line:col:linter:severity:text  (no normalization; \n is escaped)
+
+# golangci-lint: 2.16.0
+
+joined/joined.go:4:1:gofumpt::File is not properly formatted
+kept/kept.go:5:1:gofumpt::File is not properly formatted
+named/named.go:5:1:gofumpt::File is not properly formatted

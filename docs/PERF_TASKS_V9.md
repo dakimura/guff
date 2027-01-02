@@ -5347,6 +5347,47 @@ goimports を自分の設定で有効にしているのは、この中では kub
 
 **残り**: `--issues-exit-code`・`--max-issues-per-linter`・`--max-same-issues` も上流では Go の int ですが、guff は 10 進だけを受けます（コードを読んだだけで、上流とは比べていません）。
 
+### V9-153 — gofmt が「このままでよい」と答えたファイルを、gci と goimports が印字し直さない。ほかに revive の設定の複製と、コメントのための再パースをやめる（**完了 / 2027-01-02。repo の設定・`--no-cache` で mimir の instructions −13%、nerdctl −8%、grype・cortex −6%、pipeline・vitess −5%、telegraf −4%**）
+
+34 repo を 3 並列で samply して（2 分弱）、repo ごとに割合の大きい関数を並べて見つけました。
+
+**gofmt と、gci・goimports**（`crates/guff-fmt`）: gci と goimports は、最後に gofmt をかけます。`run` はそれぞれの formatter を元のファイルに別々にかけるので、`gofmt` も有効な設定では、同じファイルを同じ形に何度も印字していました。corpus では 60 前後の repo が、`gofmt` に gci か goimports を足した設定です。
+
+- `run` は gofmt を最初にかけます。答えが元のファイルと同じなら、残りの formatter にそれを伝えます（`Formatter::format_gofmted_or_defer`）。
+- goimports は、import に直すところが無ければ、印字せずに元のファイルを答えにします。
+- gci は import の部分だけをパースします（`IMPORTS_ONLY`）。並べ直した結果が元と同じなら、それで終わりです。今までは全体を 2 回パースして 1 回印字していました。
+- gofmt の既定は `-s` 付きです。`gofmt -s` の答えが元と同じなら、何も簡約されていないので、`-s` の無い gofmt の答えも元と同じです。`rewrite-rules` があるときは、この省略をしません。
+- エラーは今までどおり、並びの先頭の formatter のものを出します。
+- gci だけの設定（telegraf）でも、gofmt は手元の構文木から印字します（全体のパースが 2 回から 1 回に）。
+
+**revive の設定**（`crates/guff-revive/src/config.rs`）: `effective_settings` が呼ばれるたびに設定を丸ごと複製していました。ルールが有効かどうかを package ごとに約 115 回聞くので、引数や `exclude` の多い telegraf で目立ちます。借用を返すようにし、`exclude` のフィルターもプロセスで 1 回だけ作ります。
+
+**コメントのための再パース**（`crates/guff-analysis/src/comments.rs`）: `file_comments` は、コメントの一覧だけのために、ファイル全体を名前の解決付きでパースし直していました。V9-115 の走査（`scanned_file_comments`）に替えました。modernize（`minmax`・`mapsloop` など）、nilness、unparam などが使います。
+
+**実測**（開発機、repo の設定、`--no-cache`・`GUFF_SEED_PERSIST=0`、main と交互に各 3〜4 回の中央値）:
+
+| repo | wall | CPU（user+sys） | instructions |
+|---|---|---|---|
+| mimir | 1.65s → 1.59s | 9.62s → 8.68s | 89.7G → 78.0G（−13%） |
+| nerdctl | 0.54s → 0.53s | 1.92s → 1.81s | 21.4G → 19.7G（−8%） |
+| grype | 1.03s → 1.02s | 3.70s → 3.51s | 42.5G → 39.8G（−6%） |
+| cortex | 1.12s → 1.10s | 4.63s → 4.36s | 48.0G → 44.9G（−6%） |
+| pipeline | 1.15s → 1.13s | 5.53s → 5.33s | 52.7G → 49.8G（−5%） |
+| telegraf | 2.32s → 2.28s | 10.82s → 10.38s | 108.5G → 104.0G（−4%） |
+| vitess（revive とコメントの分だけ） | 3.36s → 3.28s | 22.1s → 20.7s | 188.9G → 180.1G（−5%） |
+| vitess（同じ分だけ、modernize のみ） | 1.95s → 1.56s | 5.54s → 4.78s | 73.8G → 64.9G（−12%） |
+| prometheus（対照） | 1.47s → 1.47s | 7.39s → 7.34s | 70.4G → 70.2G |
+
+wall の差は小さめです（−2〜−4%）。整形は package の読み込みと並んで走るためと見ています。peak RSS の差は ±2% の中でした。
+
+**同一性**: corpus 127 repo で、repo の設定のまま（件数の上限なし）の 152,774 行と、gci・gofmt・goimports・modernize・revive だけを有効にした設定の 933,275 行が、photoprism を除いて main と全部同じ。photoprism は cgo のヘッダが無いエラーの文面が、main 同士でも実行ごとに変わります。
+
+**直った食い違い**: gci と gofumpt を両方有効にした設定で、import の行末に `//x`（空白なし）のコメントがあると、gofumpt の行が上流とずれていました。共有の構文木を gofmt で印字すると、import の並べ替えがコメントを 1 桁左へ動かします。gofumpt はその木を見て、次のグループとの間隔を読み違えていました。印字を省くと一部の設定だけで直ってしまうので、コメントが動いた木は gofumpt に渡さないようにしました（golden と fix の `gofumpt-gci-comment`、上流 2.16.0 と全部一致。main は 3 件中 2 件が違う行）。corpus にこの形は無く、gofumpt だけ・gci と併用・gofmt も併用の 3 設定で、gofumpt の 18,105 行が全部同じです。
+
+**やめた案**: プロファイルでは、traefik の CPU の 11.5% が exhaustruct の依存ファイルの `stat` などでした。struct ごとの繰り返しを package ごとに 1 回へ減らしても、exhaustruct だけの設定で差は出ませんでした。exhaustruct だけと ineffassign だけの run も同じ CPU です（2.2s と 2.1s）。プロファイルの割合がなぜ大きく出たのかは調べていません。
+
+**残り**: `gofmt` と goimports の両方がある設定でも、パースはまだ 2 回です。gofmt の印字を共有の構文木から行えば 1 回になります。
+
 ## 4. 次のセッションへの引き継ぎ
 
 1. **`cargo build --release` を走らせ、`ls -l target/release/guff` の mtime を目視する**

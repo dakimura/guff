@@ -1,11 +1,13 @@
 //! Enabled revive rules and per-rule arguments.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use guff_analysis::Pass;
 
+use crate::filefilter::FileFilter;
 use crate::settings::{RuleArgument, Settings};
 
 thread_local! {
@@ -130,8 +132,7 @@ pub const EXTENDED_RULES: &[&str] = &[
 
 /// The configured Go version (`run.go`), without cloning the whole rule list.
 ///
-/// Version-gated rules ask this on every run, and [`effective_settings`] copies
-/// every rule's arguments to answer it.
+/// Version-gated rules ask this on every run.
 pub fn configured_go_version(pass: &Pass<'_>) -> Option<String> {
     if let Some(s) = pass.settings::<Settings>("revive") {
         return s.go.clone();
@@ -139,11 +140,14 @@ pub fn configured_go_version(pass: &Pass<'_>) -> Option<String> {
     THREAD_SETTINGS.with(|slot| slot.borrow().as_ref().and_then(|s| s.go.clone()))
 }
 
-pub fn effective_settings(pass: &Pass<'_>) -> Settings {
+/// The settings of this run, borrowed from the pass. Only the test hook's are
+/// copied: a package asks about a hundred times, and a copy holds every rule's
+/// arguments and `exclude` list (PERF_TASKS_V9 §V9-153).
+pub fn effective_settings<'a>(pass: &'a Pass<'_>) -> Cow<'a, Settings> {
     if let Some(s) = pass.settings::<Settings>("revive") {
-        return s.clone();
+        return Cow::Borrowed(s);
     }
-    THREAD_SETTINGS.with(|slot| slot.borrow().clone().unwrap_or_default())
+    Cow::Owned(THREAD_SETTINGS.with(|slot| slot.borrow().clone().unwrap_or_default()))
 }
 
 /// Rules guff implements that the pinned upstream does not have yet.
@@ -203,10 +207,11 @@ const SEVERITY_ERROR: &str = "error";
 
 /// Parsed `exclude` lists, keyed by rule name.
 ///
-/// Built once per package: `ParseFileFilter` compiles a regular expression per
-/// entry, and telegraf's `exported` alone carries twenty-three of them.
-pub fn rule_excludes(pass: &Pass<'_>) -> std::collections::HashMap<String, Vec<crate::filefilter::FileFilter>> {
-    let mut out = std::collections::HashMap::new();
+/// The filters themselves are built once per process: `ParseFileFilter`
+/// compiles a regular expression per entry, and telegraf's `exported` alone
+/// carries twenty-three of them.
+pub fn rule_excludes(pass: &Pass<'_>) -> HashMap<String, Vec<Arc<FileFilter>>> {
+    let mut out = HashMap::new();
     let settings = effective_settings(pass);
     let Some(rules) = settings.rules.as_ref() else {
         return out;
@@ -217,10 +222,7 @@ pub fn rule_excludes(pass: &Pass<'_>) -> std::collections::HashMap<String, Vec<c
         }
         out.insert(
             rule.name.clone(),
-            rule.exclude
-                .iter()
-                .map(|e| crate::filefilter::FileFilter::parse(e))
-                .collect(),
+            rule.exclude.iter().map(|e| crate::filefilter::cached(e)).collect(),
         );
     }
     out

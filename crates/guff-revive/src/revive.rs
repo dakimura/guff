@@ -74,7 +74,8 @@ fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {
 
 /// Run the enabled rules over `pass`'s files and report what survives.
 fn lint(pass: &mut Pass<'_>) {
-    let settings = config::effective_settings(pass);
+    // Owned: reporting below needs `pass` mutably.
+    let settings = config::effective_settings(pass).into_owned();
     // Rules that read comments share one PARSE_COMMENTS reparse per file; the
     // cache is scoped to this package so its ASTs are dropped with it.
     crate::util::clear_reparse_cache();

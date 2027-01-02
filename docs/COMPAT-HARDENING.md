@@ -42621,3 +42621,9 @@ golden: `typecheck-dep-own-errors`（119 件）、`-line`（`uniq-by-line` は�
 型引数の文言（`in call to f, cannot infer T (declared at …)`）、依存の構文エラーの文言（go/parser のまま）、
 コンパイラが `func() {…}` と書く関数リテラル（guff は go/types の `(func() literal)`）、`comparable` でない型引数を
 map のキーにしたときの `invalid map key type`（main から出していない）。
+
+### 2027-01-02 — gci と併用した gofumpt が、行末にコメントのある import を読み違えていた
+
+速度の作業（PERF_TASKS_V9 の V9-153）のレビューで見つけた。guff は gci と gofumpt を 1 つの構文木で整形する。先に gofmt で印字すると、import の並べ替えが行末のコメントを path の直後（1 桁左）へ動かす。gofumpt が `//x` を `// x` に直すと、上流ではコメントが次の行まで届いて次のグループが同じグループに見えるが、動いた木では届かない。標準ライブラリに見える path（ドット無し）が次のグループにあると、報告の行が 1 行上になっていた。
+
+**直し方**: 印字でコメントが動いた木は gofumpt に渡さず、単独で整形する。golden と fix の `gofumpt-gci-comment`（上流 2.16.0 で記録。main は 3 件中 2 件が違う行）。

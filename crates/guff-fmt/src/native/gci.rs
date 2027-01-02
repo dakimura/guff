@@ -11,12 +11,12 @@ use std::sync::{Arc, OnceLock};
 
 use guff::ast::{Decl, Spec};
 use guff::format::{self as go_format, FormatError as AstFormatError};
-use guff::parser::{Mode as ParserMode, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
+use guff::parser::{Mode as ParserMode, IMPORTS_ONLY, PARSE_COMMENTS, SKIP_OBJECT_RESOLUTION, SKIP_STAMP_NODE_IDS};
 use guff::parser_interface;
 use guff::token::Token;
 use guff::{FileSet, Pos};
 
-use crate::native::{gofmt_twice, NativeOptions};
+use crate::native::{gofmt_again, gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
 /// No node ids (PERF_TASKS_V9 §V9-34): the AST is only rewritten and printed,
@@ -68,12 +68,39 @@ fn path_label(opts: &NativeOptions) -> String {
 
 fn format_inner(src: &[u8], opts: &NativeOptions) -> Result<Vec<u8>, AstFormatError> {
     let sections = resolve_sections(opts)?;
-    let parsed = parse_imports(src, &opts.filename)?;
-    let Some(parsed) = parsed else {
+    if opts.gofmted && gofmted_stands(src, opts, &sections) {
+        return Ok(src.to_vec());
+    }
+    let fset = Arc::new(FileSet::new());
+    let mut file = parse(&fset, src, &opts.filename, PARSER_MODE)?;
+    let dist = match extract_imports(src, &fset, &file)? {
         // No imports: gci leaves the file alone, golangci-lint does not.
-        return go_format::source(src);
+        None => None,
+        Some(parsed) => reconstructed(src, &parsed, &sections)?,
     };
-    format_from_parsed_imports(src, &parsed, &sections)
+    match dist {
+        // The tree at hand is that of the text to format.
+        None => go_format::source_parsed(&fset, &mut file),
+        Some(dist) if dist == src => {
+            gofmt_again(src, go_format::source_parsed(&fset, &mut file)?)
+        }
+        Some(dist) => gofmt_twice(&dist),
+    }
+}
+
+/// Whether gci leaves the gofmt'd `src` as it is: it has nothing to say about
+/// the imports, or writes them as they stand, and gofmt then prints what it
+/// was given. That `src` is gofmt'd means that the whole of it parses, so the
+/// imports are all there is to read.
+fn gofmted_stands(src: &[u8], opts: &NativeOptions, sections: &[Section]) -> bool {
+    let mode = ParserMode(PARSER_MODE.0 | IMPORTS_ONLY.0);
+    match parse_imports(src, &opts.filename, mode) {
+        Ok(None) => true,
+        Ok(Some(parsed)) => {
+            reconstructed(src, &parsed, sections).is_ok_and(|dist| dist.is_none_or(|d| d == src))
+        }
+        Err(_) => false,
+    }
 }
 
 /// What gci does to a file, decided from a parse shared with gofumpt and
@@ -95,8 +122,8 @@ pub(crate) enum SharedPlan {
     Rewritten(Vec<u8>),
 }
 
-/// The gci half of [`super::format_shared`]: same steps as
-/// [`format_from_parsed_imports`], minus the closing gofmt.
+/// The gci half of [`super::format_shared`]: same steps as [`format_inner`],
+/// minus the closing gofmt.
 pub(crate) fn plan_shared(
     src: &[u8],
     fset: &FileSet,
@@ -136,17 +163,6 @@ fn reconstructed(
     let dist = reconstruct(src, parsed, sections, &grouped.sections);
     // Match gci: strip CR, then gofmt.
     Ok(Some(dist.into_iter().filter(|&b| b != b'\r').collect()))
-}
-
-fn format_from_parsed_imports(
-    src: &[u8],
-    parsed: &ParsedImports,
-    sections: &[Section],
-) -> Result<Vec<u8>, AstFormatError> {
-    match reconstructed(src, parsed, sections)? {
-        None => go_format::source(src),
-        Some(dist) => gofmt_twice(&dist),
-    }
 }
 
 // ---- section model ---------------------------------------------------------
@@ -435,14 +451,23 @@ struct ParsedImports {
     c_end: usize,
 }
 
-fn parse_imports(src: &[u8], filename: &str) -> Result<Option<ParsedImports>, AstFormatError> {
+fn parse(
+    fset: &Arc<FileSet>,
+    src: &[u8],
+    filename: &str,
+    mode: ParserMode,
+) -> Result<guff::ast::File, AstFormatError> {
+    let name = if filename.is_empty() { "gci.go" } else { filename };
+    Ok(parser_interface::parse_file(fset, name, Some(src), mode)?)
+}
+
+fn parse_imports(
+    src: &[u8],
+    filename: &str,
+    mode: ParserMode,
+) -> Result<Option<ParsedImports>, AstFormatError> {
     let fset = Arc::new(FileSet::new());
-    let name = if filename.is_empty() {
-        "gci.go"
-    } else {
-        filename
-    };
-    let file = parser_interface::parse_file(&fset, name, Some(src), PARSER_MODE)?;
+    let file = parse(&fset, src, filename, mode)?;
     extract_imports(src, &fset, &file)
 }
 
@@ -616,7 +641,7 @@ fn assign_sections(
 /// golangci-lint reads as `[default, default]`.
 pub(crate) fn tied_import(src: &[u8], opts: &NativeOptions) -> Option<String> {
     let sections = resolve_sections(opts).ok()?;
-    let parsed = parse_imports(src, &opts.filename).ok()??;
+    let parsed = parse_imports(src, &opts.filename, PARSER_MODE).ok()??;
     if parsed.imports.len() <= 1 {
         return None;
     }

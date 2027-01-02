@@ -23,6 +23,9 @@
 //! | contains `*` | a glob, expanded below |
 //! | anything else | a whole-file mask: `\` → `/`, dots escaped, anchored |
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
 use crate::util::{go_regex, GoRegex};
 
 /// One parsed entry of a rule's `exclude` list.
@@ -71,6 +74,23 @@ impl FileFilter {
         let name = name.replace('\\', "/");
         self.rx.as_ref().is_some_and(|rx| rx.is_match(&name))
     }
+}
+
+/// [`FileFilter::parse`], remembered for the life of the process: the filters
+/// come out of the settings, so there are few, and a clone of a `Regex` would
+/// start its matching state from nothing in every package.
+pub fn cached(raw: &str) -> Arc<FileFilter> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<FileFilter>>>> = OnceLock::new();
+    let mut map = CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some(hit) = map.get(raw) {
+        return Arc::clone(hit);
+    }
+    let filter = Arc::new(FileFilter::parse(raw));
+    map.insert(raw.to_string(), Arc::clone(&filter));
+    filter
 }
 
 /// `[^/]\*\*[^/]` — a `**` that is not its own path segment is rejected.
@@ -142,7 +162,7 @@ fn prepare_regexp(raw: &str) -> Option<GoRegex> {
 }
 
 /// `RuleConfig.MustExclude`.
-pub fn must_exclude(filters: &[FileFilter], name: &str) -> bool {
+pub fn must_exclude(filters: &[Arc<FileFilter>], name: &str) -> bool {
     filters.iter().any(|f| f.matches(name))
 }
 

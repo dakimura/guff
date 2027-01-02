@@ -282,6 +282,10 @@ impl Formatter for Gofmt {
         Ok(data)
     }
 
+    fn vouches_for_gofmt(&self) -> bool {
+        self.use_native() && self.options.rewrite_rules.is_empty()
+    }
+
     fn list_unformatted(&self, files: &[&Path]) -> Option<Vec<PathBuf>> {
         // Native path: return None so the runner's per-file `check_file` path
         // formats each file once. A prior `native_list` pre-pass would format
