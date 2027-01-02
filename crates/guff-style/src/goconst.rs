@@ -393,13 +393,12 @@ fn format_message(key: &str, count: usize, matching_const: Option<&str>) -> Stri
     }
 }
 
-/// `DuplicatePos.String()` — golangci-lint prints the file relative to the
-/// working directory.
+/// `DuplicatePos.String()`, with the file's full name. `PathShortener` cuts the
+/// working directory off at the end of the run; this text is cached, and the
+/// next run may be in another one.
 fn format_duplicate_message(name: &str, first_pos: &Position) -> String {
     let name = guff_analysis::golinters::format_code(name);
-    let mut at = first_pos.clone();
-    at.filename = guff_analysis::golinters::shortest_rel_path(&at.filename);
-    format!("This constant is a duplicate of {name} at {at}")
+    format!("This constant is a duplicate of {name} at {first_pos}")
 }
 
 fn run(pass: &mut Pass<'_>) -> Result<Option<AnalysisResult>, RunError> {

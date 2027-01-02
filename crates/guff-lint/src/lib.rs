@@ -1197,8 +1197,11 @@ fn with_dependency_compile_errors(
     }
     let mut reports: HashMap<String, Option<String>> = HashMap::new();
     let mut misses: Vec<String> = Vec::new();
+    // The reports name files relative to this (`compile_error`).
+    let wd = guff_build::getwd().ok();
+    let cache = cache.zip(wd.as_deref());
     for pkg in &candidates {
-        match cache.map(|c| c.get_compile_check(pkg)) {
+        match cache.map(|(c, wd)| c.get_compile_check(pkg, wd)) {
             Some(Ok(report)) => {
                 reports.insert(pkg.id.clone(), report);
             }
@@ -1212,9 +1215,9 @@ fn with_dependency_compile_errors(
         let checked = guff_packages::typecheck_roots(all, &misses, LoadMode::NEED_TYPES, &env);
         for pkg in &checked {
             let report = guff_packages::dependency_compile_error(pkg);
-            if let Some(c) = cache.filter(|_| !guff_packages::compiler_was_not_asked(pkg)) {
+            if let Some((c, wd)) = cache.filter(|_| !guff_packages::compiler_was_not_asked(pkg)) {
                 if let Some(listed) = candidates.iter().find(|p| p.id == pkg.id) {
-                    let _ = c.put_compile_check(listed, report.as_deref());
+                    let _ = c.put_compile_check(listed, wd, report.as_deref());
                 }
             }
             reports.insert(pkg.id.clone(), report);

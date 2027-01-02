@@ -321,7 +321,8 @@ fn walkdir(dir: &Path) -> io::Result<Vec<PathBuf>> {
 /// 3: the line range (`result.Issue.LineRange`).
 /// 4: the primary position with a `//line` directive's filename mapped back
 ///    ([`crate::unadjusted_position`]), and the physical file to remap from.
-const ISSUE_ENTRY_SCHEMA: u32 = 4;
+/// 5: messages that name a file (goconst, gochecksumtype) have its full path.
+const ISSUE_ENTRY_SCHEMA: u32 = 5;
 
 /// Stable fingerprint for cache salt (analyzers + config + tool/Go versions +
 /// target platform).
@@ -623,6 +624,10 @@ pub struct CacheStats {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CachedCompileCheck {
     error: Option<String>,
+    /// The working directory `error` was written in: its paths are relative to
+    /// that, as `go list` prints them. Empty when there is no error.
+    #[serde(default)]
+    dir: PathBuf,
 }
 
 /// File-backed issues cache keyed by package content hash + salt.
@@ -1230,7 +1235,10 @@ impl IssueCache {
     /// `Ok(Some(report))` does not. Keyed like the issues of a root
     /// ([`HashMode::NeedAllDeps`]), so an edit to the package or anything it
     /// imports misses.
-    pub fn get_compile_check(&self, pkg: &Package) -> Result<Option<String>, CacheError> {
+    ///
+    /// A report made in another directory than `dir` misses as well. That a
+    /// package compiles is true in all of them.
+    pub fn get_compile_check(&self, pkg: &Package, dir: &Path) -> Result<Option<String>, CacheError> {
         let key = self.action_id(pkg, HashMode::NeedAllDeps)?;
         let bytes = match fs::read(self.compile_check_path(&key)) {
             Ok(b) => b,
@@ -1241,14 +1249,23 @@ impl IssueCache {
         };
         let entry: CachedCompileCheck =
             serde_json::from_slice(&bytes).map_err(|e| CacheError::Message(e.to_string()))?;
+        if entry.error.is_some() && entry.dir != dir {
+            return Err(CacheError::Message("made in another directory".into()));
+        }
         Ok(entry.error)
     }
 
     /// Store the result [`Self::get_compile_check`] reads.
-    pub fn put_compile_check(&self, pkg: &Package, error: Option<&str>) -> Result<(), CacheError> {
+    pub fn put_compile_check(
+        &self,
+        pkg: &Package,
+        dir: &Path,
+        error: Option<&str>,
+    ) -> Result<(), CacheError> {
         let key = self.action_id(pkg, HashMode::NeedAllDeps)?;
         let entry = CachedCompileCheck {
             error: error.map(str::to_string),
+            dir: error.map(|_| dir.to_path_buf()).unwrap_or_default(),
         };
         let bytes =
             serde_json::to_vec(&entry).map_err(|e| CacheError::Message(e.to_string()))?;
