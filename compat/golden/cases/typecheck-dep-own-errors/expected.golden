@@ -6,6 +6,53 @@
 
 # golangci-lint: 2.16.0
 
+r/embeds.go:7:2:typecheck::	other declaration of a
+r/embeds.go:7:2:typecheck::could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:5:23: cannot use "s" (untyped string constant) as int value in return statement)
+r/embeds.go:98:12:typecheck::cannot use known{} (value of struct type known) as iface value in variable declaration: known does not implement iface (missing method M)\n		have m()\n		want M()
+r/embeds.go:99:12:typecheck::cannot use named{} (value of struct type named) as iface value in variable declaration: named does not implement iface (missing method M)
+r/embeds.go:100:12:typecheck::cannot use &named{} (value of type *named) as iface value in variable declaration: *named does not implement iface (missing method M)
+r/embeds.go:101:10:typecheck::named does not satisfy iface (missing method M)
+r/embeds.go:105:2:typecheck::in call to wants, P (type known) does not satisfy iface (missing method M)\n		have m()\n		want M()
+r/embeds.go:106:2:typecheck::in call to wantsInt, P (type direct) does not satisfy basic
+r/embeds.go:107:6:typecheck::impossible type assertion: i.(named)\n	named does not implement iface (missing method M)
+r/embeds.go:108:14:typecheck::invalid operation: complex(1, "s") (mismatched types untyped float and untyped string)
+r/embeds.go:109:14:typecheck::invalid operation: complex(float32(1), float64(2)) (mismatched types float32 and float64)
+r/embeds.go:110:14:typecheck::invalid argument: arguments have type untyped string, expected floating-point
+r/embeds.go:111:11:typecheck::invalid argument: argument has type untyped string, expected complex type
+r/embeds.go:112:11:typecheck::invalid argument: argument has type untyped bool, expected complex type
+r/embeds.go:113:9:typecheck::cannot use named{} (value of struct type named) as error value in return statement: named does not implement error (missing method Error)
+r/embeds.go:118:20:typecheck::undefined: undefinedT
+r/embeds.go:122:6:typecheck::func init must have no arguments and no return values
+r/embeds.go:124:6:typecheck::func init must have no arguments and no return values
+r/embeds.go:126:11:typecheck::func init must have no type parameters
+r/embeds.go:128:6:typecheck::func init must have no arguments and no return values
+r/infer.go:3:8:typecheck::	other declaration of a
+r/infer.go:25:9:typecheck::in call to one, type string of s does not match inferred type int for P
+r/infer.go:26:9:typecheck::in call to one, type int of n does not match inferred type string for P
+r/infer.go:27:10:typecheck::in call to one, type int of n does not match inferred type []int for P
+r/infer.go:28:8:typecheck::in call to list1, type int of n does not match []P (cannot infer P)
+r/infer.go:29:8:typecheck::in call to list1, type string of s[1:] does not match []P (cannot infer P)
+r/infer.go:30:8:typecheck::in call to list1, type func(i int) string of (func(i int) string literal) does not match []P (cannot infer P)
+r/infer.go:31:12:typecheck::in call to apply, type func(s string) int of (func(s string) int literal) does not match inferred type func(int) B for func(A) B
+r/infer.go:32:8:typecheck::in call to apply, type int of n does not match []A (cannot infer A and B)
+r/infer.go:33:8:typecheck::in call to three, type int of n does not match map[A]B (cannot infer A, B, and C)
+r/infer.go:34:26:typecheck::in call to three, type int of n does not match []C
+r/infer.go:35:12:typecheck::in call to spread, type string of s does not match inferred type int for P
+r/infer.go:36:17:typecheck::in call to spread, type error of e does not match inferred type int for P
+r/infer.go:37:9:typecheck::in call to spread, type string of s does not match []P (cannot infer P)
+r/infer.go:38:17:typecheck::in call to prefix[int], type int of n does not match []B
+r/infer.go:39:20:typecheck::in call to prefix[string], type int of n does not match []B
+r/infer.go:40:11:typecheck::in call to boxed, type string of s does not match inferred type int for T
+r/infer.go:41:8:typecheck::in call to boxed, type int of n does not match box[T] (cannot infer T)
+r/infer.go:42:8:typecheck::in call to boxed, type *box[int] of &b does not match box[T] (cannot infer T)
+r/infer.go:43:6:typecheck::declared and not used: v
+r/infer.go:43:17:typecheck::cannot use list1(n) (value of type int) as string value in variable declaration
+r/infer.go:43:23:typecheck::in call to list1, type int of n does not match []P (cannot infer P)
+r/infer.go:44:13:typecheck::in call to list1, type string of s does not match []P (cannot infer P)
+r/infer.go:45:4:typecheck::w.foo undefined (type int has no field or method foo)
+r/infer.go:46:16:typecheck::in call to apply, type func(t string) string of ident[string] does not match inferred type func(int) B for func(A) B
+r/infer.go:47:9:typecheck::in call to one, type struct{X int} of struct{X int}{…} does not match inferred type int for P
+r/infer.go:48:8:typecheck::in call to list1, type *[]int of &xs does not match []P (cannot infer P)
 r/more.go:9:6:typecheck::	other declaration of own
 r/more.go:14:10:typecheck::method S.m already declared at r/more.go:13:10
 r/more.go:18:14:typecheck::cannot use s[1:] (value of type []int) as string value in variable declaration
@@ -60,7 +107,6 @@ r/more.go:79:12:typecheck::not enough arguments in call to two\n	have (number)\n
 r/more.go:80:4:typecheck::m.foo undefined (type int has no field or method foo)
 r/r.go:4:2:typecheck::"os" imported and not used
 r/r.go:6:2:typecheck::	other declaration of a
-r/r.go:6:2:typecheck::could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:5:23: cannot use "s" (untyped string constant) as int value in return statement)
 r/r.go:9:2:typecheck::could not import example.com/dep/b (dep/b/b.go:3:8: could not import example.com/dep/a (-: # example.com/dep/a\ndep/a/a.go:5:23: cannot use "s" (untyped string constant) as int value in return statement))
 r/r.go:11:2:typecheck::could not import example.com/dep/none.v3 (r/r.go:11:2: no required module provides package example.com/dep/none.v3; to add it:\n	go get example.com/dep/none.v3)
 r/r.go:38:9:typecheck::y declared and not used

@@ -677,6 +677,31 @@ impl Checker {
                 // `func () f()`: report, then treat as a function.
                 self.error(r.pos().0 as u32, Code::BadRecv, "method has no receiver");
             }
+            // `func init` and `func main` take no type parameters, arguments or
+            // results.
+            let is_main = name == "main" && self.packages.get(self.pkg).name() == "main";
+            if name == "init" || is_main {
+                let code = if is_main { Code::InvalidMainDecl } else { Code::InvalidInitDecl };
+                if let Some(at) = tparam0 {
+                    self.error(at, code, format!("func {name} must have no type parameters"));
+                }
+                let has_params = fd.ty.params.as_ref().is_some_and(|p| !p.list.is_empty());
+                // go/types asks for the list, the compiler for what is in it:
+                // only the first objects to `func init() ()`.
+                let has_results = fd
+                    .ty
+                    .results
+                    .as_ref()
+                    .is_some_and(|r| self.conf.go_types_positions || !r.list.is_empty());
+                if has_params || has_results {
+                    let at = fd.name.pos().0 as u32;
+                    self.error(
+                        at,
+                        code,
+                        format!("func {name} must have no arguments and no return values"),
+                    );
+                }
+            }
             if name == "init" {
                 // init functions are invisible — not declared in pkg scope.
                 let pkg_scope = self.packages.get(self.pkg).scope();
@@ -693,10 +718,7 @@ impl Checker {
                 let pkg_scope = self.packages.get(self.pkg).scope();
                 self.declare(pkg_scope, obj, 0 /* nopos */);
             }
-            // `func init` / `func main` reject type parameters outright
-            // (InvalidInitDecl / InvalidMainDecl, not ported); every other
-            // function needs go1.18.
-            let is_main = name == "main" && self.packages.get(self.pkg).name() == "main";
+            // Every other function with type parameters needs go1.18.
             if let Some(at) = tparam0.filter(|_| name != "init" && !is_main) {
                 self.verify_versionf(at, &crate::version::go1_18(), "type parameter");
             }

@@ -1385,15 +1385,54 @@ impl Checker {
                 self.record_func_instance(&call.fun, targs, sig, inst);
                 Some(inst)
             }
-            InferResult::Failed(_) => {
-                self.error(
-                    call.pos().0 as u32,
-                    Code::CannotInferTypeArgs,
-                    "cannot infer type arguments in call".to_string(),
-                );
+            InferResult::Failed(inferred) => {
+                let (at, msg) = match notes.argument.zip(notes.argument.and_then(|(i, _)| arg_types[i])) {
+                    Some(((i, par), targ)) => {
+                        let why = self.argument_mismatch(&renamed_tparams, &inferred, par, targ, &args[i]);
+                        let fun = crate::exprstring::expr_string(&call.fun);
+                        (args[i].pos() as u32, format!("in call to {fun}, {why}"))
+                    }
+                    None => (
+                        at_call,
+                        "cannot infer type arguments in call".to_string(),
+                    ),
+                };
+                self.error(at, Code::CannotInferTypeArgs, msg);
                 None
             }
         }
+    }
+
+    /// What `infer` says of an argument of type `targ` that does not unify with
+    /// its parameter's type `par` (its `errorf` closure).
+    fn argument_mismatch(
+        &mut self,
+        tparams: &[TypeId],
+        inferred: &[Option<TypeId>],
+        par: TypeId,
+        targ: TypeId,
+        arg: &Operand<'_>,
+    ) -> String {
+        let expr = arg.expr.map(crate::exprstring::expr_string).unwrap_or_default();
+        let (targ, tpar) = (self.type_str(targ), self.type_str(par));
+        if inferred.iter().all(Option::is_none) {
+            let names: Vec<String> = tparams.iter().map(|&p| self.type_str(p)).collect();
+            // `typeParamsString`
+            let names = match names.as_slice() {
+                [one] => one.clone(),
+                [a, b] => format!("{a} and {b}"),
+                [init @ .., last] => format!("{}, and {last}", init.join(", ")),
+                [] => String::new(),
+            };
+            return format!("type {targ} of {expr} does not match {tpar} (cannot infer {names})");
+        }
+        let smap: crate::subst::SubstMap =
+            tparams.iter().zip(inferred).filter_map(|(&p, t)| t.map(|t| (p, t))).collect();
+        let got = crate::subst::subst(&mut self.types, &mut self.objects, &smap, None, &mut self.ctxt, par);
+        if got == par {
+            return format!("type {targ} of {expr} does not match {tpar}");
+        }
+        format!("type {targ} of {expr} does not match inferred type {} for {tpar}", self.type_str(got))
     }
 
     /// The message for a constraint violation `infer`'s step 2 ran into, if

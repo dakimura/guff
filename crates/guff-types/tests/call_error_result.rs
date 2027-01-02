@@ -4,8 +4,8 @@
 //! parameter which was not inferred is invalid (`same`).
 //!
 //! Expected lines are go1.27.5's `go build -gcflags=-e` output, sorted by
-//! position. For a failed inference guff has its own wording (`noinf`), so only
-//! the error that follows from the result is compared there.
+//! position. A type argument nothing determines (`noinf`) has guff's own wording,
+//! so of a failed inference only the error that follows from the result is compared there.
 
 use guff::parser::{parse_file, Mode};
 use guff::position::{FileSet, Pos};

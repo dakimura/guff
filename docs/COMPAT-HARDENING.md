@@ -42604,10 +42604,20 @@ lint していない依存がコンパイルできないとき、上流はその
 - **同じ行に 2 件載るとき**: `extractErrors` は包むエラーを最後に足す。既定の `uniq-by-line` では、連鎖で失敗した
   import の行に `\tother declaration of b` が残り、直接失敗した import の行には `could not import` が残る。
 
-golden: `typecheck-dep-own-errors`（73 件）、`-line`（`uniq-by-line` は既定値）、`-dot`、`-cgo`。
+- **無効な型の埋め込み**（2 回目のレビュー）: `hasAllMethods` は、埋め込みフィールドの型が無効なら「メソッドがある
+  かもしれない」とみなして黙る。guff の `implements` はこれを見ておらず、`type S struct{ a.T }` を interface に渡す
+  箇所の数だけ `does not implement` を出していた（代入・引数・return・変換・型引数の制約・型 assertion）。
+- **推論の失敗の文言**: step 1 で食い違った引数は `in call to f, type T of x does not match …` と名指しする。
+  固定文言だと、失敗した import の型を含むとき（`invalid type`）に上流が落とすものを落とせなかった。
+- `func init`／`func main` の引数・結果・型パラメータ、`complex`／`real`／`imag` の文言。`func init() ()` は go/types
+  だけが怒り、コンパイラは通す。
+
+golden: `typecheck-dep-own-errors`（119 件）、`-line`（`uniq-by-line` は既定値）、`-dot`、`-cgo`。
 
 上流は最初に失敗した root で全体を cancel するので、失敗する root が 2 つあると、件数の上限でどちらが残るかは
 上流でも実行ごとに変わる（同じ深さの 2 root を 6 回測って両方出た）。guff は root の順に出す。
 
-残り: 循環の `\tA refers to B` 行（上流は 1 行ずつ issue）、推論できない型引数の文言
-（`in call to f, cannot infer T (declared at …)`）、依存の構文エラーの文言（go/parser のまま）。
+残り: 循環の `\tA refers to B` 行（上流は 1 行ずつ issue）、どの引数からも決まらない
+型引数の文言（`in call to f, cannot infer T (declared at …)`）、依存の構文エラーの文言（go/parser のまま）、
+コンパイラが `func() {…}` と書く関数リテラル（guff は go/types の `(func() literal)`）、`comparable` でない型引数を
+map のキーにしたときの `invalid map key type`（main から出していない）。
