@@ -35,6 +35,7 @@ use crate::native::{gofmt_again, gofmt_twice, NativeOptions};
 use crate::runner::FormatError;
 
 pub(crate) use absent::forget;
+pub(crate) use workspace::forget_names;
 pub(crate) use siblings::SiblingMemo;
 pub use fix::{FormatOutcome, ImportFix, ImportFixType, ImportInfo};
 

@@ -18,25 +18,27 @@ fn write(root: &Path, name: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-/// What `guff fmt <file>` makes of the file `m/<name>` when run in `cwd`.
-fn formatted(root: &Path, cwd: &str, name: &str, env: &[(&str, &str)]) -> String {
-    let file = root.join("m").join(name);
-    let before = fs::read_to_string(&file).unwrap();
+/// `guff fmt` with goimports, in `cwd`.
+fn guff(root: &Path, cwd: &str, env: &[(&str, &str)]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_guff"));
     for var in ["GOFLAGS", "GOWORK", "GO111MODULE"] {
         cmd.env_remove(var);
     }
-    let out = cmd
-        .current_dir(root.join(cwd))
+    cmd.current_dir(root.join(cwd))
         .env("PATH", root.join("nothing"))
         .env("GOENV", "off")
         .env("GOROOT", root.join("go"))
         .env("GOMODCACHE", root.join("mod"))
         .envs(env.iter().copied())
-        .args(["fmt", "--enable", "goimports"])
-        .arg(&file)
-        .output()
-        .expect("run guff");
+        .args(["fmt", "--enable", "goimports"]);
+    cmd
+}
+
+/// What `guff fmt <file>` makes of the file `m/<name>` when run in `cwd`.
+fn formatted(root: &Path, cwd: &str, name: &str, env: &[(&str, &str)]) -> String {
+    let file = root.join("m").join(name);
+    let before = fs::read_to_string(&file).unwrap();
+    let out = guff(root, cwd, env).arg(&file).output().expect("run guff");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let after = fs::read_to_string(&file).unwrap();
     fs::write(&file, before).unwrap();
@@ -90,4 +92,25 @@ fn an_unknown_sibling_import_leaves_a_cgo_file_alone() {
     write(root, "m/q/b.go", "package q\n");
     let added = formatted(root, "m", "q/a.go", &[]);
     assert!(added.contains("import \"log\"\n"), "{added}");
+}
+
+/// The package is called `log` for the first file, and is none for the last:
+/// gofmt has moved `+build ignore` to where it counts. Nothing that was found
+/// out before then, for the first file or ahead of the turn of the last, may
+/// be used for that one.
+#[test]
+fn a_name_does_not_outlive_the_file_that_gave_it() {
+    let tmp = tree();
+    let root = tmp.path();
+    write(root, "go.work", "go 1.26\n\nuse ./m\n");
+    write(root, "m/a/a.go", "// +build ignore\npackage log\n\nfunc Foo() {}\n");
+    let src = "package b\n\nimport \"example.com/m/a\"\n\nfunc f() { log.Foo() }\n";
+    write(root, "m/b/b.go", src);
+    write(root, "m/0/0.go", src);
+    let out = guff(root, "m", &[]).args(["--enable", "gofmt", "."]).output().expect("run guff");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(fs::read_to_string(root.join("m/a/a.go")).unwrap().starts_with("//go:build ignore\n"));
+    let named = src.replace("import ", "import log ");
+    assert_eq!(fs::read_to_string(root.join("m/0/0.go")).unwrap(), named);
+    assert_eq!(fs::read_to_string(root.join("m/b/b.go")).unwrap(), src);
 }

@@ -42694,3 +42694,16 @@ Windows では文言の中の `C:\m\b\b.go` が `\b\b.go` になる（先頭の�
 `wd + "/"` と `wd` だけなので、コードを読む限り同じ形。Windows の上流では測っていない。
 
 e2e は `cache_other_directory_test.rs`（golden は作業ディレクトリを 1 つしか持てない）。
+
+### 2027-01-02（続き 3）— `fmt` が、書き換えた後も package の古い名前を使っていた（go.work のある repo）
+
+速度の作業（PERF_TASKS_V9 の V9-154）で見つけた。go.work があるとき、goimports の移植は import path ごとの package 名を覚える。
+`fmt` はファイルを書き換えても、これを捨てていなかった。
+
+package 名は書き換えで変わることがある。`// +build ignore` が `package` の直前に空行なしで置かれていると、制約として効かない。
+gofmt はこれを正しい位置に移し、`//go:build ignore` を足す。それでその package は無くなる。上流はファイルごとに
+調べ直すので、後のファイルでは名前が分からない。guff は前のファイルで覚えた名前で import を足していた。
+
+**直し方**: 書くたびに名前だけ捨てる（`workspace::forget_names`）。go.work と go.mod から決まることは残す。
+上流 2.16.0 で、先に名前を聞くファイルがある形と無い形を測った。e2e は `goimports_names_test.rs` の
+`a_name_does_not_outlive_the_file_that_gave_it`（fmt の golden は stdin の 1 ファイルしか持てない）。
