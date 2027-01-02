@@ -152,6 +152,8 @@ impl Checker {
         // `check.environment = environment{scope: d.file, version: d.version}`
         let saved_call_or_recv = std::mem::replace(&mut self.env.has_call_or_recv, false);
         let saved_in_tparam_list = std::mem::replace(&mut self.env.in_tparam_list, false);
+        // `const A = len(x)` declares `x`, which has no iota.
+        let saved_iota = self.env.iota.take();
         self.env.scope = file_scope;
         self.env.version = version;
 
@@ -204,6 +206,7 @@ impl Checker {
         self.env.decl = saved_decl;
         self.env.has_call_or_recv = saved_call_or_recv;
         self.env.in_tparam_list = saved_in_tparam_list;
+        self.env.iota = saved_iota;
         self.pop();
     }
 
@@ -625,7 +628,7 @@ impl Checker {
                 self.later(move |check| {
                     let body = check.block_ref(body_id) as *const guff::ast::BlockStmt;
                     let body = unsafe { &*body };
-                    check.func_body(Some(obj), sig, ftid, parent, body);
+                    check.func_body(Some(obj), sig, ftid, parent, body, None);
                 });
             }
         }
@@ -760,6 +763,9 @@ impl Checker {
         // once `U` has its underlying. A real cycle never gets one and keeps
         // `Typ[Invalid]`.
         let target = crate::alias::unalias_readonly(&self.types, rhs);
+        // `type Z Foo[int]`, where `Foo` mentions `Foo[int]` itself: that
+        // instance was made before `Foo` was complete, which it is by now.
+        crate::instantiate::expand_late(&mut self.types, &mut self.objects, &mut self.ctxt, target);
         let waiting_on = match self.types.get(target) {
             TypeData::Named(n) if n.underlying().is_none() || self.is_pending_underlying(target) => {
                 Some(target)
@@ -772,11 +778,28 @@ impl Checker {
         } else {
             u
         };
-        set_underlying(&mut self.types, named, u);
         match waiting_on {
-            Some(w) if w != named => self.pending_underlying.entry(w).or_default().push(named),
-            Some(_) => {}
-            None => self.resolve_pending_underlying(named, u),
+            Some(w) => {
+                let invalid = self.invalid_type();
+                crate::named::set_waiting_rhs(&mut self.types, named, w, invalid);
+                if w != named {
+                    self.pending_underlying.entry(w).or_default().push(named);
+                }
+            }
+            None => {
+                set_underlying(&mut self.types, named, u);
+                let waited_for = !self.pending_underlying.is_empty();
+                self.resolve_pending_underlying(named, u);
+                // Complete the instances made in the meantime. The next
+                // declaration may evaluate one in an array length
+                // (`type C [unsafe.Sizeof(B[int]{})]int`). When nothing waited,
+                // they are instances of `named` and made since.
+                if waited_for {
+                    self.resolve_deferred_instances(TypeId::from_index(1));
+                } else if has_tparams {
+                    self.resolve_deferred_instances(named);
+                }
+            }
         }
 
         // `type T interface{ M() }`: the interface literal built itself as the
@@ -861,15 +884,35 @@ impl Checker {
 
     /// `named` just got its underlying `u`: hand it to every type waiting on
     /// `named`, and on through whatever waits on those.
+    ///
+    /// A type may also wait on an instance of `named`:
+    ///
+    /// ```go
+    /// type Foo[P any] struct{ _ *Bar[P] }
+    /// type Bar[Q any] Foo[Q]
+    /// ```
+    ///
+    /// `Bar` is reached from inside `Foo`, when `Foo[Q]` cannot be expanded
+    /// yet. That is made up for here.
     fn resolve_pending_underlying(&mut self, named: TypeId, u: TypeId) {
-        let mut stack = vec![named];
-        while let Some(t) = stack.pop() {
-            let Some(waiting) = self.pending_underlying.remove(&t) else {
-                continue;
-            };
-            for w in waiting {
-                set_underlying(&mut self.types, w, u);
-                stack.push(w);
+        let mut stack = vec![(named, u)];
+        while let Some((t, u)) = stack.pop() {
+            for w in self.pending_underlying.remove(&t).unwrap_or_default() {
+                crate::named::set_waited_underlying(&mut self.types, w, u);
+                stack.push((w, u));
+            }
+            let mut instances: Vec<TypeId> = self
+                .pending_underlying
+                .keys()
+                .copied()
+                .filter(|&k| k != t && crate::named::named_origin(&self.types, k) == t)
+                .collect();
+            instances.sort_unstable_by_key(|k| k.index());
+            for i in instances {
+                crate::instantiate::expand_late(&mut self.types, &mut self.objects, &mut self.ctxt, i);
+                if let Some(u) = crate::named::named_underlying(&self.types, i) {
+                    stack.push((i, u));
+                }
             }
         }
     }

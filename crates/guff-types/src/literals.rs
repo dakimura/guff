@@ -13,8 +13,7 @@
 //!
 //! - `langCompat` (go1.13 numeric-literal version gate) and `basicLit`'s
 //!   overflow recheck are handled in `expr.rs` (chunk 25b), not here.
-//! - `describef` (Trace bookkeeping), `iota` capture for func literals inside
-//!   const declarations (go.dev/issue/22345), and `Info` recording are omitted.
+//! - `describef` (Trace bookkeeping) and `Info` recording are omitted.
 
 use crate::hash::{HashMap, HashSet};
 
@@ -110,10 +109,14 @@ impl Checker {
             // identifiers in its body add dependency edges to the right node
             // (Go: `funcLit` captures `check.decl`).
             let decl = self.env.decl;
+            // `const C = len([1]func(){func() { _ = iota }})`: the body is
+            // part of the constant declaration (Go: `funcLit` captures
+            // `check.iota`, go.dev/issue/22345).
+            let iota = self.env.iota.clone();
             // In IgnoreFuncBodies mode (dependency seed builds) skip queueing the
             // literal's body; its type is the signature, already set below.
             if !self.ignore_func_bodies {
-                self.later(move |c| c.func_body(decl, sig, ftid, parent, &body));
+                self.later(move |c| c.func_body(decl, sig, ftid, parent, &body, iota));
             }
             x.mode = OperandMode::Value;
             x.typ = Some(sig);

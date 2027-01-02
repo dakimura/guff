@@ -177,6 +177,12 @@ const MIN_GROWTH: usize = 4;
 /// far, except for permutations of many type parameters (7! is 5040).
 const MAX_INSTANCES: usize = 10_000;
 
+/// How many more instances an expansion makes once one of them is known not to
+/// end. A few types that lead to each other can branch into [`MAX_INSTANCES`]
+/// before each branch is found endless, for every declaration that starts an
+/// expansion. What is left out is expanded when used ([`expand_unexpanded`]).
+const MAX_ENDLESS: usize = 100;
+
 /// An instance's expansion and the instances it leads to, breadth first.
 #[derive(Debug, Default)]
 pub(crate) struct Expansion {
@@ -186,6 +192,8 @@ pub(crate) struct Expansion {
     next: usize,
     /// Indices into `steps` by origin and [`shape_hash`] of the arguments.
     by_shape: crate::hash::HashMap<(TypeId, u64), Vec<usize>>,
+    /// The ids in `steps`.
+    ids: crate::hash::HashSet<TypeId>,
     /// Memo for [`type_depth`].
     depths: crate::hash::HashMap<TypeId, usize>,
 }
@@ -206,6 +214,7 @@ impl Expansion {
     fn push(&mut self, arena: &TypeArena, step: Step) {
         let key = (step.orig, shape_hash(arena, &step.targs));
         self.by_shape.entry(key).or_default().push(self.steps.len());
+        self.ids.insert(step.id);
         self.steps.push(step);
     }
 
@@ -305,24 +314,60 @@ pub(crate) fn expand_named(
     let mut e = Box::<Expansion>::default();
     e.push(arena, step);
     ctxt.expansion = Some(e);
+    // Instances that share the underlying of another one (`type T[P any] U[P]`).
+    let mut same_as: crate::hash::HashMap<TypeId, TypeId> = Default::default();
+    let mut waiting: Vec<TypeId> = Vec::new();
+    let mut limit = if ctxt.endless { MAX_ENDLESS } else { MAX_INSTANCES };
     while let Some(e) = ctxt.expansion.as_mut().filter(|e| e.next < e.steps.len()) {
         let i = e.next;
         e.next += 1;
         let id = e.steps[i].id;
-        if i >= MAX_INSTANCES || e.is_endless(arena, oarena, i) {
+        if i >= limit {
             ctxt.unexpanded.insert(id);
+            continue;
+        }
+        if e.is_endless(arena, oarena, i) {
+            ctxt.unexpanded.insert(id);
+            ctxt.endless = true;
+            limit = limit.min(i + MAX_ENDLESS);
             continue;
         }
         let step = &e.steps[i];
         let smap = make_subst_map(&step.tparams, &step.targs);
         let rhs = step.rhs;
         let new_rhs = subst(arena, oarena, &smap, Some(id), ctxt, rhs);
-        // Underlying can't be a Named — but the substituted RHS could be
-        // (e.g. `type T[P] U[P]`). For chunk 9 we only set the underlying
-        // if the substituted RHS isn't itself a Named; otherwise leave
-        // underlying=None and let TypeId::underlying re-dispatch.
         if !matches!(arena.get(new_rhs), TypeData::Named(_)) {
             crate::named::set_underlying(arena, id, new_rhs);
+        } else if let Some(u) = crate::named::settled_underlying(arena, new_rhs) {
+            crate::named::set_underlying(arena, id, u);
+        } else {
+            // `T[int]` of `type T[P any] U[P]` has the underlying of `U[int]`,
+            // once that is expanded. Until then it has none.
+            same_as.insert(id, new_rhs);
+            waiting.push(id);
+            let made_before = ctxt.expansion.as_ref().is_some_and(|e| !e.ids.contains(&new_rhs));
+            // `id` itself is wanted, so what it stands for is as well.
+            if made_before && (i == 0 || !ctxt.unexpanded.contains(&new_rhs)) {
+                ctxt.unexpanded.remove(&new_rhs);
+                expand_late(arena, oarena, ctxt, new_rhs);
+            }
+        }
+    }
+    for id in waiting {
+        let mut at = id;
+        let mut settled = false;
+        // At most once around, should the types go in a circle.
+        for _ in 0..=same_as.len() {
+            let Some(&next) = same_as.get(&at) else { break };
+            at = next;
+            if let Some(u) = crate::named::settled_underlying(arena, at) {
+                crate::named::set_underlying(arena, id, u);
+                settled = true;
+                break;
+            }
+        }
+        if !settled && ctxt.unexpanded.contains(&at) {
+            ctxt.unexpanded.insert(id);
         }
     }
     ctxt.expansion = None;
@@ -340,6 +385,17 @@ pub(crate) fn expand_unexpanded(
     if ctxt.unexpanded.is_empty() || ctxt.expansion.is_some() || !ctxt.unexpanded.remove(&id) {
         return;
     }
+    expand_late(arena, oarena, ctxt, id);
+}
+
+/// Expand instance `id`, which has no underlying yet, now that its origin has
+/// one. Does nothing if that is not so.
+pub(crate) fn expand_late(
+    arena: &mut TypeArena,
+    oarena: &mut ObjectArena,
+    ctxt: &mut Context,
+    id: TypeId,
+) {
     let TypeData::Named(n) = arena.get(id) else {
         return;
     };

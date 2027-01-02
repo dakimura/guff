@@ -323,7 +323,11 @@ pub struct WorkerOverlays {
 /// structs that no longer compare identical — and `index_expr` learning to
 /// instantiate `T[A]` in expression position, which turns a cached `invalid`
 /// into a real type.
-pub const SEED_OVERLAY_SCHEMA: u32 = 7;
+///
+/// 7 → 8: a type declared by an instance of a type still being declared
+/// (`type Bar[Q any] Foo[Q]`) was cached with an invalid underlying, and its
+/// right-hand side is now kept.
+pub const SEED_OVERLAY_SCHEMA: u32 = 8;
 
 /// On-disk envelope wrapping a [`WorkerOverlays`] payload with a schema tag,
 /// so [`WorkerOverlays::decode`] can reject stale/foreign blobs up front
@@ -1094,7 +1098,6 @@ impl Checker {
         self.sort_objects();
         self.direct_cycles(); // report direct name-chain type cycles (cycles.go)
         self.package_objects();
-        self.resolve_deferred_instances();
         self.process_delayed(0); // includes all function bodies (once stmt.go lands)
         self.cleanup(first_type);
         self.record_untyped(); // flush still-untyped expressions into Info.Types
@@ -1199,9 +1202,11 @@ impl Checker {
     ///
     /// go/types has no such window — `Named.underlying` is computed on demand
     /// by `resolve()`. guff expands eagerly, so the instances that lost the
-    /// race are filled in here: after every package-level type is resolved,
-    /// and before any function body is checked.
-    fn resolve_deferred_instances(&mut self) {
+    /// race are filled in here: as soon as the declaration they lost it to is
+    /// done, and once more after every package-level type is resolved, before
+    /// any constant, variable or function body is checked. Looks only at the
+    /// types from `first` on.
+    pub(crate) fn resolve_deferred_instances(&mut self, first: TypeId) {
         // Substituting may itself create instances, so repeat until nothing
         // changes. The bound is a guard against a pathological cycle, not an
         // expected limit — one pass settles every case measured.
@@ -1209,14 +1214,14 @@ impl Checker {
             let mut pending: Vec<(TypeId, TypeId, Vec<TypeId>)> = Vec::new();
             debug_assert!(
                 self.types
-                    .instances_without_underlying()
-                    .eq((1..=self.types.len()).map(TypeId::from_index).filter(|&id| {
+                    .instances_without_underlying(first)
+                    .eq((first.index()..=self.types.len()).map(TypeId::from_index).filter(|&id| {
                         matches!(self.types.get(id), crate::arena::TypeData::Named(n)
                             if n.underlying().is_none() && n.is_instance())
                     })),
                 "the arena lost track of a base instance without an underlying"
             );
-            for id in self.types.instances_without_underlying() {
+            for id in self.types.instances_without_underlying(first) {
                 if self.ctxt.unexpanded.contains(&id) {
                     continue;
                 }
@@ -1259,11 +1264,15 @@ impl Checker {
                     _ => continue,
                 };
                 let orig = crate::named::named_origin(&self.types, id);
-                let mut ctxt = crate::context::Context::default();
+                // Expanded by now as part of another one.
+                if crate::named::named_underlying(&self.types, id).is_some() {
+                    changed = true;
+                    continue;
+                }
                 crate::instantiate::expand_named(
                     &mut self.types,
                     &mut self.objects,
-                    &mut ctxt,
+                    &mut self.ctxt,
                     id,
                     orig,
                     rhs,
@@ -1271,10 +1280,8 @@ impl Checker {
                     targs,
                 );
                 changed |= crate::named::named_underlying(&self.types, id).is_some();
-                // An endless expansion stops somewhere; the next pass must
-                // not take it up again.
-                self.ctxt.unexpanded.extend(ctxt.unexpanded);
-                self.ctxt.fresh_tparams.extend(ctxt.fresh_tparams);
+                // (An endless expansion stops somewhere; the next pass does
+                // not take it up again, see `unexpanded` above.)
             }
             if !changed {
                 return;
@@ -1485,7 +1492,7 @@ mod open_instance_tests {
     }
 
     fn listed(types: &TypeArena) -> Vec<TypeId> {
-        types.instances_without_underlying().collect()
+        types.instances_without_underlying(TypeId::from_index(1)).collect()
     }
 
     fn overlay(c: Checker, path: &str) -> WorkerOverlays {

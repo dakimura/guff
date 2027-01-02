@@ -82,7 +82,9 @@ impl Named {
     }
 
     /// The declaration RHS this named type is derived from. May be `None`
-    /// during two-phase construction.
+    /// during two-phase construction. It is the underlying type, or the `Named`
+    /// on the right-hand side if that one had no underlying when this type was
+    /// declared ([`set_waiting_rhs`]).
     pub fn from_rhs(&self) -> Option<TypeId> {
         self.from_rhs
     }
@@ -209,6 +211,43 @@ pub fn set_underlying(arena: &mut TypeArena, id: TypeId, u: TypeId) {
         }
         other => panic!("expected Named, got {:?}", std::mem::discriminant(other)),
     }
+}
+
+/// Note that `id`, declared as `type T U`, waits for the underlying of `rhs`
+/// (`U`), which is still being declared: the underlying of `id` is `invalid`
+/// until [`set_underlying`] is called for it, and its right-hand side is `U`.
+///
+/// An instance of a waiting generic type gets no underlying (rather than the
+/// invalid one, for good), and `valid_type` can follow a cycle through `id`.
+pub(crate) fn set_waiting_rhs(arena: &mut TypeArena, id: TypeId, rhs: TypeId, invalid: TypeId) {
+    set_underlying(arena, id, invalid);
+    if let TypeData::Named(n) = arena.get_mut(id) {
+        n.from_rhs = Some(rhs);
+    }
+}
+
+/// Give `id` the underlying `u` it waited for ([`set_waiting_rhs`]). The
+/// right-hand side stays, as in go/types: an instance of `type T[P any] U[P]`
+/// shares the underlying of the instance of `U`, and `valid_type` sees `U`.
+pub(crate) fn set_waited_underlying(arena: &mut TypeArena, id: TypeId, u: TypeId) {
+    let rhs = as_named(arena, id).from_rhs;
+    set_underlying(arena, id, u);
+    if matches!(arena.get(u), TypeData::Basic(b) if b.kind() == crate::basic::BasicKind::Invalid) {
+        return;
+    }
+    if let TypeData::Named(n) = arena.get_mut(id) {
+        n.from_rhs = rhs;
+    }
+}
+
+/// The underlying of the Named type `id`, or `None` if it is not known yet,
+/// also if `id` is waiting for it ([`set_waiting_rhs`]).
+pub(crate) fn settled_underlying(arena: &TypeArena, id: TypeId) -> Option<TypeId> {
+    let n = as_named(arena, id);
+    let u = n.underlying?;
+    let waiting = matches!(arena.get(u), TypeData::Basic(b) if b.kind() == crate::basic::BasicKind::Invalid)
+        && n.from_rhs.is_some_and(|r| matches!(arena.get(r), TypeData::Named(_)));
+    (!waiting).then_some(u)
 }
 
 /// Set the type parameters of a Named type. Should be called immediately
